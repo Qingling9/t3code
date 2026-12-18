@@ -10,7 +10,7 @@ export const CustomBuildStamp = memo(function CustomBuildStamp() {
   return (
     <div
       data-ql-build-stamp="1"
-      title={`qingling code ${label}`}
+      title={`青凌harness ${label}`}
       className="select-text truncate px-2 pb-0.5 text-[10px] leading-tight text-muted-foreground/45 tabular-nums"
     >
       {label}

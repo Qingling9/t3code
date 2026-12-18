@@ -107,6 +107,6 @@ jobs:
             gh release upload "$TAG" "${files[@]}" --clobber
           else
             gh release create "$TAG" "${files[@]}" \
-              --title "qingling code ${VERSION}" \
+              --title "青凌harness ${VERSION}" \
               --notes "Personal custom build from branch \`custom\` (commit \`${GITHUB_SHA:0:8}\`). See \`MY_FEATURES.md\` for included customizations."
           fi

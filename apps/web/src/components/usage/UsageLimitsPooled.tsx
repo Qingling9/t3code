@@ -40,6 +40,7 @@ import { OpenAI } from "../Icons";
 import { Alert, AlertTitle } from "../ui/alert";
 import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { PaceIcon, ResetCreditDialog, barColor, usePaceMark, useResetCredit } from "./UsageLimits";
+import { UsageResetCreditsSummary } from "../../custom/UsageResetCreditsSummary";
 import {
   collectExternalUsageLinks,
   collectLimitNotices,
@@ -796,6 +797,7 @@ function PoolSection({
           />
         );
       })}
+      <UsageResetCreditsSummary pool={pool} now={now} />
     </section>
   );
 }

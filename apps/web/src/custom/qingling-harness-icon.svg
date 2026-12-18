@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+  <title>青凌harness</title>
+  <defs>
+    <linearGradient id="qh-base" x1="512" y1="32" x2="512" y2="992" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#111C26"/>
+      <stop offset="1" stop-color="#0B1218"/>
+    </linearGradient>
+    <linearGradient id="qh-sheen" x1="512" y1="32" x2="512" y2="560" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5F3FC" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#A5F3FC" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="qh-rim" x1="512" y1="32" x2="512" y2="992" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5F3FC" stop-opacity="0.22"/>
+      <stop offset="0.5" stop-color="#A5F3FC" stop-opacity="0.05"/>
+      <stop offset="1" stop-color="#A5F3FC" stop-opacity="0.10"/>
+    </linearGradient>
+    <radialGradient id="qh-glow" cx="512" cy="512" r="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.30"/>
+      <stop offset="0.45" stop-color="#38BDF8" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="qh-core-glow" cx="512" cy="512" r="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5F3FC" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#A5F3FC" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="qh-left" x1="419" y1="341" x2="300" y2="683" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5F3FC"/>
+      <stop offset="1" stop-color="#2DD4BF"/>
+    </linearGradient>
+    <linearGradient id="qh-right" x1="605" y1="341" x2="724" y2="683" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#A5F3FC"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <linearGradient id="qh-core" x1="512" y1="419" x2="512" y2="605" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ECFEFF"/>
+      <stop offset="1" stop-color="#5EEAD4"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#qh-base)"/>
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#qh-sheen)"/>
+  <circle cx="512" cy="512" r="330" fill="url(#qh-glow)"/>
+  <rect x="34" y="34" width="956" height="956" rx="222" stroke="url(#qh-rim)" stroke-width="4"/>
+
+  <g stroke-linecap="round" stroke-width="20" opacity="0.6">
+    <path d="M320 512H392" stroke="#2DD4BF"/>
+    <path d="M632 512H704" stroke="#38BDF8"/>
+  </g>
+
+  <path d="M419 341L248 512L419 683" stroke="url(#qh-left)" stroke-width="72" stroke-linecap="round" stroke-linejoin="miter"/>
+  <path d="M605 341L776 512L605 683" stroke="url(#qh-right)" stroke-width="72" stroke-linecap="round" stroke-linejoin="miter"/>
+
+  <circle cx="512" cy="512" r="170" fill="url(#qh-core-glow)"/>
+  <path d="M512 419L605 512L512 605L419 512Z" fill="url(#qh-core)"/>
+  <path d="M419 512L512 419L605 512Z" fill="#FFFFFF" fill-opacity="0.35"/>
+  <path d="M512 419L605 512L512 512Z" fill="#FFFFFF" fill-opacity="0.18"/>
+</svg>

@@ -25,6 +25,47 @@ const PROVIDER_LABELS: Record<string, string> = {
   claudeAgent: "Claude",
 };
 
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+
+function formatCompactCountdown(targetAt: number | undefined, now: number): string | null {
+  if (targetAt === undefined || !Number.isFinite(targetAt)) return null;
+  const remaining = targetAt - now;
+  if (remaining <= 0) return "即将";
+  const days = Math.floor(remaining / DAY_MS);
+  const hours = Math.floor((remaining % DAY_MS) / HOUR_MS);
+  const minutes = Math.max(1, Math.floor((remaining % HOUR_MS) / MINUTE_MS));
+  if (days > 0) return hours > 0 ? `${days}天${hours}时` : `${days}天`;
+  if (hours > 0) return `${hours}时${minutes > 0 ? `${minutes}分` : ""}`;
+  return `${minutes}分`;
+}
+
+function formatResetTooltip(targetAt: number | undefined, label: string): string {
+  if (targetAt === undefined || !Number.isFinite(targetAt)) return `${label}：暂无重置时间`;
+  const formatted = new Date(targetAt).toLocaleString("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${label}：${formatted}`;
+}
+
+function resolveAntigravityGroup(windowData: LimitPoolWindow, stem: string): string {
+  if (
+    /gemini/i.test(stem) ||
+    /^gemini/i.test(windowData.id) ||
+    /^(session|weekly)$/i.test(stem.trim())
+  ) {
+    return "AGY Gemini";
+  }
+  if (/claude|gpt/i.test(stem) || /^3p/i.test(windowData.id)) {
+    return "AGY Claude/GPT";
+  }
+  return `AGY ${stem}`;
+}
+
 function buildQuotaRows(pools: readonly LimitPool[]): readonly QuotaRow[] {
   const rows = new Map<string, QuotaRow>();
   for (const pool of pools) {
@@ -35,13 +76,7 @@ function buildQuotaRows(pools: readonly LimitPool[]): readonly QuotaRow[] {
       const period = w.kind === "weekly" ? "weekly" : w.kind === "session" ? "short" : null;
       const provider = PROVIDER_LABELS[pool.driver] ?? pool.driver;
       const group =
-        pool.driver !== "antigravity"
-          ? provider
-          : /gemini/i.test(stem)
-            ? "AGY Gemini"
-            : /claude|gpt/i.test(stem)
-              ? "AGY Claude/GPT"
-              : `AGY ${stem}`;
+        pool.driver === "antigravity" ? resolveAntigravityGroup(w, stem) : provider;
       const key = `${pool.driver}|${group}`;
       let row = rows.get(key);
       if (!period || (row && row[period])) {
@@ -121,11 +156,45 @@ function QuotaCell({ windowData }: { readonly windowData: LimitPoolWindow | unde
   );
 }
 
+function WeeklyResetCell({
+  windowData,
+  now,
+}: {
+  readonly windowData: LimitPoolWindow | undefined;
+  readonly now: number;
+}) {
+  const nextReset = windowData?.resets[0]?.at;
+  const text = formatCompactCountdown(nextReset, now);
+  if (!text) {
+    return (
+      <span style={{ opacity: 0.42, fontSize: 11 }} title="暂无周重置时间">
+        —
+      </span>
+    );
+  }
+  const tooltip = formatResetTooltip(nextReset, "周重置时间");
+  return (
+    <span
+      title={tooltip}
+      aria-label={tooltip}
+      style={{
+        fontSize: 10.5,
+        opacity: 0.72,
+        whiteSpace: "nowrap",
+        textAlign: "right",
+        fontVariantNumeric: "tabular-nums",
+      }}
+    >
+      {text}
+    </span>
+  );
+}
+
 const GRID_STYLE = {
   display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) minmax(34px, 21%) minmax(34px, 21%)",
+  gridTemplateColumns: "minmax(0, 1fr) 34px 34px 48px",
   alignItems: "center",
-  gap: 8,
+  gap: 6,
   textAlign: "center",
 } as const;
 
@@ -140,11 +209,15 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const navigate = useNavigate();
 
-  const rows = useMemo(() => {
+  const { rows, now } = useMemo(() => {
+    const currentNow = Date.now();
     try {
-      return buildQuotaRows(collectLimitPools(collectLimitAccounts(presentations), Date.now()));
+      return {
+        rows: buildQuotaRows(collectLimitPools(collectLimitAccounts(presentations), currentNow)),
+        now: currentNow,
+      };
     } catch {
-      return [];
+      return { rows: [], now: currentNow };
     }
   }, [presentations]);
 
@@ -177,8 +250,9 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
     >
       <span style={{ ...GRID_STYLE, fontSize: 11, opacity: 0.74 }}>
         <span style={CAPTION_STYLE}>剩余额度</span>
-        <span>{isFiveHours ? "5 小时" : "短期"}</span>
+        <span>{isFiveHours ? "5时" : "短期"}</span>
         <span>本周</span>
+        <span style={{ textAlign: "right" }}>周重置</span>
       </span>
       {rows.length > 0 ? (
         rows.map((row) => (
@@ -196,6 +270,7 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
                 <QuotaCell windowData={row.weekly} />
               </>
             )}
+            <WeeklyResetCell windowData={row.weekly ?? row.other} now={now} />
           </span>
         ))
       ) : (
