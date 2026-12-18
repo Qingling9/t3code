@@ -76,6 +76,7 @@ jobs:
         env:
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
+          T3CODE_WINDOWS_PAYLOAD_FILE_LIMIT: "400"
         run: |
           set -euo pipefail
           vp run dist:desktop:artifact \
