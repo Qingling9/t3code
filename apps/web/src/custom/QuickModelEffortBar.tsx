@@ -1,0 +1,492 @@
+import {
+  isReasoningSelect,
+  selectableProviderOptionChoices,
+} from "@t3tools/client-runtime/model-traits";
+import type {
+  ModelSelection,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ProviderOptionSelection,
+  ScopedThreadRef,
+  ServerProvider,
+} from "@t3tools/contracts";
+import { CheckIcon, ChevronDownIcon, GaugeIcon, SlidersHorizontalIcon } from "lucide-react";
+import { memo, useMemo, useState } from "react";
+
+import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
+import {
+  type PromptUltrathink,
+  type TraitsSelectionInput,
+  useTraitsSelection,
+} from "../components/chat/TraitsPicker";
+import { resolveComposerTraitsInput } from "../components/chat/composerProviderState";
+import { useApplyThreadModelPick } from "../components/chat/useApplyThreadModelPick";
+import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
+import { useStableCallback } from "../hooks/useStableCallback";
+import { cn } from "../lib/utils";
+import type { AppModelOption } from "../modelSelection";
+import type { ProviderInstanceEntry } from "../providerInstances";
+import type { DraftId } from "../composerDraftStore";
+
+const FAVORITES_STORAGE_KEY = "ql.favoriteModels.v1";
+
+interface FavoriteModelRef {
+  readonly instanceId: string;
+  readonly model: string;
+}
+
+const PREFERRED_DEFAULT_MODELS = [
+  "gemini-4-neon",
+  "claude-opus-5-5",
+  "gpt-6.3-astra",
+  "claude-sonnet-5-5",
+  "gpt-6.2-sol",
+];
+
+const EFFORT_SHORT_LABELS: Record<string, string> = {
+  auto: "自动",
+  none: "关",
+  minimal: "极低",
+  low: "低",
+  medium: "中",
+  high: "高",
+  xhigh: "极高",
+  max: "最大",
+  ultra: "超强",
+  ultrathink: "深度",
+  persistent: "持久",
+};
+
+function shortEffortLabel(id: string, fallback: string): string {
+  return EFFORT_SHORT_LABELS[id.toLowerCase()] ?? fallback;
+}
+
+function compactModelName(option: AppModelOption): string {
+  const base = (option.shortName || option.name || option.slug).trim();
+  return base
+    .replace(/^Gemini\s+/i, "G")
+    .replace(/^Claude\s+/i, "")
+    .replace(/^GPT-/i, "GPT-");
+}
+
+function readStoredFavorites(): readonly FavoriteModelRef[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return null;
+    const items: FavoriteModelRef[] = [];
+    for (const entry of parsed) {
+      if (
+        entry &&
+        typeof entry === "object" &&
+        typeof (entry as Record<string, unknown>).instanceId === "string" &&
+        typeof (entry as Record<string, unknown>).model === "string"
+      ) {
+        items.push({
+          instanceId: (entry as Record<string, unknown>).instanceId as string,
+          model: (entry as Record<string, unknown>).model as string,
+        });
+      }
+    }
+    return items;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredFavorites(items: readonly FavoriteModelRef[] | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (items === null) {
+      window.localStorage.removeItem(FAVORITES_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(items));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function buildDefaultFavorites(
+  entries: ReadonlyArray<ProviderInstanceEntry>,
+  modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>,
+): readonly FavoriteModelRef[] {
+  const availableEntries = entries.filter((entry) => entry.enabled && entry.isAvailable);
+  const picked: FavoriteModelRef[] = [];
+  const seen = new Set<string>();
+
+  for (const slug of PREFERRED_DEFAULT_MODELS) {
+    if (picked.length >= 4) break;
+    for (const entry of availableEntries) {
+      const models = modelOptionsByInstance.get(entry.instanceId) ?? [];
+      if (models.some((m) => m.slug === slug && !m.isUnavailable)) {
+        const key = `${entry.instanceId}:${slug}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          picked.push({ instanceId: entry.instanceId, model: slug });
+          break;
+        }
+      }
+    }
+  }
+
+  if (picked.length < 4) {
+    for (const entry of availableEntries) {
+      if (picked.length >= 4) break;
+      const models = modelOptionsByInstance.get(entry.instanceId) ?? [];
+      const first = models.find((m) => !m.isUnavailable);
+      if (first) {
+        const key = `${entry.instanceId}:${first.slug}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          picked.push({ instanceId: entry.instanceId, model: first.slug });
+        }
+      }
+    }
+  }
+  return picked;
+}
+
+function EffortSliderControl({
+  traitsInput,
+  disabled,
+}: {
+  readonly traitsInput: TraitsSelectionInput;
+  readonly disabled: boolean;
+}) {
+  const traits = useTraitsSelection(traitsInput);
+  const descriptor = traits.selectDescriptors.find(isReasoningSelect);
+  const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
+
+  if (!descriptor || choices.length < 2 || traits.modelIsUnavailable) {
+    return null;
+  }
+
+  const currentValue = traits.selectValue(descriptor);
+  const activeIndex = Math.max(
+    0,
+    choices.findIndex((option) => option.id === currentValue),
+  );
+  const activeOption = choices[activeIndex];
+  const progressPercent =
+    choices.length > 1 ? (activeIndex / (choices.length - 1)) * 100 : 0;
+  const isDisabled = disabled || traits.ultrathinkInBodyText;
+
+  return (
+    <div
+      data-ql-effort-slider="1"
+      className="flex shrink-0 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2 py-0.5"
+      title={`推理强度：${activeOption?.label ?? currentValue}（可拖动或点击刻度切换）`}
+    >
+      <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-muted-foreground">
+        <GaugeIcon className="size-3 shrink-0 text-primary/80" aria-hidden />
+        <span className="min-w-7 text-foreground tabular-nums">
+          {activeOption ? shortEffortLabel(activeOption.id, activeOption.label) : "—"}
+        </span>
+      </span>
+
+      <div className="relative flex w-24 items-center py-1">
+        <div className="pointer-events-none relative h-1 w-full rounded-full bg-border/80">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-100"
+            style={{ width: `${progressPercent}%` }}
+          />
+          <div className="absolute inset-0 flex items-center justify-between">
+            {choices.map((option, idx) => (
+              <span
+                key={option.id}
+                className={cn(
+                  "size-1.5 rounded-full transition-colors",
+                  idx <= activeIndex ? "bg-primary" : "bg-muted-foreground/35",
+                )}
+              />
+            ))}
+          </div>
+        </div>
+        <input
+          type="range"
+          min={0}
+          max={choices.length - 1}
+          step={1}
+          value={activeIndex}
+          disabled={isDisabled}
+          aria-label="推理强度"
+          onChange={(event) => {
+            const idx = Number.parseInt(event.target.value, 10);
+            const next = choices[idx];
+            if (next && next.id !== currentValue) {
+              traits.changeSelect(descriptor, next.id);
+            }
+          }}
+          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+        />
+      </div>
+    </div>
+  );
+}
+
+export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
+  readonly routeKind: "server" | "draft";
+  readonly routeThreadRef: ScopedThreadRef;
+  readonly draftId?: DraftId | undefined;
+  readonly selectedProvider: ProviderDriverKind;
+  readonly selectedInstanceId: ProviderInstanceId;
+  readonly selectedModel: string;
+  readonly selectedProviderModels: ServerProvider["models"];
+  readonly composerModelOptions:
+    | Readonly<Record<string, ReadonlyArray<ProviderOptionSelection> | undefined>>
+    | null
+    | undefined;
+  readonly reportedModelSelection: ModelSelection | null | undefined;
+  readonly promptUltrathink: PromptUltrathink;
+  readonly onPromptEdit: (edit: (prompt: string) => string) => void;
+  readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
+  readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
+  readonly lockedProvider: ProviderDriverKind | null;
+  readonly disabled: boolean;
+  readonly getModelDisabledReason?:
+    | ((instanceId: ProviderInstanceId, model: string) => string | null | undefined)
+    | undefined;
+  readonly onProviderModelSelect: (instanceId: ProviderInstanceId, model: string) => void;
+  readonly onOpenAllModels: () => void;
+}) {
+  const [storedFavorites, setStoredFavorites] = useState<readonly FavoriteModelRef[] | null>(() =>
+    readStoredFavorites(),
+  );
+  const [configOpen, setConfigOpen] = useState(false);
+
+  const applyThreadModelPick = useApplyThreadModelPick();
+  const applyRouteThreadModelPick = useStableCallback(() =>
+    applyThreadModelPick(props.routeThreadRef),
+  );
+
+  const traitsInput = resolveComposerTraitsInput({
+    provider: props.selectedProvider,
+    instanceId: props.selectedInstanceId,
+    ...(props.routeKind === "server"
+      ? { threadRef: props.routeThreadRef, onDraftModelOptionsChange: applyRouteThreadModelPick }
+      : {}),
+    ...(props.routeKind === "draft" && props.draftId ? { draftId: props.draftId } : {}),
+    model: props.selectedModel,
+    models: props.selectedProviderModels,
+    modelOptions: props.composerModelOptions?.[props.selectedInstanceId],
+    reportedModelSelection: props.reportedModelSelection,
+    promptUltrathink: props.promptUltrathink,
+    onPromptEdit: props.onPromptEdit,
+  });
+
+  const entryById = useMemo(
+    () => new Map(props.providerInstanceEntries.map((entry) => [entry.instanceId, entry])),
+    [props.providerInstanceEntries],
+  );
+
+  const effectiveFavorites = useMemo(
+    () =>
+      storedFavorites !== null
+        ? storedFavorites
+        : buildDefaultFavorites(props.providerInstanceEntries, props.modelOptionsByInstance),
+    [storedFavorites, props.providerInstanceEntries, props.modelOptionsByInstance],
+  );
+
+  const resolvedFavoriteItems = useMemo(() => {
+    const items: Array<{
+      readonly instanceId: ProviderInstanceId;
+      readonly driverKind: ProviderDriverKind;
+      readonly displayName: string;
+      readonly option: AppModelOption;
+      readonly disabledReason: string | null | undefined;
+    }> = [];
+    for (const fav of effectiveFavorites) {
+      const entry = entryById.get(fav.instanceId as ProviderInstanceId);
+      if (!entry || !entry.enabled) continue;
+      const models = props.modelOptionsByInstance.get(entry.instanceId) ?? [];
+      const option = models.find((m) => m.slug === fav.model);
+      if (!option || option.isUnavailable) continue;
+      const lockedOut =
+        props.lockedProvider !== null && entry.driverKind !== props.lockedProvider;
+      const customReason = props.getModelDisabledReason?.(entry.instanceId, option.slug) ?? undefined;
+      items.push({
+        instanceId: entry.instanceId,
+        driverKind: entry.driverKind,
+        displayName: entry.displayName,
+        option,
+        disabledReason: lockedOut
+          ? "当前对话已锁定提供商"
+          : customReason,
+      });
+    }
+    return items;
+  }, [
+    effectiveFavorites,
+    entryById,
+    props.modelOptionsByInstance,
+    props.lockedProvider,
+    props.getModelDisabledReason,
+  ]);
+
+  const favoriteKeySet = useMemo(
+    () => new Set(effectiveFavorites.map((fav) => `${fav.instanceId}:${fav.model}`)),
+    [effectiveFavorites],
+  );
+
+  const toggleFavorite = (instanceId: ProviderInstanceId, model: string) => {
+    const key = `${instanceId}:${model}`;
+    const base = [...effectiveFavorites];
+    const next = favoriteKeySet.has(key)
+      ? base.filter((fav) => `${fav.instanceId}:${fav.model}` !== key)
+      : [...base, { instanceId, model }];
+    setStoredFavorites(next);
+    writeStoredFavorites(next);
+  };
+
+  const resetFavorites = () => {
+    setStoredFavorites(null);
+    writeStoredFavorites(null);
+  };
+
+  const availableProviders = useMemo(
+    () =>
+      props.providerInstanceEntries.filter(
+        (entry) =>
+          entry.enabled && (props.modelOptionsByInstance.get(entry.instanceId)?.length ?? 0) > 0,
+      ),
+    [props.providerInstanceEntries, props.modelOptionsByInstance],
+  );
+
+  if (availableProviders.length === 0) return null;
+
+  return (
+    <div
+      data-ql-quick-model-bar="1"
+      className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/40 px-2.5 py-1.5"
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        {resolvedFavoriteItems.map((item) => {
+          const isActive =
+            item.instanceId === props.selectedInstanceId &&
+            item.option.slug === props.selectedModel;
+          const isDisabled = props.disabled || Boolean(item.disabledReason);
+          return (
+            <button
+              key={`${item.instanceId}:${item.option.slug}`}
+              type="button"
+              disabled={isDisabled}
+              title={
+                item.disabledReason
+                  ? `${item.displayName} · ${item.option.name}（${item.disabledReason}）`
+                  : `切换至 ${item.displayName} · ${item.option.name}`
+              }
+              onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
+              className={cn(
+                "inline-flex h-6 max-w-36 cursor-pointer items-center gap-1 rounded-md border px-1.5 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                isActive
+                  ? "border-primary/45 bg-primary/12 font-semibold text-foreground"
+                  : "border-transparent bg-muted/45 text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              <ProviderInstanceIcon
+                driverKind={item.driverKind}
+                displayName={item.displayName}
+                indicatorBackground="var(--background)"
+                className="size-3 shrink-0"
+                iconClassName="size-3"
+              />
+              <span className="truncate">{compactModelName(item.option)}</span>
+            </button>
+          );
+        })}
+
+        <Popover open={configOpen} onOpenChange={setConfigOpen}>
+          <PopoverTrigger
+            render={
+              <button
+                type="button"
+                title="自定义常用模型列表"
+                aria-label="自定义常用模型列表"
+                className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+              />
+            }
+          >
+            <SlidersHorizontalIcon className="size-3" />
+          </PopoverTrigger>
+          <PopoverPopup side="top" align="start" className="w-72 p-2.5 text-xs">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+                <span className="font-semibold text-foreground">自定义常用模型</span>
+                <button
+                  type="button"
+                  onClick={resetFavorites}
+                  className="cursor-pointer text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  恢复默认
+                </button>
+              </div>
+              <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
+                {availableProviders.map((entry) => {
+                  const models = (props.modelOptionsByInstance.get(entry.instanceId) ?? []).filter(
+                    (m) => !m.isUnavailable,
+                  );
+                  if (models.length === 0) return null;
+                  return (
+                    <div key={entry.instanceId} className="flex flex-col gap-1">
+                      <div className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                        <ProviderInstanceIcon
+                          driverKind={entry.driverKind}
+                          displayName={entry.displayName}
+                          indicatorBackground="var(--popover)"
+                          className="size-3.5 shrink-0"
+                          iconClassName="size-3"
+                        />
+                        <span>{entry.displayName}</span>
+                      </div>
+                      <div className="flex flex-col gap-0.5 pl-1">
+                        {models.map((model) => {
+                          const checked = favoriteKeySet.has(`${entry.instanceId}:${model.slug}`);
+                          return (
+                            <button
+                              key={model.slug}
+                              type="button"
+                              onClick={() => toggleFavorite(entry.instanceId, model.slug)}
+                              className={cn(
+                                "flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-[11px] transition-colors",
+                                checked
+                                  ? "bg-primary/10 font-medium text-foreground"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                              )}
+                            >
+                              <span className="truncate">{model.name}</span>
+                              {checked ? (
+                                <CheckIcon className="size-3 shrink-0 text-primary" />
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </PopoverPopup>
+        </Popover>
+
+        <button
+          type="button"
+          disabled={props.disabled}
+          onClick={props.onOpenAllModels}
+          title="展开全部模型与详细设置"
+          className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-md px-1.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <span>全部</span>
+          <ChevronDownIcon className="size-3" />
+        </button>
+      </div>
+
+      {traitsInput ? (
+        <EffortSliderControl traitsInput={traitsInput} disabled={props.disabled} />
+      ) : null}
+    </div>
+  );
+});

@@ -32,6 +32,9 @@ export interface CodexRateLimitSnapshot {
 export interface CodexResetCreditsSummary {
   readonly availableCount: number;
   readonly credits?: ReadonlyArray<{
+    readonly id?: string | null;
+    readonly title?: string | null;
+    readonly description?: string | null;
     readonly status: string;
     readonly expiresAt?: number | null;
   }> | null;
@@ -102,15 +105,37 @@ function codexResetCreditsToContract(
   summary: CodexResetCreditsSummary | null | undefined,
 ): ServerProviderResetCredits | undefined {
   if (!summary) return undefined;
-  const expiries = (summary.credits ?? [])
+  const availableCredits = (summary.credits ?? [])
     .filter((credit) => credit.status === "available")
+    .slice()
+    .sort(
+      (left, right) =>
+        (left.expiresAt ?? Number.MAX_SAFE_INTEGER) - (right.expiresAt ?? Number.MAX_SAFE_INTEGER),
+    );
+  const expiries = availableCredits
     .map((credit) => credit.expiresAt)
     .filter((value): value is number => typeof value === "number");
   const nextExpiresAt =
     expiries.length > 0 ? isoFromEpochSeconds(Math.min(...expiries)) : undefined;
+  const options =
+    availableCredits.length > 0
+      ? availableCredits.map((credit, index) => {
+          const expiresAt = isoFromEpochSeconds(credit.expiresAt);
+          return {
+            creditId: credit.id?.trim() || `codex-reset-${index + 1}`,
+            label: credit.title?.trim() || `重置次数 #${index + 1}`,
+            description:
+              credit.description?.trim() ||
+              "Redeeming this credit resets your current Codex rate-limit windows.",
+            availableCount: 1,
+            ...(expiresAt ? { expiresAt } : {}),
+          };
+        })
+      : undefined;
   return {
     availableCount: Math.max(0, summary.availableCount),
     ...(nextExpiresAt ? { nextExpiresAt } : {}),
+    ...(options ? { options } : {}),
   };
 }
 

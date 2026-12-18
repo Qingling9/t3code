@@ -392,6 +392,7 @@ import {
 } from "./preparingComposerImages";
 import { HELD_COMPOSER_SEND_BANNER_ID } from "./ComposerHeldSendBanner";
 import { ComposerControlsBar } from "./ComposerControlsBar";
+import { QuickModelEffortBar } from "../../custom/QuickModelEffortBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
@@ -5251,6 +5252,29 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <ComposerPromptLengthValidation
               message={providerInputSubmissionError?.message ?? composerSubmissionError}
             />
+
+            {!isComposerCollapsedMobile && !showProviderUnavailable ? (
+              <QuickModelEffortBar
+                routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
+                routeThreadRef={routeThreadRef}
+                draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
+                selectedProvider={selectedProvider}
+                selectedInstanceId={selectedInstanceId}
+                selectedModel={selectedModel}
+                selectedProviderModels={selectedProviderModels}
+                composerModelOptions={composerModelOptions}
+                reportedModelSelection={reportedModelSelection}
+                promptUltrathink={promptUltrathink}
+                onPromptEdit={editPromptFromTraitsStable}
+                providerInstanceEntries={providerInstanceEntries}
+                modelOptionsByInstance={modelOptionsByInstance}
+                lockedProvider={lockedProvider}
+                disabled={providerCatalogPending || isSendBusy}
+                getModelDisabledReason={getModelDisabledReason}
+                onProviderModelSelect={onProviderModelSelect}
+                onOpenAllModels={() => setIsComposerModelPickerOpen(true)}
+              />
+            ) : null}
 
             {isComposerCollapsedMobile &&
             speechInput.state.phase === "idle" &&

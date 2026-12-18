@@ -10,17 +10,25 @@ export function QinglingLogoMark(props: SVGProps<SVGSVGElement>) {
       focusable="false"
       {...props}
     >
-      <circle cx="8.5" cy="12" r="5.5" stroke="currentColor" strokeWidth={2.1} />
+      <path d="M7.5 6.8 6.8 3.2 9.4 5.8 11.4 2 13 5.8 16.4 3 15.2 7.2 19 5.5 16.8 9" fill="#FACC15" />
+      <circle cx="11.5" cy="13.8" r="6.6" stroke="#2DD4BF" strokeWidth={2.2} />
       <path
-        d="M15.2 6.5v11M20.8 6.5v11"
+        d="M9.6 11v5.6M13.4 11v5.6"
         stroke="currentColor"
-        strokeWidth={2.1}
+        strokeWidth={1.8}
         strokeLinecap="round"
       />
       <path
-        d="M9.6 14.2 15.2 12h5.6"
+        d="M9.6 13.8h2l-0.4 0.8h2.2"
         stroke="#FACC15"
-        strokeWidth={2.2}
+        strokeWidth={1.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M15.4 17.6 19.6 19.4 18.4 20.6 21.5 22"
+        stroke="#FACC15"
+        strokeWidth={2}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

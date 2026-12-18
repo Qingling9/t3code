@@ -471,6 +471,10 @@ import {
   CurrentDeviceHandoffStrip,
   mapCustomDraftEnvironments,
 } from "../custom/DeviceCustomization";
+import {
+  ProjectHierarchyToggleButton,
+  ProjectThreadHierarchyDrawer,
+} from "../custom/ProjectThreadHierarchyPanel";
 import { resolveUnstartedThreadModelSelection } from "@t3tools/client-runtime/state/unstarted-thread-model";
 import { useDelayedStatus } from "../hooks/useDelayedStatus";
 import { useTimelineFollow } from "./chat/useTimelineFollow";
@@ -1338,6 +1342,7 @@ export default function ChatView(props: ChatViewProps) {
     readonly threadKey: string | null;
     readonly messageId: MessageId | null;
   }>({ threadKey: activeThreadKey, messageId: null });
+  const [hierarchyPanelOpen, setHierarchyPanelOpen] = useState(false);
   if (timelineAnchor.threadKey !== activeThreadKey) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
@@ -4075,11 +4080,17 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     "rightPanel.toggleMaximized",
   );
+  const toggleHierarchyPanel = () => setHierarchyPanelOpen((open) => !open);
   const panelToggleControls = (
-    <PanelLayoutControls
-      {...panelToggleControlProps}
-      showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
-    />
+    <div className="flex h-full shrink-0 items-center gap-1">
+      {!embedded && activeProject ? (
+        <ProjectHierarchyToggleButton open={hierarchyPanelOpen} onToggle={toggleHierarchyPanel} />
+      ) : null}
+      <PanelLayoutControls
+        {...panelToggleControlProps}
+        showThreadPanelControl={!inlineRightPanelOwnsTitleBar}
+      />
+    </div>
   );
   const threadPanelHeaderControl = <ThreadPanelHeaderControl {...panelToggleControlProps} />;
   const panelLayoutControls = (
@@ -4934,6 +4945,17 @@ export default function ChatView(props: ChatViewProps) {
         >
           {rightPanelContent}
         </ChatRightPanel>
+      ) : null}
+
+      {!embedded && activeThread && activeProject ? (
+        <ProjectThreadHierarchyDrawer
+          open={hierarchyPanelOpen}
+          onClose={() => setHierarchyPanelOpen(false)}
+          projectTitle={activeProject.title}
+          environmentId={activeThread.environmentId}
+          projectId={activeThread.projectId}
+          activeThreadId={activeThread.id}
+        />
       ) : null}
 
       <RevertConfirmHost
