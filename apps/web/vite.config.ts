@@ -403,6 +403,17 @@ export default defineConfig(({ command, mode }) => {
     (command === "build" && !builtDev
       ? resolveTaggedSourceVersion(`${import.meta.dirname}/../..`, pkg.version)
       : pkg.version);
+  const configuredCustomBuiltAt =
+    process.env.VITE_CUSTOM_BUILT_AT?.trim() ||
+    new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "Asia/Shanghai",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(new Date());
   return {
     run: {
       tasks: {},
@@ -472,6 +483,7 @@ export default defineConfig(({ command, mode }) => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.VITE_CUSTOM_BUILT_AT": JSON.stringify(configuredCustomBuiltAt),
     },
     resolve: {
       tsconfigPaths: true,

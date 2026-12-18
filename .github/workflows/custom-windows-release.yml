@@ -74,6 +74,7 @@ jobs:
       - name: Build Windows installer
         shell: bash
         env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
           T3CODE_DESKTOP_REUSE_RESOURCE_MONITOR: "true"
           T3CODE_DESKTOP_UPDATE_REPOSITORY: ${{ github.repository }}
           T3CODE_WINDOWS_PAYLOAD_FILE_LIMIT: "400"
@@ -106,6 +107,6 @@ jobs:
             gh release upload "$TAG" "${files[@]}" --clobber
           else
             gh release create "$TAG" "${files[@]}" \
-              --title "T3 Code Custom ${VERSION}" \
+              --title "qingling code ${VERSION}" \
               --notes "Personal custom build from branch \`custom\` (commit \`${GITHUB_SHA:0:8}\`). See \`MY_FEATURES.md\` for included customizations."
           fi

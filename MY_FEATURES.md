@@ -37,7 +37,30 @@
 
 ---
 
-## 3. 个人版云端自动打包与双机更新
+## 3. 左下角半透明版本号与修改时间标注（CustomBuildStamp）
+
+- **目标行为**：
+  - 在左侧栏最底部（工具图标行下方）以 10px 半透明灰色文字显示当前构建的版本号与北京时间修改/构建时间（如 `v0.1.16-custom.3 · 2026-12-18 10:45`），不显眼但一眼能辨认版本，支持选中复制。
+- **实现文件**：
+  - 独立模块：[apps/web/src/custom/CustomBuildStamp.tsx](apps/web/src/custom/CustomBuildStamp.tsx)、[apps/web/src/custom/customEnv.d.ts](apps/web/src/custom/customEnv.d.ts)
+  - 注入点：[apps/web/vite.config.ts](apps/web/vite.config.ts)（注入 `VITE_CUSTOM_BUILT_AT` 与 `APP_VERSION`）、[apps/web/src/components/sidebar/SidebarChrome.tsx](apps/web/src/components/sidebar/SidebarChrome.tsx)
+
+---
+
+## 4. 软件更名为 `qingling code`
+
+- **目标行为**：
+  - 左侧栏顶部品牌文字、网页/窗口标题、桌面应用名称与快捷方式均显示为 `qingling code`（同时保留 `~/.t3/userdata` 数据目录与升级 GUID 不变，历史对话与配置无缝延续）。
+- **实现文件**：
+  - [apps/desktop/package.json](apps/desktop/package.json)（`productName`）
+  - [apps/desktop/src/app/DesktopEnvironment.ts](apps/desktop/src/app/DesktopEnvironment.ts)（`APP_BASE_NAME`）
+  - [apps/web/src/branding.ts](apps/web/src/branding.ts)（`APP_BASE_NAME`）
+  - [apps/web/index.html](apps/web/index.html)（`<title>`）
+  - [apps/web/src/components/sidebar/SidebarChrome.tsx](apps/web/src/components/sidebar/SidebarChrome.tsx)（`SidebarBrandMark`）
+
+---
+
+## 5. 个人版云端自动打包与双机更新
 
 - **工作流**：[.github/workflows/custom-windows-release.yml](.github/workflows/custom-windows-release.yml)
 - **触发方式**：
