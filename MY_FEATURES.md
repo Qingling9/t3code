@@ -46,14 +46,12 @@
 
 ---
 
-## 4. 软件更名为 `青凌harness` + 专属 `<◆>` 图标体系
+## 4. 软件更名为 `青凌harness` + 手绘雷伊 × 青凌专属图标体系
 
 - **目标行为**：
   - 品牌名、窗口/网页标题、桌面应用名与快捷方式均显示为 **`青凌harness`**（保留 `~/.t3/userdata` 数据目录与升级 GUID 不变，历史对话与配置无缝延续）。
-  - 由 Claude Opus 5.5 设计的专属图标（深岩青底色圆角矩形 + 青蓝渐变 `<◆>` 冰晶线束符号）：
-    - 源文件：[apps/web/src/custom/qingling-harness-icon.svg](apps/web/src/custom/qingling-harness-icon.svg)
-    - 侧边栏轻量 Logo 组件：[apps/web/src/custom/QinglingLogoMark.tsx](apps/web/src/custom/QinglingLogoMark.tsx)
-    - 已同步导出替换桌面与网页全部图标资源（`assets/prod/*`、`apps/web/public/*`）。
+  - **桌面与网页主图标**：基于用户手绘雷伊头像精致重绘 + 青凌青色电光轨道环（[apps/web/src/custom/qingling-harness-icon.png](apps/web/src/custom/qingling-harness-icon.png)），已同步导出替换桌面 `.ico`、任务栏、启动页、网页 favicon 全部图标资源（`assets/prod/*`、`apps/web/public/*`）。
+  - **侧边栏左上角小标识**：简洁 `QH` 金色电光折线标识（[apps/web/src/custom/QinglingLogoMark.tsx](apps/web/src/custom/QinglingLogoMark.tsx)），小尺寸清晰利落。
 - **涉及文件**：
   - [apps/desktop/package.json](apps/desktop/package.json)（`productName`）
   - [apps/desktop/src/app/DesktopEnvironment.ts](apps/desktop/src/app/DesktopEnvironment.ts)（`APP_BASE_NAME`）
