@@ -13,7 +13,7 @@ const scopes = [
   ["branding", /assets\/|public\/|branding|Logo|SidebarChrome|icon\.|index\.html|BuildStamp/],
   [
     "desktop",
-    /[Uu]pdate|[Rr]elease|[Dd]esktop|qhManifest|[Qq]h(Settings|Alignment)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
+    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
   ],
   ["terminal", /terminal/i],
   [

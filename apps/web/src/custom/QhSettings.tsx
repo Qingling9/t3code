@@ -1,7 +1,9 @@
 import { useGT, msg, useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
+import type { UpdateEverythingMachine } from "../components/sidebar/updateEverything.logic";
 import { APP_VERSION } from "../branding";
 import { Button } from "../components/ui/button";
 import { SettingsPageContainer, SettingsSection } from "../components/settings/settingsLayout";
@@ -10,7 +12,8 @@ import { useServerUpdate } from "../components/ServerUpdateAction";
 import { downloadLocalUpdate, installLocalUpdate } from "../components/sidebar/SidebarUpdatePill";
 import { ensureLocalApi } from "../localApi";
 import { useDesktopUpdateState } from "../state/desktopUpdate";
-import { isQh, qhTargets } from "./qhAlignment";
+import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
+import { latestOfficialTag, qhTargets } from "./qhAlignment";
 
 const manifest = import.meta.env.QH_MANIFEST;
 const labels: Record<string, string> = {
@@ -32,6 +35,22 @@ const areas = {
   providers: msg("模型服务与 MCP"),
   other: msg("其余源文件、翻译、测试与文档"),
 } as const;
+
+const summaries: Partial<Record<keyof typeof areas, string>> = {
+  sharing: msg(
+    "共享与访问、设备授权和环境管理沿用官方界面。QH 使用独立登录回调，可从本机选择已获完整访问授权的环境接入。",
+  ),
+  hierarchy: msg(
+    "项目内的主对话、分支和子任务默认按树形展示。箭头指向子节点，跨设备委派会标出来源。",
+  ),
+  usage: msg("侧栏显示额度、重置时间和重置公告，用量页补充可用的重置次数。"),
+  controls: msg("输入框上方增加常用模型和推理强度快捷栏。对话页显示设备名和跨机接续入口。"),
+  branding: msg("应用名称、图标和侧栏标记改为青凌，并显示构建时间。"),
+  desktop: msg(
+    "Windows 安装目录、数据、协议、端口和更新源独立。支持检查和对齐 QH 版本，并减少后台命令窗口闪现。",
+  ),
+  other: msg("其余改动主要是翻译、类型定义和定制说明。"),
+};
 
 function Changes() {
   const gt = useGT();
@@ -69,9 +88,17 @@ function Changes() {
               {heading}
             </div>
           ) : null;
+        const summary = summaries[key];
         return (
           <details key={key} className="border-t border-border pt-3">
-            <summary className="cursor-pointer">{heading}</summary>
+            <summary className="cursor-pointer">
+              {heading}
+              {summary ? (
+                <span className="mt-1 block pl-4 text-xs leading-relaxed text-muted-foreground">
+                  {m(summary)}
+                </span>
+              ) : null}
+            </summary>
             {group.map((file) => (
               <div key={file.path} className="mt-2 flex gap-2 text-xs">
                 <span className="shrink-0 text-muted-foreground">
@@ -88,12 +115,49 @@ function Changes() {
 }
 
 export function QhSettings() {
-  const gt = useGT();
   const machines = useUpdateMachines();
   const update = useDesktopUpdateState();
   const updateRemote = useServerUpdate();
+  const bridge = window.desktopBridge;
+  return (
+    <QhSettingsView
+      machines={machines}
+      update={update}
+      updateRemote={updateRemote}
+      desktop={
+        bridge
+          ? {
+              check: () => bridge.checkForUpdate(),
+              confirm: (question) => ensureLocalApi().dialogs.confirm(question),
+              download: () => downloadLocalUpdate(bridge, { notifyDownloaded: false }),
+              install: (target) => installLocalUpdate(bridge, target),
+            }
+          : undefined
+      }
+    />
+  );
+}
+
+interface QhSettingsViewProps {
+  readonly machines: readonly UpdateEverythingMachine[];
+  readonly update: DesktopUpdateState | null;
+  readonly updateRemote: ReturnType<typeof useServerUpdate>;
+  readonly desktop:
+    | {
+        check(): Promise<DesktopUpdateCheckResult>;
+        confirm(question: string): Promise<boolean>;
+        download(): Promise<string | null>;
+        install(target: string): Promise<boolean>;
+      }
+    | undefined;
+}
+
+export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSettingsViewProps) {
+  const gt = useGT();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [official, setOfficial] = useState<string | null>(null);
+  const officialCheck = useRef(0);
   const current = update?.currentVersion ?? APP_VERSION;
   const offered = update?.downloadedVersion ?? update?.availableVersion;
   const target =
@@ -104,23 +168,28 @@ export function QhSettings() {
     update?.status === "downloaded";
   const targets = qhTargets(machines, target);
   const local = current !== target;
-  const canAlign = ready && update.enabled && isQh(current) && (local || targets.length > 0);
+  const canAlign =
+    desktop && ready && update.enabled && isQh(current) && (local || targets.length > 0);
   const pending = busy || update?.status === "checking" || update?.status === "downloading";
   const run = async (align: boolean) => {
-    const bridge = window.desktopBridge;
-    if (!bridge || pending) return;
+    if (!desktop || pending) return;
     setBusy(true);
     setMessage("");
     try {
       if (!align) {
-        const result = await bridge.checkForUpdate();
+        const sequence = ++officialCheck.current;
+        setOfficial("checking");
+        void latestOfficialTag().then((tag) => {
+          if (sequence === officialCheck.current) setOfficial(tag ?? "unavailable");
+        });
+        const result = await desktop.check();
         if (!result.checked) setMessage(result.state.message ?? gt`当前构建无法检查更新`);
         return;
       }
       if (!canAlign) return;
       const names = [...targets.map((t) => t.serverLabel), ...(local ? [gt`本机`] : [])];
       if (
-        !(await ensureLocalApi().dialogs.confirm(
+        !(await desktop.confirm(
           gt`将 ` +
             names.join("、") +
             gt` 更新到 ` +
@@ -130,7 +199,7 @@ export function QhSettings() {
       )
         return;
       if (local && update.downloadedVersion !== target) {
-        const version = await downloadLocalUpdate(bridge, { notifyDownloaded: false });
+        const version = await desktop.download();
         if (version !== target) {
           setMessage(gt`未能下载所选版本，请重新检查。`);
           return;
@@ -152,8 +221,7 @@ export function QhSettings() {
         return;
       }
       setMessage(gt`更新请求已完成，请以重连后设备报告的版本为准。`);
-      if (local && !(await installLocalUpdate(bridge, target)))
-        setMessage(gt`本机未安装，请重新检查更新。`);
+      if (local && !(await desktop.install(target))) setMessage(gt`本机未安装，请重新检查更新。`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : gt`更新失败，请重试。`);
     } finally {
@@ -180,7 +248,7 @@ export function QhSettings() {
               <Button
                 size="sm"
                 variant="outline"
-                disabled={pending || !window.desktopBridge || update?.status === "disabled"}
+                disabled={pending || !desktop || update?.status === "disabled"}
                 onClick={() => void run(false)}
               >
                 {update?.status === "checking" ? gt`检查中…` : gt`检查更新`}
@@ -194,7 +262,7 @@ export function QhSettings() {
           </div>
           <p role="status" className="text-xs text-muted-foreground">
             {message ||
-              (!window.desktopBridge
+              (!desktop
                 ? gt`请在 QH 桌面端执行更新。`
                 : update?.message ||
                   (ready && !local
@@ -203,24 +271,28 @@ export function QhSettings() {
           </p>
           {machines.map((machine) => {
             const version = machine.serverConfig?.environment.serverVersion ?? "";
-            const status = !machine.connected
-              ? gt`离线`
-              : !version
-                ? gt`版本未知`
-                : /-custom\./.test(version)
-                  ? gt`旧版 · 需独立安装`
-                  : !isQh(version)
-                    ? gt`独立版本 · 不参与`
-                    : !ready
-                      ? gt`待检查`
-                      : version === target
-                        ? gt`已对齐`
-                        : compareSemverVersions(version, target) > 0
-                          ? gt`更高版本 · 不降级`
-                          : machine.hostedByThisApp ||
-                              targets.some((t) => t.environmentId === machine.environmentId)
-                            ? gt`可更新`
-                            : gt`需在该机检查`;
+            const status = machine.turnedOff
+              ? gt`已关闭`
+              : !machine.connected
+                ? gt`离线`
+                : !version
+                  ? gt`版本未知`
+                  : /-custom\./.test(version)
+                    ? gt`旧版 · 需独立安装`
+                    : !isQh(version)
+                      ? "v" + version === manifest?.base
+                        ? gt`与官方基线同版 · 独立更新`
+                        : gt`独立版本 · 不参与`
+                      : !ready
+                        ? gt`待检查`
+                        : version === target
+                          ? gt`已对齐`
+                          : compareSemverVersions(version, target) > 0
+                            ? gt`更高版本 · 不降级`
+                            : machine.hostedByThisApp ||
+                                targets.some((t) => t.environmentId === machine.environmentId)
+                              ? gt`可更新`
+                              : gt`需在该机检查`;
             return (
               <div
                 className="flex flex-wrap items-center gap-2 border-t border-border pt-3"
@@ -250,6 +322,22 @@ export function QhSettings() {
         </div>
       </SettingsSection>
       <SettingsSection title={gt`与官方 T3 的差异`} variant="plain">
+        <div
+          role="status"
+          className="mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs leading-relaxed"
+        >
+          {official === null
+            ? gt`点击上方「检查更新」可同时查询官方最新稳定版。`
+            : official === "checking"
+              ? gt`正在查询官方稳定版…`
+              : official === "unavailable"
+                ? gt`暂时无法查询官方稳定版。下方仍按本次构建的基线对比。`
+                : official === manifest?.base
+                  ? gt`官方最新稳定版 ` + official + gt` · 与本次对照基线一致`
+                  : gt`官方最新稳定版 ` +
+                    official +
+                    gt` · 与本次基线不同，下方统计不含后续官方改动。`}
+        </div>
         <Changes />
       </SettingsSection>
     </SettingsPageContainer>

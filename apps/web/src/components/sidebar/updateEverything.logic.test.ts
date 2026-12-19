@@ -4,7 +4,7 @@ import {
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { qhTargets } from "../../custom/qhAlignment";
+import { officialReleaseTag, qhTargets } from "../../custom/qhAlignment";
 
 import {
   collectChannelSwitchTargets,
@@ -69,6 +69,48 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
 }
 
 describe("QH alignment", () => {
+  it("keeps the sidebar update and channel switch within the proper distribution", () => {
+    const target = "0.1.17-qh.15";
+    const remote = machine("qh", "0.1.16-qh.8", "desktop-managed");
+    const official = machine("t3", "0.1.16", "desktop-managed");
+    const service = machine("service", "0.1.16-qh.8", "boot-service");
+    expect(resolveFleetTargetVersion(target, "0.1.17")).toBe(target);
+    expect(resolveFleetTargetVersion(target, "0.1.19")).toBe(target);
+    expect(resolveFleetTargetVersion("0.1.16", target)).toBe("0.1.16");
+    const fleet = [remote, official, service];
+    expect(collectServerUpdateTargets(fleet, target).targets.map((t) => t.serverLabel)).toEqual([
+      "qh",
+    ]);
+    expect(collectServerUpdateTargets(fleet, "0.1.17").targets.map((t) => t.serverLabel)).toEqual([
+      "t3",
+    ]);
+    expect(
+      collectChannelSwitchTargets([remote], {
+        channel: "latest",
+        version: "0.1.19",
+        databaseMigration: undefined,
+      }).targets,
+    ).toEqual([]);
+  });
+
+  it("reports only the upstream stable release and never takes a QH build as the comparison base", () => {
+    const release = {
+      tag_name: "v0.1.17",
+      html_url: "https://github.com/pingdotgg/t3code/releases/tag/v0.1.17",
+      draft: false,
+      prerelease: false,
+    };
+    expect(officialReleaseTag(release)).toBe("v0.1.17");
+    for (const extra of [
+      { prerelease: true },
+      { draft: true },
+      { tag_name: "qh-v0.1.17-qh.14" },
+      { html_url: "https://github.com/Qingling9/t3code/releases/tag/v0.1.17" },
+    ])
+      expect(officialReleaseTag({ ...release, ...extra })).toBeNull();
+    expect(officialReleaseTag(null)).toBeNull();
+  });
+
   it("only upgrades eligible QH desktop hosts, including build 9 to 10 on one upstream version", () => {
     const qh = (id: string, options?: Partial<UpdateEverythingMachine>) =>
       machine(id, "0.1.17-qh.9", "desktop-managed", options);

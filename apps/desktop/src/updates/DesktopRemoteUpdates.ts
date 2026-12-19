@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, isQhVersion } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -172,6 +172,21 @@ export const listen: Effect.Effect<
         // One snapshot decides both clearing and reuse, so a replacement download landing between
         // two reads cannot report a stale preparation as busy.
         const state = yield* updates.getState;
+        const qh = isQhVersion(state.currentVersion);
+        if (
+          qh !== isQhVersion(request.targetVersion ?? "") ||
+          (qh && request.channel !== undefined)
+        ) {
+          yield* publishReport(
+            state,
+            {
+              outcome: "failed",
+              reason: "QH and T3 Code have independent update feeds. Check for updates in QH.",
+            },
+            request.requestId,
+          );
+          return;
+        }
         const prepared = yield* Ref.modify(preparedUpdateRef, (current) =>
           Option.isSome(current) &&
           current.value.status === "prepared" &&
@@ -343,6 +358,19 @@ export const listen: Effect.Effect<
                   {
                     outcome: "failed",
                     reason: "The desktop app lost the downloaded update.",
+                  },
+                  request.requestId,
+                );
+                return true;
+              }
+              // A second publish between the two checks must never restart one machine on a
+              // different build from the one the user confirmed for the fleet.
+              if (qh && state.downloadedVersion !== request.targetVersion) {
+                yield* publishReport(
+                  state,
+                  {
+                    outcome: "failed",
+                    reason: "The QH release changed. Check for updates again before aligning.",
                   },
                   request.requestId,
                 );

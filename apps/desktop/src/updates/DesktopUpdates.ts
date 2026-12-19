@@ -48,7 +48,7 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { desktopUpdateChannelOf, isQhVersion } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -87,7 +87,7 @@ const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
 type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
 
 const qhFeed = "https://github.com/Qingling9/t3code/releases/latest/download/";
-const qhVersion = /^\d+\.\d+\.\d+-qh\.[1-9]\d*$/;
+
 const qhManifest = Schema.decodeUnknownOption(
   Schema.Struct({
     version: Schema.String,
@@ -104,7 +104,7 @@ function validQhManifest(raw: unknown, current: string): boolean {
     files: [file],
   } = result.value;
   return (
-    qhVersion.test(version) &&
+    isQhVersion(version) &&
     compareSemverVersions(version, current) > 0 &&
     file.url ===
       `https://github.com/Qingling9/t3code/releases/download/qh-v${version}/Qingling-Harness-${version}-x64.exe` &&
@@ -453,7 +453,7 @@ export const make = Effect.gen(function* () {
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
   const standalone = environment.platform === "win32" && environment.isPackaged;
-  const qh = standalone && qhVersion.test(environment.appVersion);
+  const qh = standalone && isQhVersion(environment.appVersion);
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = !qh && config.mockUpdates && policy.message === null;
 

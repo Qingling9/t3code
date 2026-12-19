@@ -3,6 +3,9 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
+/** Windows QH has an independent desktop feed even when its upstream version matches Stable. */
+export const isQhVersion = (version: string) => /^\d+\.\d+\.\d+-qh\.[1-9]\d*$/.test(version);
+
 const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";

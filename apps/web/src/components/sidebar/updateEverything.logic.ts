@@ -11,7 +11,11 @@ import {
   type ServerConfig,
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
-import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import {
+  cliReleaseChannelOf,
+  desktopUpdateChannelOf,
+  isQhVersion,
+} from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { formatConjunctionList } from "@t3tools/client-runtime/list-format";
 import { getLocale, type M, mSource, msg, plural, part } from "gt-react";
@@ -91,6 +95,7 @@ export function resolveFleetTargetVersion(
   appTarget: string,
   registryVersion: string | null,
 ): string {
+  if (isQhVersion(appTarget) || isQhVersion(registryVersion ?? "")) return appTarget;
   return registryVersion !== null &&
     cliReleaseChannelOf(registryVersion) === cliReleaseChannelOf(appTarget) &&
     compareSemverVersions(registryVersion, appTarget) > 0
@@ -116,6 +121,11 @@ export function collectServerUpdateTargets(
     if (machine.hostedByThisApp) continue;
     if (
       config !== null &&
+      isQhVersion(config.environment.serverVersion) !== isQhVersion(targetVersion)
+    )
+      continue;
+    if (
+      config !== null &&
       resolveVersionMismatch(config.environment.serverVersion, targetVersion) === null
     ) {
       continue;
@@ -128,6 +138,7 @@ export function collectServerUpdateTargets(
       continue;
     }
     const selfUpdate = resolveServerSelfUpdateCapability(config);
+    if (isQhVersion(targetVersion) && selfUpdate !== "desktop-managed") continue;
     const managedDenial = managedMachineUpdateDenial(
       config,
       selfUpdate === "desktop-managed" ? undefined : targetVersion,
@@ -361,6 +372,7 @@ export function collectChannelSwitchTargets(
         : { targetDatabaseMigration: release.databaseMigration }),
     });
     const serverVersion = config?.environment.serverVersion;
+    if (isQhVersion(serverVersion ?? "") || isQhVersion(release.version)) continue;
     const sameTrack = serverVersion !== undefined && isOnTrack(serverVersion, release.channel);
     if (
       config !== null &&

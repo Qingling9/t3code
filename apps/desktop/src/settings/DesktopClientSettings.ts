@@ -1,4 +1,8 @@
-import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
+import {
+  ClientSettingsSchema,
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSettings,
+} from "@t3tools/contracts";
 import { decodeClientSettingsJson } from "@t3tools/shared/clientSettingsFile";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { resolveSymlinkTarget } from "@t3tools/shared/symlink";
@@ -184,6 +188,17 @@ export const make = Effect.gen(function* () {
 
   return DesktopClientSettings.of({
     get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
+      // Only a fresh standalone Windows profile starts in the OS language. Do not seed a file
+      // or change an explicit choice, a corrupt profile, or the user's official T3 settings.
+      Effect.map((saved) =>
+        Option.isNone(saved) &&
+        environment.platform === "win32" &&
+        environment.isPackaged &&
+        !environment.isDevelopment &&
+        /-qh\.[1-9]\d*$/.test(environment.appVersion)
+          ? Option.some({ ...DEFAULT_CLIENT_SETTINGS, language: "system" })
+          : saved,
+      ),
       Effect.withSpan("desktop.clientSettings.get"),
     ),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {

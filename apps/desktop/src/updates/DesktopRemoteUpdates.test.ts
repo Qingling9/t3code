@@ -93,6 +93,53 @@ function terminalReports(reports: DesktopUpdateStatusReport[]): DesktopUpdateSta
 }
 
 describe("DesktopRemoteUpdates", () => {
+  it.effect.each([
+    { targetVersion: "0.1.17", outcome: "failed" as const, checks: 0 },
+    { targetVersion: "0.1.17-qh.14", outcome: "failed" as const, checks: 2 },
+    { targetVersion: "0.1.17-qh.15", outcome: "ready-to-install" as const, checks: 2 },
+  ])(
+    "pins a remote QH request for $targetVersion to the exact installer",
+    ({ targetVersion, outcome, checks }) => {
+      const latest = "0.1.17-qh.15";
+      const release = (version: string) => ({
+        version,
+        files: [
+          {
+            url: `https://github.com/Qingling9/t3code/releases/download/qh-v${version}/Qingling-Harness-${version}-x64.exe`,
+            sha512: "A".repeat(86) + "==",
+          },
+        ],
+      });
+      const harness = makeHarness({
+        platform: "win32",
+        appVersion: "0.1.17-qh.13",
+        // The explicit download checks again. The publisher can move the feed in between.
+        checkForUpdates: Effect.sync(() =>
+          harness.emit(
+            "update-available",
+            release(harness.checkCount() === 1 ? targetVersion : latest),
+          ),
+        ),
+        downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", release(latest))),
+      });
+      return runRemoteUpdatesTest(harness, ({ reports, requests }) =>
+        Effect.gen(function* () {
+          yield* Queue.offer(requests, { ...request("align"), targetVersion });
+          yield* TestClock.adjust("1 second");
+          yield* settle;
+          assert.deepEqual(
+            terminalReports(reports).map((report) => report.outcome),
+            [outcome],
+          );
+          if (targetVersion === "0.1.17-qh.14")
+            assert.include(terminalReports(reports)[0]?.reason ?? "", "release changed");
+          assert.equal(harness.checkCount(), checks);
+          assert.equal(harness.quitAndInstalls(), 0);
+        }),
+      );
+    },
+  );
+
   it.effect("drives check, download, and install with no local confirmation", () => {
     const harness = makeHarness();
 

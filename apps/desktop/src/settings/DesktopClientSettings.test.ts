@@ -71,13 +71,13 @@ const clientSettings: ClientSettings = {
   timestampFormat: "24-hour",
   wordWrap: true,
 };
-function layer(baseDir: string) {
+function layer(baseDir: string, windowsQh = false) {
   const layerEnvironment = DesktopEnvironment.layer({
     dirname: "/repo/apps/desktop/src",
     homeDirectory: baseDir,
-    platform: "darwin",
+    platform: windowsQh ? "win32" : "darwin",
     processArch: "x64",
-    appVersion: "1.2.3",
+    appVersion: windowsQh ? "1.2.3-qh.14" : "1.2.3",
     appPath: "/repo",
     isPackaged: true,
     resourcesPath: "/missing/resources",
@@ -110,6 +110,24 @@ const withClientSettings = <A, E, R>(
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)));
 
 describe("DesktopClientSettings", () => {
+  it.effect(
+    "follows the system only on a fresh QH installation and preserves a saved language",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "qh-fresh-profile-" });
+        yield* Effect.gen(function* () {
+          const env = yield* DesktopEnvironment.DesktopEnvironment;
+          const store = yield* DesktopClientSettings.DesktopClientSettings;
+          const initial = Option.getOrThrow(yield* store.get);
+          assert.strictEqual(initial.language, "system");
+          assert.strictEqual(initial.onboardingCompletedAt, null);
+          assert.isFalse(yield* fs.exists(env.clientSettingsPath));
+          yield* store.set({ ...clientSettings, language: "en" });
+          assert.strictEqual(Option.getOrThrow(yield* store.get).language, "en");
+        }).pipe(Effect.provide(layer(home, true)));
+      }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
   it.effect.each([{ label: "permission", reason: "PermissionDenied" }] as const)(
     "preserves saved preferences across $label read failures and retries",
     (failure) =>
