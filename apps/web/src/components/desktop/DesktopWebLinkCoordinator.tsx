@@ -25,7 +25,8 @@ import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { useScratchProject } from "../../hooks/useScratchProject";
-import { useClientSettings } from "../../hooks/useSettings";
+import { persistClientSettingsPatch, useClientSettings } from "../../hooks/useSettings";
+import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import { useOpenChangeRequestLink } from "../../lib/openPullRequestLink";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -102,6 +103,17 @@ export function DesktopWebLinkCoordinator() {
   const queueRef = useRef(Promise.resolve());
   const pairedUrlsRef = useRef(new Set<string>());
   const webLinks = window.desktopBridge?.webLinks;
+  const receiveLanguage = useEffectEvent((localId: string, language: string) => {
+    if (
+      window.desktopBridge?.isCustomFrontend?.() !== false ||
+      primaryEnvironment?.entry.target._tag !== "PrimaryConnectionTarget" ||
+      primaryEnvironment.connection.phase !== "connected" ||
+      primaryEnvironment.serverConfig?.environment.environmentId !== localId ||
+      (language !== "system" && !SUPPORTED_LOCALES.includes(language))
+    )
+      return;
+    void persistClientSettingsPatch({ language });
+  });
   const connectSelected = useConnectSelectedPeers();
   const receiveSelected = useEffectEvent((ids: readonly string[]) => {
     queueRef.current = queueRef.current.then(() => connectSelected(ids)).catch(() => undefined);
@@ -276,6 +288,7 @@ export function DesktopWebLinkCoordinator() {
     let subscribed = true;
     const unsubscribe = webLinks.onOpen(receiveLink);
     const stopSelection = webLinks.onConnectLinked?.(receiveSelected);
+    const stopLanguage = webLinks.onClientLanguage?.(receiveLanguage);
     queueMicrotask(() => {
       if (subscribed) void webLinks.setReady(true).catch(() => undefined);
     });
@@ -283,6 +296,7 @@ export function DesktopWebLinkCoordinator() {
       subscribed = false;
       void webLinks.setReady(false).catch(() => undefined);
       stopSelection?.();
+      stopLanguage?.();
       unsubscribe();
     };
   }, [ready, webLinks]);

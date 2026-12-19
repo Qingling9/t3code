@@ -14,6 +14,7 @@ import { ensureLocalApi } from "../localApi";
 import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
 import { latestOfficialTag, qhTargets } from "./qhAlignment";
+import { QhFileSearch } from "./QhFileSearch";
 
 const manifest = import.meta.env.QH_MANIFEST;
 const labels: Record<string, string> = {
@@ -41,7 +42,7 @@ const summaries: Partial<Record<keyof typeof areas, string>> = {
     "共享与访问、设备授权和环境管理沿用官方界面。QH 使用独立登录回调，可从本机选择已获完整访问授权的环境接入。",
   ),
   hierarchy: msg(
-    "项目内的主对话、分支和子任务默认按树形展示。箭头指向子节点，跨设备委派会标出来源。",
+    "项目内的主对话、分支和子任务默认按树形展示。箭头指向子节点，跨设备委派会标出来源，可点击查看关联对话。",
   ),
   usage: msg("侧栏显示额度、重置时间和重置公告，用量页补充可用的重置次数。"),
   controls: msg("输入框上方增加常用模型和推理强度快捷栏。对话页显示设备名和跨机接续入口。"),
@@ -71,6 +72,11 @@ function Changes() {
       <p className="text-xs leading-relaxed text-muted-foreground">
         {gt`按本次构建与指定官方版本的 Git 路径分组，已排除 .repos 外部参考库。每个文件只计一次。相同文件仍可能受打包配置、权限和运行环境影响。`}
       </p>
+      <QhFileSearch
+        changes={files}
+        expected={unchanged}
+        areas={Object.fromEntries(manifest.sections.map(({ key }) => [key, m(areas[key])]))}
+      />
       {manifest.sections.map(({ key, same }) => {
         const group = files.filter((file) => file.scope === key);
         const heading = (

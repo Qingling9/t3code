@@ -1285,6 +1285,8 @@ export interface DesktopBridge {
   webLinks: {
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
+    /** A local QH launch can request a supported display language for this installation. */
+    onClientLanguage?: (listener: (localId: string, language: string) => void) => () => void;
     /** A local QH launch can name this host and specific, already-authorized peers. */
     onConnectLinked?: (listener: (ids: readonly string[]) => void) => () => void;
   };

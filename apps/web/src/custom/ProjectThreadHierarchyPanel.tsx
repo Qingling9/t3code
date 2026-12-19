@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   presentThreadShell,
@@ -115,7 +115,13 @@ function Branch({ children }: { readonly children: ReactNode }) {
   );
 }
 
-function TaskLeaf({ task }: { readonly task: OrchestrationV2Subagent }) {
+export function TaskLeaf({
+  task,
+  via,
+}: {
+  readonly task: OrchestrationV2Subagent;
+  readonly via: EnvironmentId;
+}) {
   const gt = useGT();
   const m = useMessages();
   const remote = task.remoteChild;
@@ -142,7 +148,21 @@ function TaskLeaf({ task }: { readonly task: OrchestrationV2Subagent }) {
           {remote && <span>{formatCustomMachineLabel(remote.label)}</span>}
           {model && <span className="max-w-28 truncate">{model}</span>}
           <span>{gt`记录 · ${{ status: m(TASK_STATUS[orchestrationV2SubagentDisplayStatus(task)]) }}`}</span>
-          <span>{remote || task.childThreadId ? gt`对话未加载` : gt`无独立对话`}</span>
+          {remote ? (
+            <Link
+              to="/linked/$viaEnvironmentId/$linkedEnvironmentId/$linkedThreadId"
+              params={{
+                viaEnvironmentId: via,
+                linkedEnvironmentId: remote.environmentId,
+                linkedThreadId: remote.threadId,
+              }}
+              search={{}}
+              className="text-primary underline underline-offset-2"
+              aria-label={gt`查看关联对话 · ${{ title }}`}
+            >{gt`查看关联对话`}</Link>
+          ) : (
+            <span>{task.childThreadId ? gt`对话未加载` : gt`无独立对话`}</span>
+          )}
         </div>
       </div>
     </Branch>
@@ -305,7 +325,7 @@ function HierarchyNodeRow({
             />
           ))}
           {node.tasks.map((task) => (
-            <TaskLeaf key={task.id} task={task} />
+            <TaskLeaf key={task.id} task={task} via={thread.environmentId} />
           ))}
         </ul>
       )}

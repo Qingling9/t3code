@@ -6,17 +6,24 @@ import * as Option from "effect/Option";
 
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { QH_CONNECT_LINKED_CHANNEL, WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
+import {
+  QH_CLIENT_LANGUAGE_CHANNEL,
+  QH_CONNECT_LINKED_CHANNEL,
+  WEB_LINK_OPEN_CHANNEL,
+} from "../ipc/channels.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
 const makeWindow = () => {
   const sent: Array<string> = [];
   const selections: Array<readonly string[]> = [];
+  const languages: Array<readonly [string, string]> = [];
   const revealed: Array<unknown> = [];
   const open = () => {
     const webContents = Object.assign(new NodeEvents.EventEmitter(), {
       isDestroyed: () => false,
-      send: (channel: string, url: string | readonly string[]) => {
+      send: (channel: string, url: string | readonly string[], language?: string) => {
+        if (channel === QH_CLIENT_LANGUAGE_CHANNEL && typeof url === "string" && language)
+          languages.push([url, language]);
         if (channel === WEB_LINK_OPEN_CHANNEL && typeof url === "string") sent.push(url);
         if (channel === QH_CONNECT_LINKED_CHANNEL && typeof url !== "string") selections.push(url);
       },
@@ -57,10 +64,43 @@ const makeWindow = () => {
       ),
     ),
   );
-  return { sent, selections, revealed, layer, reload, close, reopen };
+  return { sent, selections, languages, revealed, layer, reload, close, reopen };
 };
 
 describe("DesktopWebLinks", () => {
+  it.effect(
+    "applies only an explicit local language request, separate from web links and pairing",
+    () => {
+      const localId = "f15028d6-e22b-44db-87ea-b13f60f109b8";
+      const arg = "--qh-language=" + localId + ",zh";
+      const request = DesktopWebLinks.qhLanguageLaunch(["qh", arg]);
+      assert.deepStrictEqual(request, { localId, language: "zh" });
+      for (const incoming of [
+        "t3code-qh://app/" + arg,
+        "https://example.org/" + arg,
+        "--qh-language=other,zh",
+        arg + ",en",
+        arg + "#token",
+        arg + "\\path",
+      ]) {
+        assert.isUndefined(DesktopWebLinks.qhLanguageLaunch(["qh", incoming]));
+      }
+      assert.isUndefined(DesktopWebLinks.qhLanguageLaunch(["qh", arg, "--more"]));
+      assert.isUndefined(DesktopWebLinks.qhLinkedLaunch(["qh", arg]));
+      const { languages, selections, sent, layer } = makeWindow();
+      return Effect.gen(function* () {
+        const links = yield* DesktopWebLinks.DesktopWebLinks;
+        assert.isDefined(links.setClientLanguage);
+        yield* links.setClientLanguage(request!);
+        assert.deepStrictEqual(languages, []);
+        yield* links.setRendererReady(true);
+        yield* links.receive(arg);
+        assert.deepStrictEqual(languages, [[localId, "zh"]]);
+        assert.deepStrictEqual(selections, []);
+        assert.deepStrictEqual(sent, [arg]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
   it.effect(
     "only a direct selection of distinct ids reaches the linked client channel, once",
     () => {

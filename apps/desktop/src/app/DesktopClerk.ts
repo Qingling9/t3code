@@ -105,6 +105,7 @@ const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
     stageLabel: Schema.Literals(["Dev", "Beta", "Nightly"]),
     execPath: Schema.String,
     qhLinkedArg: Schema.optionalKey(Schema.String),
+    qhLanguageArg: Schema.optionalKey(Schema.String),
   }),
 );
 
@@ -143,7 +144,13 @@ export const make = Effect.gen(function* () {
   const standalone =
     environment.platform === "win32" && environment.isPackaged && !environment.isDevelopment;
   const requested = standalone ? DesktopWebLinks.qhLinkedLaunch(args) : undefined;
-  const metadata = { stageLabel, execPath, ...(requested ? { qhLinkedArg: args[1] } : {}) };
+  const language = standalone ? DesktopWebLinks.qhLanguageLaunch(args) : undefined;
+  const metadata = {
+    stageLabel,
+    execPath,
+    ...(requested ? { qhLinkedArg: args[1] } : {}),
+    ...(language ? { qhLanguageArg: args[1] } : {}),
+  };
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock(metadata))) {
     yield* electronApp.quit;
@@ -334,6 +341,7 @@ export const make = Effect.gen(function* () {
         return true;
       };
       if (requested && webLinks.connectLinked) yield* webLinks.connectLinked(requested);
+      if (language && webLinks.setClientLanguage) yield* webLinks.setClientLanguage(language);
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
@@ -388,17 +396,22 @@ export const make = Effect.gen(function* () {
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
         // Only metadata from another launch of this executable can carry a local selection.
         // Never interpret a protocol callback, file or external web link as a provisioning command.
-        if (standalone && !hasAppSchemeUrl && webLinks.connectLinked) {
+        if (standalone && !hasAppSchemeUrl) {
           const incoming = Option.getOrUndefined(decodeLaunchInstanceMetadata(additionalData));
-          if (
-            incoming?.execPath === execPath &&
-            incoming.stageLabel === stageLabel &&
-            incoming.qhLinkedArg
-          ) {
-            const ids = DesktopWebLinks.qhLinkedLaunch([execPath, incoming.qhLinkedArg]);
-            if (ids) {
-              void runPromise(webLinks.connectLinked(ids));
-              return;
+          if (incoming?.execPath === execPath && incoming.stageLabel === stageLabel) {
+            if (incoming.qhLinkedArg && !incoming.qhLanguageArg && webLinks.connectLinked) {
+              const ids = DesktopWebLinks.qhLinkedLaunch([execPath, incoming.qhLinkedArg]);
+              if (ids) {
+                void runPromise(webLinks.connectLinked(ids));
+                return;
+              }
+            }
+            if (incoming.qhLanguageArg && !incoming.qhLinkedArg && webLinks.setClientLanguage) {
+              const lang = DesktopWebLinks.qhLanguageLaunch([execPath, incoming.qhLanguageArg]);
+              if (lang) {
+                void runPromise(webLinks.setClientLanguage(lang));
+                return;
+              }
             }
           }
         }

@@ -13,7 +13,7 @@ const scopes = [
   ["branding", /assets\/|public\/|branding|Logo|SidebarChrome|icon\.|index\.html|BuildStamp/],
   [
     "desktop",
-    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
+    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment|File|Identical)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
   ],
   ["terminal", /terminal/i],
   [
@@ -27,7 +27,7 @@ const scopes = [
 
 const scopeFor = (path: string) => scopes.find(([, pattern]) => pattern.test(path))?.[0] ?? "other";
 
-export function qhManifest(root: string, workingTree: boolean) {
+export function qhManifest(root: string, workingTree: boolean, identical?: [string, string][]) {
   const git = (...args: string[]) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd: root,
@@ -77,6 +77,7 @@ export function qhManifest(root: string, workingTree: boolean) {
       if (changed.has(path)) continue;
       const key = scopeFor(path);
       counts.set(key, (counts.get(key) ?? 0) + 1);
+      identical?.push([key, path]);
     }
     const sections = scopes.map(([key]) => ({ key, same: counts.get(key) ?? 0 }));
     return { base, upstream, revision, workingTree, unchanged, files, sections };
