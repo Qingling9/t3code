@@ -96,6 +96,17 @@ function writeSettingsPatch(patch: typeof DesktopSettingsPatch.Type) {
 }
 
 describe("DesktopSettings", () => {
+  it("keeps the official Tailscale endpoint free for a co-installed T3 desktop", () => {
+    assert.equal(
+      DesktopAppSettings.resolveDefaultDesktopSettings("0.1.17-qh.10").tailscaleServePort,
+      8443,
+    );
+    assert.equal(
+      DesktopAppSettings.resolveDefaultDesktopSettings("0.1.17").tailscaleServePort,
+      443,
+    );
+  });
+
   it.effect(
     "persists disabling and re-enabling local execution without clearing backend settings",
     () =>

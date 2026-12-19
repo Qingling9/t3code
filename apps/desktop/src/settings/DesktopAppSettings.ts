@@ -202,6 +202,7 @@ export class DesktopAppSettings extends Context.Service<
 export function resolveDefaultDesktopSettings(appVersion: string): DesktopSettings {
   return {
     ...DEFAULT_DESKTOP_SETTINGS,
+    tailscaleServePort: /-qh\.\d+$/.test(appVersion) ? 8443 : DEFAULT_TAILSCALE_SERVE_PORT,
     updateChannel: desktopUpdateChannelOf(appVersion),
   };
 }
@@ -245,7 +246,9 @@ function normalizeDesktopSettingsDocument(
     serverExposureMode:
       parsed.serverExposureMode === "network-accessible" ? "network-accessible" : "local-only",
     tailscaleServeEnabled: parsed.tailscaleServeEnabled === true,
-    tailscaleServePort: normalizeTailscaleServePort(parsed.tailscaleServePort),
+    tailscaleServePort: normalizeTailscaleServePort(
+      parsed.tailscaleServePort ?? defaultSettings.tailscaleServePort,
+    ),
     updateChannel: updateChannelConfiguredByUser
       ? Option.getOrElse(parsedUpdateChannel, () => defaultSettings.updateChannel)
       : defaultSettings.updateChannel,
