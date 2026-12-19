@@ -112,6 +112,7 @@
 
 ## 9. 设置 → QH · 版本与差异
 
+- 兼容旧补丁设置的 `T3CODE_DISABLE_AUTO_UPDATE=true`。独立 QH 不在启动、唤醒或定时轮询时检查下载，仍支持手动检查和确认后的设备对齐。管理员禁止更新时仍会禁用按钮。官方应用的设置保持不变。
 - 检查更新后显示本机目标和各已连接环境报告的版本。确认后先下载本机包，再通过官方桌面更新能力更新有维护权限的在线旧版独立 QH，最后重启本机。远端失败时保留本机运行，重连后按实际版本复核。不会批量升级官方 T3、旧覆盖版、CLI 服务或模型提供商。
 - 差异清单由 Git 在构建时比较固定官方提交与当前发布提交，排除外部参考库 `.repos/`，按路径分组统计未变文件，列出新增、修改、移除。每个文件只计一次，工作区开发模式显示开发快照。切换基线时一并更新工作流的标签、校验提交和 `apps/web/vite/qhManifest.ts`。文件相同不代表线上配置及权限相同。
 - 实现见 `apps/web/src/custom/QhSettings.tsx`、`qhAlignment.ts`、`apps/web/src/versionSkew.ts`、`apps/web/src/components/sidebar/useUpdateEverything.ts`、`apps/web/src/routes/_chat.settings.qh.tsx` 与设置导航、搜索模块。

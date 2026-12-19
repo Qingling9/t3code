@@ -565,7 +565,10 @@ export const make = Effect.gen(function* () {
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
         manualInstall,
-        disabledByEnv: config.disableAutoUpdate,
+        // Legacy QH installs set this for the whole Windows account to stop T3
+        // replacing the patched app. Keep polling off, but allow an explicit
+        // check on the independent feed. Managed update policy still applies.
+        disabledByEnv: config.disableAutoUpdate && !qh,
         hasUpdateFeedConfig:
           qh || Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
       }),
@@ -1678,7 +1681,7 @@ export const make = Effect.gen(function* () {
         runEffect(handleUpdateDownloaded(info));
       });
 
-      yield* startUpdatePollers;
+      if (!(qh && config.disableAutoUpdate)) yield* startUpdatePollers;
     }).pipe(Effect.withSpan("desktop.updates.configure")),
     setChannel: Effect.fn("desktop.updates.setChannel")(function* (
       nextChannel: DesktopUpdateChannel,

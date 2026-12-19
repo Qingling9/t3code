@@ -35,6 +35,32 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
+  it.effect("supports requested QH updates while keeping legacy automatic checks off", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "0.1.17-qh.12",
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktop = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        yield* TestClock.adjust("12 hours");
+        harness.emit("resume");
+        yield* TestClock.adjust("5 minutes");
+        assert.equal(harness.checkCount(), 0);
+        assert.equal(harness.downloadCount(), 0);
+        assert.isTrue((yield* updates.getState).enabled);
+        assert.isTrue(yield* Ref.get(desktop.canInstallUpdates));
+        assert.isTrue((yield* updates.check("menu")).checked);
+        assert.isTrue((yield* updates.check("remote-update")).checked);
+        assert.equal(harness.checkCount(), 2);
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("pins QH updates to the independent x64 installer and refuses downgrades", () => {
     const manifest = (version: string) => ({
       version,
@@ -1045,6 +1071,26 @@ describe("DesktopUpdates under a managed policy", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         assert.equal((yield* updates.getState).status, "disabled");
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("does not offer manual QH updates when a managed policy prohibits them", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "0.1.17-qh.12",
+      env: { T3CODE_DISABLE_AUTO_UPDATE: "true" },
+      policy: managed({ mode: "off" }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const desktop = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).status, "disabled");
+        assert.isFalse(yield* Ref.get(desktop.canInstallUpdates));
         assert.isFalse((yield* updates.check("menu")).checked);
         assert.equal(harness.checkCount(), 0);
       }),
