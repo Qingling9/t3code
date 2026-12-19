@@ -55,7 +55,7 @@ export function announcementForDriver(driver: string, data: QuotaResetStatusResp
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
-export const EXPIRING_SOON_MS = 7 * DAY_MS;
+const EXPIRING_SOON_MS = 7 * DAY_MS;
 
 export const FORCED_REFRESH_STORAGE_KEY = "ql.forcedRefreshes";
 const REMINDER_KEY = "ql.quotaPendingForced.v1";

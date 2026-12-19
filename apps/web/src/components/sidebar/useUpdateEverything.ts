@@ -59,18 +59,7 @@ export function isHostedByThisApp(
 
 export type ReportLocalUpdateError = (title: string, description: string) => void;
 
-const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
-
-/**
- * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
- * `lookUpNewest` asks the registry for the newest release while the confirm dialog is open, so
- * servers get the build this app's download will resolve, not the one its last check found.
- */
-export function useUpdateEverything(
-  localUpdateVersion: string | null,
-  channelSwitch?: ChannelSwitchRelease,
-  lookUpNewest = false,
-) {
+export function useUpdateMachines() {
   const { environments } = useEnvironments();
   const resolve = useMessages();
   const environmentIds = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
@@ -87,6 +76,23 @@ export function useUpdateEverything(
     canMaintain: canUpdateServer(sessionStates[index]!),
     updateState: updateStates[index]!,
   }));
+  return machines;
+}
+
+const noRegistryLookupAtom = Atom.make(AsyncResult.initial<null>());
+
+/**
+ * `channelSwitch` makes the run move the fleet to that release's track instead of updating it.
+ * `lookUpNewest` asks the registry for the newest release while the confirm dialog is open, so
+ * servers get the build this app's download will resolve, not the one its last check found.
+ */
+export function useUpdateEverything(
+  localUpdateVersion: string | null,
+  channelSwitch?: ChannelSwitchRelease,
+  lookUpNewest = false,
+) {
+  const resolve = useMessages();
+  const machines = useUpdateMachines();
   // Servers follow the registry only when this app updates in the same run, so they never move
   // ahead of it. Preview builds have no registry track. A managed fleet can install from an update
   // mirror that trails the registry, so it keeps the version this app found.

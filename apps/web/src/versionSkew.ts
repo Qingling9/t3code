@@ -62,11 +62,14 @@ export function resolveVersionMismatch(
   const compareNightlyBuilds =
     parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
     parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";
+  const compareQhBuilds =
+    parseSemver(normalizedClientVersion)?.prerelease[0] === "qh" &&
+    parseSemver(normalizedServerVersion)?.prerelease[0] === "qh";
   const serverIsBehind =
     parseSemver(clientCore) && parseSemver(serverCore)
       ? compareSemverVersions(
-          compareNightlyBuilds ? normalizedServerVersion : serverCore,
-          compareNightlyBuilds ? normalizedClientVersion : clientCore,
+          compareNightlyBuilds || compareQhBuilds ? normalizedServerVersion : serverCore,
+          compareNightlyBuilds || compareQhBuilds ? normalizedClientVersion : clientCore,
         ) < 0
       : normalizedServerVersion !== normalizedClientVersion;
   if (!serverIsBehind) {

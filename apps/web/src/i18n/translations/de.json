@@ -8840,6 +8840,101 @@
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
   "3d972ff4e82a7a4a": "Der sichere Desktop-Speicher ist in diesem Systemkontext nicht verfügbar.",
+  "0f7b16860ed8b870": ["青凌harness ", ["label"]],
+  "def6c7d94884d3be": "设备未连接",
+  "6a4c8d7d6a1f9867": "本轮结束后可接续",
+  "9f0be47c460919c2": "在另一台设备上继续",
+  "78d7becd04de61ab": "当前对话暂不可接续",
+  "3ece5b7067002527": ["运行于", ["name"], "，", ["hint"]],
+  "effabd3abf2c0d58": ["运行于 ", ["name"]],
+  "d2839e6d3fa4e2b7": "主对话",
+  "f3463a6b1fad309d": "AI新建",
+  "78db346b1b872c23": "子代理",
+  "790ea7215de9fe93": "委派",
+  "f8379d42832d3832": "跨机委派",
+  "c5e8377e6e8084db": "分支",
+  "2d6e81c20c288df0": "侧栏",
+  "bbe97c512555aa03": "工作流",
+  "4105a0dfa22fd23d": "运行中",
+  "78128547c6dc0812": "空闲",
+  "dc3efd65b7860cd8": "排队中",
+  "ec54e491c917a1b2": "等待中",
+  "11c8b632504fdfb2": "已完成",
+  "abcb4cdeaf2554e8": "失败",
+  "26cc2e4ea210885c": "已取消",
+  "513b183ad6366033": "已中断",
+  "f001721b2c018e17": "子任务",
+  "6390692cfa5fbbf9": ["记录 · ", ["status"]],
+  "9b8aba198e1fe271": "对话未加载",
+  "a46f4302c71d0da8": "无独立对话",
+  "ad01ed486680c39f": "展开子节点",
+  "007328e63449b651": "折叠子节点",
+  "e49cef029bf9f09f": "(无标题对话)",
+  "a019c098b26d8d32": "当前",
+  "ba4fc2c51b3ecea7": [["childCount"], " 子项"],
+  "d1d0348d0aedfc37": "已归档",
+  "0d3c78ca51af1d19": "待确认",
+  "f9f2f75c198a551c": "项目对话与 Agent 层级图",
+  "dcdab1a00a30b61f": "对话与 Agent 层级",
+  "2131a42a3a337a20": "隐藏归档",
+  "fb96c28e8868c0da": "含已归档",
+  "b5c83105f3f5a083": "关闭层级图侧栏",
+  "dcff590411f27654": "项目 → 对话 → 子节点",
+  "28238a5625c48906": "点击对话跳转",
+  "967a68d4b4afbc70": "正在加载归档…",
+  "0715b9638ec2c788": "当前项目暂无可显示的对话节点",
+  "0cb44b3b62099d6d": "当前项目",
+  "ece99686e60df0bb": "无法读取构建时的 Git 对比，差异未知。",
+  "47858ebee0c18b8d": "官方",
+  "158315faa00f94a2": " · 开发快照",
+  "de790de509518b27": [
+    ["same"],
+    " 个文件相同　",
+    ["edited"],
+    " 修改　",
+    ["added"],
+    " 新增　",
+    ["removed"],
+    " 移除"
+  ],
+  "616d047606af60a9": "按本次构建与指定官方版本的 Git 文件差异统计。每个文件只列一次。相同文件仍可能受打包配置、权限和运行环境影响。",
+  "a1cfef8b3e7db3ff": " 项",
+  "6eed69b866338246": "所列路径无直接修改",
+  "31263f7ed7393a4f": "修改",
+  "41c4481d795a87cc": "当前构建无法检查更新",
+  "97c76cd63d3c165b": "本机",
+  "ecbdbde2e2fe53d2": "将 ",
+  "44892b084411039b": " 更新到 ",
+  "6da3eae1ed0f1d79": " 并重启。请先保存工作，正在运行的任务可能中断。",
+  "06797df014487c9d": "未能下载所选版本，请重新检查。",
+  "c6abb6000497dbfb": "正在更新 ",
+  "61422092a199a514": "已跳过",
+  "2a3e5c14624243e7": "。本机暂不重启。",
+  "83243521aabf1181": "更新请求已完成，请以重连后设备报告的版本为准。",
+  "30c83640ee6142b0": "本机未安装，请重新检查更新。",
+  "d994ca556611f86e": "更新失败，请重试。",
+  "03ec74ba6ff8716d": "QH · 版本与更新",
+  "b8887f7ecf856a6f": "青凌harness",
+  "9a873ae9240b2a31": "上次检查 ",
+  "82d07fcc7aca14f6": "尚未检查",
+  "5f43fd4b8d071aa2": " · 目标 ",
+  "1e959d5b83158ebf": "检查中…",
+  "583311e868862110": "检查更新",
+  "9059cb980d5f2750": "下载中 ",
+  "1adcbd0f100d3a42": "一键对齐",
+  "754346fb12d9f92b": "请在 QH 桌面端执行更新。",
+  "85b9ab34c8b30eca": "本机已是最新版本。",
+  "3bd5aba139328d64": "仅更新可管理的在线 QH 桌面端，官方 T3 保持独立。",
+  "1adce5d5f939a399": "离线",
+  "036b8fb3fd625c59": "版本未知",
+  "18b873e2b070a072": "旧版 · 需独立安装",
+  "02e220672c69c069": "独立版本 · 不参与",
+  "0b3a2af16e6c3390": "待检查",
+  "8a779ecfd7b6ebeb": "已对齐",
+  "e6ce1fe8a5c3be39": "更高版本 · 不降级",
+  "820e310e8d599a19": "可更新",
+  "cdcb598e697612ae": "需在该机检查",
+  "12e5eb0dcc70958e": " · 本机",
   "fc37d0dc21caa8aa": [
     [
       "count",
@@ -13778,7 +13873,17 @@
   "ec4bf0bce12d6b9c": "Wird verknüpft...",
   "3e42814d5a07cf27": "Verknüpfen",
   "2fa87a620c5db1e0": "Pull Request verknüpfen",
-  "d623762e04508b76": [{ "i": 1, "v": "v" }, " möchte mergen in ", { "i": 2, "v": "v" }],
+  "d623762e04508b76": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " möchte mergen in ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
   "0c29d9cc83d6b7a4": "Maintainer-Zugriff konnte nicht gespeichert werden",
   "0132728080519974": [
     [
@@ -15357,7 +15462,14 @@
   "90084d8fffa782d8": "Von dir verknüpft",
   "d7ed527e069220cf": "Aus diesem Thread erstellt",
   "8f6d43742110dd63": "Vom Agenten verknüpft",
-  "a3d03da7c8b9912e": ["verknüpft", " ", { "i": 1, "v": "v" }],
+  "a3d03da7c8b9912e": [
+    "verknüpft",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "3b86a20ad2f01d95": "Im Stack gefunden",
   "edd5611a96a67013": "Verworfen",
   "3d6039f3e56f6448": "Warte auf Status des Hosts",
@@ -15386,10 +15498,24 @@
   "5f029a6440de2840": "Verknüpfte Elemente nicht verfügbar",
   "f4c3f09d10b451b3": "Die Umgebung des Threads ist nicht verfügbar.",
   "d2645d42c8609ac7": [
-    ["count", "plural", { "one": [["count"], " verknüpft"], "other": [["count"], " verknüpft"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " verknüpft"],
+        "other": [["count"], " verknüpft"]
+      }
+    ]
   ],
   "5b244ccb8a5d771e": [
-    ["count", "plural", { "one": [["count"], " offen"], "other": [["count"], " offen"] }]
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " offen"],
+        "other": [["count"], " offen"]
+      }
+    ]
   ],
   "106c1bf3308a8c33": "Beobachtet: Der Agent wird geweckt, wenn Checks fertig sind, jemand kommentiert oder der Branch Konflikte hat",
   "15a560968264b0ed": "Öffnen",
@@ -16089,7 +16215,16 @@
   "e05df18a60c4310e": "Gemeinsame Richtlinie",
   "1a242d5421628927": "Steuert, ob Hintergrundarbeit laufen darf, nachdem ein abonniertes Intervall ausgelöst wurde.",
   "77fdf9a4e5c0285d": "Status der Remote-Branches im Hintergrund aktualisieren.",
-  "f611fca39aa67e8f": [["count", "plural", { "one": "Sekunde", "other": "Sekunden" }]],
+  "f611fca39aa67e8f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Sekunde",
+        "other": "Sekunden"
+      }
+    ]
+  ],
   "ec045fc4902f8611": "Intervall für Anbieterzustand",
   "bae66b38e31db722": "Verfügbarkeit, Versionen und Anmeldestatus der Anbieter aktualisieren. Aktualisierungen des Modellkatalogs folgen den Update-Prüfungen der Anbieter.",
   "4105164e21ea3baf": "Energiemonitor des Hosts",
@@ -18782,6 +18917,41 @@
   "3d1d92c9a884cd2a": "Genehmigung für neue T3-Connect-Geräte verlangen",
   "3bcb3fc1a1c35db7": "Deine Sitzung hat keine Berechtigung, den Zugriff zu verwalten.",
   "02e1b594e2acb6ed": "T3 Connect",
+  "5149b792351b019f": "已包含连接配置",
+  "152d6e66a9772eb6": "构建缺少连接配置",
+  "fa4042172419b334": "共享与访问",
+  "341c54aedd3c6eff": "查看环境",
+  "a2d090f6971a7008": "与官方 T3 的差异",
+  "f4d36645e4dff83c": "新增",
+  "31881228b8836e56": "移除",
+  "1e5ecba1802b7b65": "共享与访问、配对、远程接续",
+  "e2a090268b9a088f": "版本检查、独立安装与发布",
+  "9edca9ef59db812f": "项目对话与 Agent 层级",
+  "9c7a125fdc3039b8": "额度、重置提醒与用量",
+  "7c9e847a7b1cd5b6": "设备接续与模型快捷栏",
+  "f0a3b4bab811c075": "图标、名称与侧栏",
+  "33122501b60e1adb": "其余改动",
+  "ba217ad61387738c": "自动",
+  "3bb6bb308d7ddc04": "关",
+  "f68a6a24246f1d69": "极低",
+  "3fd13ba3683d18f0": "低",
+  "11071d8ca42d977b": "中",
+  "335ea6252288e816": "高",
+  "8057dbdd6a06be3e": "极高",
+  "8bfbcd6a83e333fe": "最大",
+  "e2876c27e2788b58": "超强",
+  "35172eb310d20d01": "深度",
+  "34cc44d9e8a41690": "持久",
+  "7d6549b8191446d1": ["推理强度：", ["level"], "（可拖动或点击刻度切换）"],
+  "e5952c33f3c0e9dc": "推理强度",
+  "f289f6e1d0d0075f": "当前对话已锁定提供商",
+  "b8367208692d054d": [["provider"], " · ", ["model"], "（", ["reason"], "）"],
+  "060be9ddff840f4b": ["切换至 ", ["provider"], " · ", ["model"]],
+  "9a6a84616f079a9f": "自定义常用模型列表",
+  "76059594b1994639": "自定义常用模型",
+  "46c7de432b1bbb6d": "恢复默认",
+  "3c79a8051a09e0a5": "展开全部模型与详细设置",
+  "b26f14477db36635": "全部",
   "74e07ef595e2da40": "Um diese Einstellungen zu bearbeiten, kopple diese Verbindung mit den Berechtigungen „Relay anzeigen“ und „Relay verwalten“.",
   "381a8aa201ad37bb": "Klicke auf „Umgebung hinzufügen“, um eine weitere Umgebung zu koppeln, oder verbinde eine über T3 Connect.",
   "65bd4de1da736b95": "Klicke auf „Umgebung hinzufügen“, um eine weitere Umgebung zu koppeln.",
@@ -21281,6 +21451,7 @@
   "e3c934558953f8ae": "Freigabe & Zugriff",
   "cb42df13dee0dc91": "Geheimnisse",
   "bc8eac5a8919c85d": "Wartung",
+  "c8fefe139a20cb74": "QH · 版本与差异",
   "65be55ab7a5695a0": "Labs",
   "b9048fe222bb7936": "Info",
   "c9fdb65e43b1029c": "Spracheingabe",
@@ -21333,6 +21504,7 @@
   "79cc709a153be9b7": "nutzung kontingent rate limit zurücksetzen aufwecken wiederherstellen fortsetzen",
   "97159b8f9c3349a4": "nutzung kontingent rate limit zurücksetzen wiederherstellen fortsetzen",
   "cac7d70a0cd22347": "ausblenden einklappen laufende überwachende threads posteingang seitenleiste in arbeit ablage",
+  "be841bc7bf8f969b": "青凌 检查更新 一键对齐 官方 差异 T3 Connect",
   "743dda5e37bdd614": "beta ordner projektbaum klassische seitenleiste",
   "43eeee8c6cc810b8": "beta schlichte seitenleiste ordner zeilen mehrzeilig branch pull request details",
   "87826b0c9c56666e": "tool-aufrufe ausblenden befehle bearbeitungen suchen arbeitsprotokoll aktivität ruhiger chat zen nur endgültige antworten",
@@ -21566,7 +21738,8 @@
   "5d79960ab601b701": "Tastenkürzel wählen",
   "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
-  "18600b36873c0a35": "T3-Code-Startseite",
+  "c5867f0fdebd8d6b": "青凌harness home",
+  "fae3c42a7d73481a": "青凌",
   "aba2fe3ecdb4e1ed": [
     [
       "count",
@@ -23798,8 +23971,21 @@
   "a0a40e4f3b7652dd": [["label"], ": Einträge"],
   "6bfbb7478e35f0f6": "Wörterbuch",
   "08af79b31299d04c": [
-    { "i": 1, "v": "v" },
-    { "t": "span", "i": 2, "c": [" über ", { "i": 3, "v": "v" }] }
+    {
+      "i": 1,
+      "v": "v"
+    },
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        " über ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
   ],
   "1d39176684bf17b3": "Die Skill-Anweisungen konnten nicht eingefügt werden. Wähle eine vollständige, lesbare lokale Skill-Datei.",
   "c626556267b04869": "Das Diktat wurde nicht gesendet. Sichere oder entferne die Schlüssel im ursprünglichen Entwurf und sende ihn erneut.",
@@ -23823,11 +24009,21 @@
     " in den Versionskontrolle-Einstellungen."
   ],
   "a21254b9f28477f8": [["label"], " Konto für ", ["repository"]],
-  "ee6b90e6f14ca6b5": ["Standard (", { "t": "RedactedLogin", "i": 1 }, ")"],
+  "ee6b90e6f14ca6b5": [
+    "Standard (",
+    {
+      "t": "RedactedLogin",
+      "i": 1
+    },
+    ")"
+  ],
   "affaa9baf4210546": "Standard",
   "9074ac3bf0bf490a": [
     "Diese Anmeldung ist nicht mehr angemeldet, daher verwendet ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " das Standardkonto."
   ],
   "4e1b110c75783939": "Überschreibung entfernen",

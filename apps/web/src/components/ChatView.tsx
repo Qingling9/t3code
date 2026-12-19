@@ -4985,6 +4985,13 @@ export default function ChatView(props: ChatViewProps) {
       {!embedded && activeThread && activeProject ? (
         <ProjectThreadHierarchyDrawer
           open={hierarchyPanelOpen}
+          projectRefs={
+            hierarchyPanelOpen
+              ? logicalProjectEnvironments.flatMap(({ environmentId, projectId }) =>
+                  projectId ? [scopeProjectRef(environmentId, projectId)] : [],
+                )
+              : []
+          }
           onClose={() => setHierarchyPanelOpen(false)}
           projectTitle={activeProject.title}
           environmentId={activeThread.environmentId}

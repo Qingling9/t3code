@@ -1,6 +1,7 @@
 # 我的「青凌harness」定制功能清单（MY_FEATURES.md）
 
 > **给 AI 的说明**：本仓库是 `pingdotgg/t3code` 的个人定制 Fork（`Qingling9/t3code`）。
+>
 > - `main` 分支：保持与官方 `upstream/main` 同步，**不要直接修改**。
 > - `custom` 分支：所有个人定制功能都在这里。
 > - **新增或修改自定义功能后，务必同步更新本文件**，记录功能目标、交互行为和涉及文件。
@@ -41,7 +42,8 @@
 - **目标行为**：
   - 顶部右上角工具栏新增一键开关按钮（网络拓扑图标），展开右侧「项目对话与 Agent 层级图」侧栏。
   - 展示当前项目内全部对话与 Agent 的树状拓扑关系：同级表示**并列主对话**，缩进连线表示**父子 / 子代理 / 委派 / 跨机委派 / 分支 / 侧栏对话 / AI新建**，标注实时状态（运行中/待确认/空闲）、模型名与所在设备（台式机/笔记本）。
-  - 支持折叠/展开子树、显示/隐藏已归档对话，点击任意节点直接跳转到该对话。
+  - 首次打开显示项目根、箭头、主对话和递归子树。按环境和会话 ID 去重，跟踪同一逻辑项目与跨环境委派。根对话进入可见区时按需读取官方 thread family，补齐空闲子代理。按需加载归档，支持收起、展开和跳转。缺少会话数据时，当前对话的子任务显示为不可跳转的虚线记录。
+  - 构树与测试见 `apps/web/src/custom/ProjectThreadHierarchy.ts` 和 `ProjectThreadHierarchy.test.ts`。
 - **实现文件**：
   - 独立模块：[apps/web/src/custom/ProjectThreadHierarchyPanel.tsx](apps/web/src/custom/ProjectThreadHierarchyPanel.tsx)
   - 注入点：[apps/web/src/components/ChatView.tsx](apps/web/src/components/ChatView.tsx)
@@ -82,7 +84,7 @@
 ## 6. 软件更名为 `青凌harness` + 方案 3（Claude `QH × 雷伊电冠` 矢量图标）
 
 - **目标行为**：
-  - 品牌名、窗口/网页标题、桌面主程序与快捷方式统一为 **`青凌harness`**（数据目录保留 `~/.t3/userdata`）。
+  - 品牌名、窗口/网页标题、桌面主程序与快捷方式统一为 **`青凌harness`**（旧覆盖版沿用 `~/.t3/userdata`，Windows 独立版改用 `~/.qingling-harness/userdata`）。
   - 全面采用 Claude Opus 5.5 设计的方案 3 纯矢量图标（青色 `Q` 环 + 电光横梁 `H` + 顶部四刺金冠 + 闪电尾），同步导出替换全部桌面 `.ico` / 网页 favicon / 启动页及左上角侧边栏 Logo。
 - **实现文件**：
   - [apps/web/src/custom/qingling-harness-icon.svg](apps/web/src/custom/qingling-harness-icon.svg)、[apps/web/src/custom/QinglingLogoMark.tsx](apps/web/src/custom/QinglingLogoMark.tsx)
@@ -101,6 +103,15 @@
 
 ---
 
-## 8. 个人版云端自动打包与双机更新
+## 8. Windows 独立安装、连接与更新
 
-- **工作流**：[.github/workflows/custom-windows-release.yml](.github/workflows/custom-windows-release.yml)（推送 `custom-*` 标签自动编译 Windows x64 安装包并发布到 `Qingling9/t3code` Releases）。
+- 官方基线为 `v0.1.17`。Windows x64 独立版使用应用 ID `com.qingling.harness` 和包名 `qingling-harness`，独立 Electron 配置及用户目录，首次启动不改官方 t3 命令。旧覆盖版用户应先保留原始数据，恢复官方安装后通过连接访问原环境，不复制运行中的数据库、登录资料或设备身份。
+- `共享与访问`、环境管理、配对与中继沿用官方实现。构建从官方 `.env.example` 提取四个公开连接参数。设备需分别登录或直接配对，登录状态、网络与权限决定可用性。
+- 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，发布 `qh-v0.1.17-qh.N`、专用 `qh.yml` 和 `Qingling-Harness-0.1.17-qh.N-x64.exe`。旧版需首次独立安装。新桌面更新器仅接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
+- 实现见 `scripts/build-desktop-artifact.ts`、`apps/desktop/src/app/DesktopEnvironment.ts`、`DesktopCliCommand.ts`、`apps/desktop/src/updates/DesktopUpdates.ts`。
+
+## 9. 设置 → QH · 版本与差异
+
+- 检查更新后显示本机目标和各已连接环境报告的版本。确认后先下载本机包，再通过官方桌面更新能力更新有维护权限的在线旧版独立 QH，最后重启本机。远端失败时保留本机运行，重连后按实际版本复核。不会批量升级官方 T3、旧覆盖版、CLI 服务或模型提供商。
+- 差异清单由 Git 在构建时比较固定官方提交与当前发布提交，按路径列出新增、修改、移除，工作区开发模式显示开发快照。切换基线时一并更新工作流的标签、校验提交和 `apps/web/vite/qhManifest.ts`。文件相同不代表线上配置及权限相同。
+- 实现见 `apps/web/src/custom/QhSettings.tsx`、`qhAlignment.ts`、`apps/web/src/versionSkew.ts`、`apps/web/src/components/sidebar/useUpdateEverything.ts`、`apps/web/src/routes/_chat.settings.qh.tsx` 与设置导航、搜索模块。

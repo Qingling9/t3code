@@ -35,6 +35,61 @@ const nextPublishedState = (emit: () => void) =>
   });
 
 describe("DesktopUpdates", () => {
+  it.effect("pins QH updates to the independent x64 installer and refuses downgrades", () => {
+    const manifest = (version: string) => ({
+      version,
+      files: [
+        {
+          url: `https://github.com/Qingling9/t3code/releases/download/qh-v${version}/Qingling-Harness-${version}-x64.exe`,
+          sha512: "A".repeat(86) + "==",
+        },
+      ],
+    });
+    const next = manifest("0.1.17-qh.10");
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "0.1.17-qh.9",
+      checkForUpdates: Effect.sync(() => harness.emit("update-available", next)),
+      downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", next)),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.deepEqual(harness.feedUrls(), [
+          {
+            provider: "generic",
+            url: "https://github.com/Qingling9/t3code/releases/latest/download/",
+            useMultipleRangeRequest: false,
+          },
+        ]);
+        assert.isTrue(yield* updates.setChannel("nightly").pipe(Effect.isFailure));
+        for (const unsafe of [
+          manifest("0.1.18"),
+          manifest("0.1.18-custom.11"),
+          manifest("0.1.17-qh.8"),
+          { ...next, files: [{ ...next.files[0], url: "T3-Code.exe" }] },
+          { ...next, files: [{ ...next.files[0], sha512: "" }] },
+          { ...next, packages: {} },
+        ]) {
+          const state = yield* nextPublishedState(() => harness.emit("update-available", unsafe));
+          assert.equal(state.status, "error");
+          assert.isNull(state.availableVersion);
+        }
+        yield* updates.check("menu", { allowDowngrade: true });
+        yield* flushCallbacks;
+        assert.deepEqual(harness.checkAllowedDowngrade, [false]);
+        assert.equal((yield* updates.getState).availableVersion, next.version);
+        assert.isTrue((yield* updates.download).completed);
+        yield* flushCallbacks;
+        assert.equal((yield* updates.getState).downloadedVersion, next.version);
+        yield* TestClock.adjust("5 seconds");
+        assert.isTrue((yield* updates.install).accepted);
+        assert.equal(harness.quitAndInstalls(), 1);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
   it.effect("updates Linux .deb installs and leaves other non-AppImage installs off", () =>
     Effect.gen(function* () {
       const linuxState = (packageType: string | undefined) =>
@@ -977,6 +1032,23 @@ describe("DesktopUpdates under a managed policy", () => {
     ...DesktopUpdatePolicy.unmanagedUpdatePolicy,
     message,
     ...policy,
+  });
+
+  it.effect("does not switch a QH build to an incompatible managed feed", () => {
+    const harness = makeHarness({
+      platform: "win32",
+      appVersion: "0.1.17-qh.9",
+      policy: managed({ feedUrl: "https://updates.example.com/t3code" }),
+    });
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).status, "disabled");
+        assert.isFalse((yield* updates.check("menu")).checked);
+        assert.equal(harness.checkCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
   it.effect("never checks when updates are off", () => {

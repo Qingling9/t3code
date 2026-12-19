@@ -17,6 +17,7 @@ import { cliTestFiles } from "../../scripts/lib/cli-test-files";
 import { loadRepoEnv } from "../../scripts/lib/public-config";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version";
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
+import { qhManifest } from "./vite/qhManifest";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
@@ -495,6 +496,17 @@ export default defineConfig(({ command, mode }) => {
       ),
       "import.meta.env.VITE_RELEASE_CHANNEL": JSON.stringify(configuredReleaseChannel),
       "import.meta.env.APP_VERSION": JSON.stringify(configuredAppVersion),
+      "import.meta.env.QH_MANIFEST": JSON.stringify(
+        qhManifest(import.meta.dirname + "/../..", command !== "build"),
+      ),
+      "import.meta.env.QH_CONNECT_CONFIGURED": JSON.stringify(
+        Boolean(
+          configuredRelayUrl &&
+          configuredClerkPublishableKey &&
+          configuredClerkJwtTemplate &&
+          configuredClerkCliOAuthClientId,
+        ),
+      ),
       "import.meta.env.VITE_CUSTOM_BUILT_AT": JSON.stringify(configuredCustomBuiltAt),
     },
     resolve: {

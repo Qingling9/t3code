@@ -38,6 +38,19 @@ const makeEnvironment = (
 ) => DesktopEnvironment.DesktopEnvironment.pipe(Effect.provide(layerEnvironment(overrides, env)));
 
 describe("DesktopEnvironment", () => {
+  it.effect("isolates the Windows QH profile and database even when launched from T3", () =>
+    Effect.gen(function* () {
+      const environment = yield* makeEnvironment(
+        { platform: "win32", isPackaged: true },
+        { T3CODE_HOME: "/existing/.t3", APPDATA: "/roaming" },
+      );
+      assert.equal(environment.baseDir, "/Users/alice/.qingling-harness");
+      assert.equal(environment.stateDir, "/Users/alice/.qingling-harness/userdata");
+      assert.equal(environment.appDataDirectory, "/roaming/qingling-harness");
+      assert.equal(environment.appUserModelId, "com.qingling.harness");
+    }),
+  );
+
   it.effect("uses the packaged Windows server sidecar as the backend root", () =>
     Effect.gen(function* () {
       const environment = yield* makeEnvironment({

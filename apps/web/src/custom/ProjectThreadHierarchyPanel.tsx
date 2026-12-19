@@ -2,197 +2,155 @@ import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
+  presentThreadShell,
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ProjectId, ScopedProjectRef, ThreadId } from "@t3tools/contracts";
+import {
+  orchestrationV2SubagentDisplayStatus,
+  type EnvironmentId,
+  type OrchestrationV2Subagent,
+  type ProjectId,
+  type ScopedProjectRef,
+  type ThreadId,
+} from "@t3tools/contracts";
 import {
   BotIcon,
+  FolderTreeIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   GitBranchIcon,
   NetworkIcon,
   XIcon,
 } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import { msg, useGT, useMessages } from "gt-react";
+import { memo, useState, type ReactNode } from "react";
 
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { useOpenThreadFamily } from "../components/ThreadRouteView";
+import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
 import { Toggle } from "../components/ui/toggle";
 import { cn } from "../lib/utils";
 import { environmentPresentations } from "../state/presentation";
-import { environmentThreadShells } from "../state/threads";
+import { environmentThreadShells, environmentThreadDetails } from "../state/threads";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatCustomMachineLabel } from "./DeviceCustomization";
+import {
+  buildHierarchyForest,
+  type RelationKind,
+  type HierarchyNode,
+} from "./ProjectThreadHierarchy";
 
-type RelationKind =
-  | "root"
-  | "agent-launched"
-  | "subagent"
-  | "delegated"
-  | "cross-delegated"
-  | "fork"
-  | "side-chat"
-  | "workflow";
-
-interface HierarchyNode {
-  readonly thread: EnvironmentThreadShell;
-  readonly relation: RelationKind;
-  readonly externalParentLabel: string | null;
-  readonly children: HierarchyNode[];
-}
-
-const RELATION_META: Record<
-  RelationKind,
-  { readonly label: string; readonly className: string }
-> = {
-  root: {
-    label: "主对话",
-    className: "bg-muted text-muted-foreground",
-  },
-  "agent-launched": {
-    label: "AI新建",
-    className: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
-  },
-  subagent: {
-    label: "子代理",
-    className: "bg-teal-500/15 text-teal-600 dark:text-teal-400",
-  },
-  delegated: {
-    label: "委派",
-    className: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  },
-  "cross-delegated": {
-    label: "跨机委派",
-    className: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  },
-  fork: {
-    label: "分支",
-    className: "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400",
-  },
-  "side-chat": {
-    label: "侧栏",
-    className: "bg-slate-500/15 text-slate-600 dark:text-slate-400",
-  },
-  workflow: {
-    label: "工作流",
-    className: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-  },
-};
+const RELATION_META: Record<RelationKind, { readonly label: string; readonly className: string }> =
+  {
+    root: {
+      label: msg("主对话"),
+      className: "bg-muted text-muted-foreground",
+    },
+    "agent-launched": {
+      label: msg("AI新建"),
+      className: "bg-info/15 text-info-foreground",
+    },
+    subagent: {
+      label: msg("子代理"),
+      className: "bg-info/15 text-info-foreground",
+    },
+    delegated: {
+      label: msg("委派"),
+      className: "bg-info/15 text-info-foreground",
+    },
+    "cross-delegated": {
+      label: msg("跨机委派"),
+      className: "bg-warning/15 text-warning-foreground",
+    },
+    fork: {
+      label: msg("分支"),
+      className: "bg-info/15 text-info-foreground",
+    },
+    "side-chat": {
+      label: msg("侧栏"),
+      className: "bg-info/15 text-info-foreground",
+    },
+    workflow: {
+      label: msg("工作流"),
+      className: "bg-success/15 text-success-foreground",
+    },
+  };
 
 function shortModelLabel(model: string | null | undefined): string {
   if (!model) return "";
-  return model
-    .replace(/^claude-/, "")
-    .replace(/^gemini-/, "g-")
-    .replace(/^gpt-/, "gpt-");
+  return model.replace(/^claude-/, "").replace(/^gemini-/, "g-");
 }
 
-function buildHierarchyForest(threads: readonly EnvironmentThreadShell[]): readonly HierarchyNode[] {
-  const byScopedKey = new Map<string, HierarchyNode>();
-  const byThreadId = new Map<string, HierarchyNode>();
+const TASK_STATUS = {
+  running: msg("运行中"),
+  idle: msg("空闲"),
+  pending: msg("排队中"),
+  waiting: msg("等待中"),
+  completed: msg("已完成"),
+  failed: msg("失败"),
+  cancelled: msg("已取消"),
+  interrupted: msg("已中断"),
+};
 
-  const scopedKeyOf = (envId: EnvironmentId, id: ThreadId) => `${envId}:${id}`;
+function Branch({ children }: { readonly children: ReactNode }) {
+  return (
+    <li className="relative min-w-56 pl-5 pt-2 before:absolute before:inset-y-0 before:left-0 before:w-px before:bg-primary/55 last:before:hidden">
+      <svg
+        aria-hidden="true"
+        className="absolute left-0 top-0 text-primary/75"
+        width="20"
+        height="31"
+        viewBox="0 0 20 31"
+      >
+        <path
+          d="M.5 0V20Q.5 26 6.5 26H18M13 21L18 26L13 30"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+        />
+      </svg>
+      {children}
+    </li>
+  );
+}
 
-  for (const thread of threads) {
-    const relation: RelationKind = thread.lineage.sideChat
-      ? "side-chat"
-      : thread.lineage.workflowStep
-        ? "workflow"
-        : thread.delegatedFrom
-          ? thread.delegatedFrom.environmentId !== thread.environmentId
-            ? "cross-delegated"
-            : "delegated"
-          : thread.lineage.relationshipToParent === "subagent"
-            ? "subagent"
-            : thread.lineage.relationshipToParent === "fork" || thread.forkedFrom?.type === "run"
-              ? "fork"
-              : thread.source.createdBy === "agent"
-                ? "agent-launched"
-                : "root";
-
-    const node: HierarchyNode = {
-      thread,
-      relation,
-      externalParentLabel: null,
-      children: [],
-    };
-    byScopedKey.set(scopedKeyOf(thread.environmentId, thread.id), node);
-    if (!byThreadId.has(thread.id)) {
-      byThreadId.set(thread.id, node);
-    }
-  }
-
-  const roots: HierarchyNode[] = [];
-  const parentByNode = new Map<HierarchyNode, HierarchyNode>();
-
-  for (const node of byScopedKey.values()) {
-    const { thread } = node;
-    let parent: HierarchyNode | undefined;
-    let externalParentLabel: string | null = null;
-
-    if (thread.lineage.parentThreadId) {
-      parent =
-        byScopedKey.get(scopedKeyOf(thread.environmentId, thread.lineage.parentThreadId)) ??
-        byThreadId.get(thread.lineage.parentThreadId);
-    }
-    if (!parent && thread.delegatedFrom) {
-      parent =
-        byScopedKey.get(
-          scopedKeyOf(thread.delegatedFrom.environmentId, thread.delegatedFrom.threadId),
-        ) ?? byThreadId.get(thread.delegatedFrom.threadId);
-      if (!parent && thread.delegatedFrom.title) {
-        externalParentLabel = `由「${thread.delegatedFrom.title}」委派`;
-      }
-    }
-    if (!parent && thread.forkedFrom?.type === "run") {
-      parent =
-        byScopedKey.get(scopedKeyOf(thread.environmentId, thread.forkedFrom.threadId)) ??
-        byThreadId.get(thread.forkedFrom.threadId);
-    }
-
-    if (parent && parent !== node) {
-      let cursor: HierarchyNode | undefined = parent;
-      let hasCycle = false;
-      const visited = new Set<HierarchyNode>([node]);
-      while (cursor) {
-        if (visited.has(cursor)) {
-          hasCycle = true;
-          break;
-        }
-        visited.add(cursor);
-        cursor = parentByNode.get(cursor);
-      }
-      if (!hasCycle) {
-        parent.children.push(node);
-        parentByNode.set(node, parent);
-        continue;
-      }
-    }
-
-    if (externalParentLabel) {
-      roots.push({ ...node, externalParentLabel });
-    } else {
-      roots.push(node);
-    }
-  }
-
-  const sortChildren = (nodes: HierarchyNode[]) => {
-    nodes.sort((a, b) => Date.parse(a.thread.createdAt) - Date.parse(b.thread.createdAt));
-    for (const child of nodes) {
-      sortChildren(child.children);
-    }
-  };
-
-  roots.sort((a, b) => Date.parse(b.thread.updatedAt) - Date.parse(a.thread.updatedAt));
-  for (const root of roots) {
-    sortChildren(root.children);
-  }
-  return roots;
+function TaskLeaf({ task }: { readonly task: OrchestrationV2Subagent }) {
+  const gt = useGT();
+  const m = useMessages();
+  const remote = task.remoteChild;
+  const title = remote?.title || task.title || gt`子任务`;
+  const model = shortModelLabel(task.executedModel ?? task.modelSelection?.model ?? task.model);
+  return (
+    <Branch>
+      <div className="rounded-lg border border-dashed border-border px-2 py-1.5 text-xs">
+        <div className="flex items-center gap-1.5">
+          <BotIcon aria-hidden className="size-3.5 shrink-0" />
+          <SharedTooltipTrigger render={<span className="truncate" />} label={title}>
+            {title}
+          </SharedTooltipTrigger>
+        </div>
+        <div className="mt-1 flex flex-wrap gap-1 text-3xs text-muted-foreground">
+          <span
+            className={cn(
+              "rounded px-1",
+              RELATION_META[remote ? "cross-delegated" : "subagent"].className,
+            )}
+          >
+            {remote ? gt`跨机委派` : gt`子代理`}
+          </span>
+          {remote && <span>{formatCustomMachineLabel(remote.label)}</span>}
+          {model && <span className="max-w-28 truncate">{model}</span>}
+          <span>{gt`记录 · ${{ status: m(TASK_STATUS[orchestrationV2SubagentDisplayStatus(task)]) }}`}</span>
+          <span>{remote || task.childThreadId ? gt`对话未加载` : gt`无独立对话`}</span>
+        </div>
+      </div>
+    </Branch>
+  );
 }
 
 function HierarchyNodeRow({
   node,
-  depth,
   activeThreadId,
   activeEnvironmentId,
   envLabels,
@@ -201,7 +159,6 @@ function HierarchyNodeRow({
   onSelectThread,
 }: {
   readonly node: HierarchyNode;
-  readonly depth: number;
   readonly activeThreadId: ThreadId;
   readonly activeEnvironmentId: EnvironmentId;
   readonly envLabels: ReadonlyMap<EnvironmentId, string>;
@@ -209,13 +166,33 @@ function HierarchyNodeRow({
   readonly onToggleCollapse: (key: string) => void;
   readonly onSelectThread: (thread: EnvironmentThreadShell) => void;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const { thread, relation, children, externalParentLabel } = node;
-  const nodeKey = `${thread.environmentId}:${thread.id}`;
-  const isCurrent =
-    thread.id === activeThreadId && thread.environmentId === activeEnvironmentId;
+  const nodeKey = node.key;
+  const childCount = children.length + node.tasks.length;
+  const isCurrent = thread.id === activeThreadId && thread.environmentId === activeEnvironmentId;
   const isRunning = threadRuntimeIsActive(thread.runtime) || thread.remoteWorking === true;
   const isWaiting = thread.hasPendingApprovals || thread.hasPendingUserInput;
   const isArchived = thread.archivedAt !== null;
+  const [seen, setSeen] = useState(false);
+  // Official shells omit idle subagents. Load a family once its root scrolls into view.
+  const root = thread.lineage.rootThreadId === thread.id || externalParentLabel !== null;
+  useOpenThreadFamily(
+    !isArchived && root ? scopeThreadRef(thread.environmentId, thread.id) : null,
+    seen || isCurrent,
+  );
+  const observeRoot = (element: HTMLButtonElement | null) => {
+    if (!element || seen || !root || isArchived) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        setSeen(true);
+        observer.disconnect();
+      }
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  };
   const collapsed = collapsedKeys.has(nodeKey);
   const badge = RELATION_META[relation];
   const machineName = formatCustomMachineLabel(
@@ -224,130 +201,101 @@ function HierarchyNodeRow({
   const modelText = shortModelLabel(thread.modelSelection?.model);
 
   return (
-    <div className="min-w-0">
+    <Branch>
       <div
         className={cn(
-          "group relative flex items-start gap-1 rounded-md px-1.5 py-1.5 transition-colors",
-          isCurrent
-            ? "bg-accent text-foreground ring-1 ring-primary/35"
-            : "hover:bg-muted/60 text-foreground/90",
-          isArchived && "opacity-60",
+          "relative flex items-start gap-1 rounded-lg border px-1 py-1.5",
+          isCurrent ? "border-primary/60 bg-primary/10" : "border-border bg-card hover:bg-muted/60",
+          isArchived && "opacity-65",
         )}
-        style={{ marginLeft: depth > 0 ? Math.min(depth, 5) * 14 : 0 }}
       >
-        {depth > 0 ? (
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute -left-2.5 top-3.5 h-px w-2.5 bg-border"
-          />
-        ) : null}
-
-        {children.length > 0 ? (
+        {childCount > 0 ? (
           <button
             type="button"
             onClick={() => onToggleCollapse(nodeKey)}
-            aria-label={collapsed ? "展开子节点" : "折叠子节点"}
-            className="mt-0.5 flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? gt`展开子节点` : gt`折叠子节点`}
+            className="flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-foreground hover:bg-muted"
           >
             {collapsed ? (
-              <ChevronRightIcon className="size-3" />
+              <ChevronRightIcon className="size-4" />
             ) : (
-              <ChevronDownIcon className="size-3" />
+              <ChevronDownIcon className="size-4" />
             )}
           </button>
         ) : (
-          <span className="mt-1.5 flex size-4 shrink-0 items-center justify-center">
+          <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden>
             <span
-              className="size-1.5 rounded-full"
-              style={{
-                backgroundColor: isRunning
-                  ? "#10b981"
-                  : isWaiting
-                    ? "#f59e0b"
-                    : "color-mix(in srgb, currentColor 32%, transparent)",
-              }}
+              className={cn(
+                "size-2 rounded-full",
+                isWaiting ? "bg-warning" : isRunning ? "bg-success" : "bg-muted-foreground/50",
+              )}
             />
           </span>
         )}
-
         <button
           type="button"
+          ref={observeRoot}
           onClick={() => onSelectThread(thread)}
-          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-left"
+          aria-current={isCurrent ? "page" : undefined}
+          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 pr-1 text-left"
         >
-          <div className="flex items-center gap-1.5 min-w-0">
-            {children.length > 0 ? (
-              <span
-                className="size-1.5 shrink-0 rounded-full"
-                style={{
-                  backgroundColor: isRunning
-                    ? "#10b981"
-                    : isWaiting
-                      ? "#f59e0b"
-                      : "color-mix(in srgb, currentColor 32%, transparent)",
-                }}
-              />
-            ) : null}
+          <span className="flex w-full items-center gap-1 text-xs leading-5">
+            <SharedTooltipTrigger
+              render={
+                <span className={cn("truncate", isCurrent ? "font-semibold" : "font-medium")} />
+              }
+              label={thread.title || gt`(无标题对话)`}
+            >
+              {thread.title || gt`(无标题对话)`}
+            </SharedTooltipTrigger>
+            {isCurrent && (
+              <span className="shrink-0 text-3xs font-semibold text-primary">{gt`当前`}</span>
+            )}
+            {childCount > 0 && (
+              <span className="ml-auto shrink-0 text-3xs text-muted-foreground">
+                {gt`${{ childCount }} 子项`}
+              </span>
+            )}
+          </span>
+          <span className="flex w-full flex-wrap items-center gap-1 text-3xs leading-4 text-muted-foreground">
             <span
               className={cn(
-                "truncate text-xs leading-snug",
-                isCurrent ? "font-semibold" : "font-medium",
+                "inline-flex items-center gap-0.5 rounded px-1 font-medium",
+                badge.className,
               )}
-              title={thread.title || "(无标题对话)"}
             >
-              {thread.title || "(无标题对话)"}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1 text-[10px] leading-none">
-            <span className={cn("inline-flex items-center gap-0.5 rounded px-1 py-0.5 font-medium", badge.className)}>
               {relation === "fork" ? (
                 <GitBranchIcon className="size-2.5" aria-hidden />
-              ) : relation === "subagent" || relation === "delegated" || relation === "cross-delegated" || relation === "agent-launched" ? (
+              ) : relation !== "root" ? (
                 <BotIcon className="size-2.5" aria-hidden />
               ) : null}
-              {badge.label}
+              {m(badge.label)}
             </span>
-            {modelText ? (
-              <span className="max-w-28 truncate rounded bg-muted/70 px-1 py-0.5 text-muted-foreground">
-                {modelText}
-              </span>
-            ) : null}
-            <span className="rounded bg-muted/50 px-1 py-0.5 text-muted-foreground">
-              {machineName}
+            <span className="max-w-24 truncate">{machineName}</span>
+            {modelText && <span className="max-w-28 truncate">{modelText}</span>}
+            <span
+              className={cn(
+                "font-medium",
+                isWaiting ? "text-warning-foreground" : isRunning && "text-success-foreground",
+              )}
+            >
+              {isArchived ? gt`已归档` : isWaiting ? gt`待确认` : isRunning ? gt`运行中` : gt`空闲`}
             </span>
-            {children.length > 0 ? (
-              <span className="text-muted-foreground/80">· {children.length} 子项</span>
-            ) : null}
-            {isRunning ? (
-              <span className="font-medium text-emerald-600 dark:text-emerald-400">运行中</span>
-            ) : isWaiting ? (
-              <span className="font-medium text-amber-600 dark:text-amber-400">待确认</span>
-            ) : null}
-          </div>
-
-          {externalParentLabel ? (
-            <div className="truncate text-[10px] text-muted-foreground/80">
+          </span>
+          {externalParentLabel && (
+            <span className="w-full wrap-anywhere text-3xs text-muted-foreground">
               {externalParentLabel}
-            </div>
-          ) : null}
+            </span>
+          )}
         </button>
       </div>
-
-      {children.length > 0 && !collapsed ? (
-        <div
-          className="relative flex flex-col gap-0.5 pt-0.5"
-          style={{
-            borderLeft: "1px solid color-mix(in srgb, var(--border) 70%, transparent)",
-            marginLeft: Math.min(depth, 5) * 14 + 9,
-            paddingLeft: 4,
-          }}
-        >
+      {childCount > 0 && !collapsed && (
+        <ul className="ml-3.5">
           {children.map((child) => (
             <HierarchyNodeRow
-              key={`${child.thread.environmentId}:${child.thread.id}`}
+              key={child.key}
               node={child}
-              depth={depth + 1}
               activeThreadId={activeThreadId}
               activeEnvironmentId={activeEnvironmentId}
               envLabels={envLabels}
@@ -356,9 +304,12 @@ function HierarchyNodeRow({
               onSelectThread={onSelectThread}
             />
           ))}
-        </div>
-      ) : null}
-    </div>
+          {node.tasks.map((task) => (
+            <TaskLeaf key={task.id} task={task} />
+          ))}
+        </ul>
+      )}
+    </Branch>
   );
 }
 
@@ -369,17 +320,18 @@ export const ProjectHierarchyToggleButton = memo(function ProjectHierarchyToggle
   readonly open: boolean;
   readonly onToggle: () => void;
 }) {
+  const gt = useGT();
   return (
     <SharedTooltipTrigger
       render={<span className="flex shrink-0" />}
-      label="项目对话与 Agent 层级图"
+      label={gt`项目对话与 Agent 层级图`}
       side="bottom"
     >
       <Toggle
         className="shrink-0 [-webkit-app-region:no-drag]"
         pressed={open}
         onPressedChange={onToggle}
-        aria-label="项目对话与 Agent 层级图"
+        aria-label={gt`项目对话与 Agent 层级图`}
         data-ql-hierarchy-toggle="1"
         variant="ghost"
         size="sm"
@@ -390,58 +342,66 @@ export const ProjectHierarchyToggleButton = memo(function ProjectHierarchyToggle
   );
 });
 
-export const ProjectThreadHierarchyDrawer = memo(function ProjectThreadHierarchyDrawer({
-  open,
-  onClose,
-  projectTitle,
-  environmentId,
-  projectId,
-  projectRefs,
-  activeThreadId,
-}: {
+interface DrawerProps {
   readonly open: boolean;
+
   readonly onClose: () => void;
   readonly projectTitle: string | null | undefined;
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
   readonly projectRefs?: readonly ScopedProjectRef[];
   readonly activeThreadId: ThreadId;
-}) {
+}
+
+export const ProjectThreadHierarchyDrawer = memo(function ProjectThreadHierarchyDrawer(
+  props: DrawerProps,
+) {
+  return props.open ? <OpenDrawer {...props} /> : null;
+});
+
+function OpenDrawer({
+  onClose,
+  projectTitle,
+  environmentId,
+  projectId,
+  projectRefs,
+  activeThreadId,
+}: DrawerProps) {
+  const gt = useGT();
   const navigate = useNavigate();
   const [showArchived, setShowArchived] = useState(false);
   const [collapsedKeys, setCollapsedKeys] = useState<ReadonlySet<string>>(() => new Set());
 
-  const effectiveRefs = useMemo<readonly ScopedProjectRef[]>(
-    () =>
-      projectRefs && projectRefs.length > 0
-        ? projectRefs
-        : [scopeProjectRef(environmentId, projectId)],
-    [environmentId, projectId, projectRefs],
-  );
+  const effectiveRefs = [scopeProjectRef(environmentId, projectId), ...(projectRefs ?? [])];
 
-  const threadsAtom = useMemo(
-    () => environmentThreadShells.threadShellsForProjectRefsAtom(effectiveRefs),
-    [effectiveRefs],
+  const live = useAtomValue(environmentThreadShells.visibleThreadShellsAtom);
+  const archive = useArchivedThreadSnapshots(
+    showArchived ? [...new Set(effectiveRefs.map((ref) => ref.environmentId))] : [],
   );
-  const allThreads = useAtomValue(threadsAtom);
+  const allThreads = showArchived
+    ? [
+        ...archive.snapshots.flatMap(({ environmentId: id, snapshot }) =>
+          snapshot.threads.map((shell) => presentThreadShell(id, shell)),
+        ),
+        ...live,
+      ]
+    : live;
+  const active = scopeThreadRef(environmentId, activeThreadId);
+  const tasks = useAtomValue(environmentThreadDetails.subagentsSourceAtom(active))?.subagents;
+
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
 
-  const envLabels = useMemo(() => {
-    const map = new Map<EnvironmentId, string>();
-    for (const [id, p] of presentations) {
-      map.set(id, p.entry.target.label);
-    }
-    return map;
-  }, [presentations]);
-
-  const visibleThreads = useMemo(
-    () => (showArchived ? allThreads : allThreads.filter((t) => t.archivedAt === null)),
-    [allThreads, showArchived],
+  const envLabels = new Map<EnvironmentId, string>();
+  for (const [id, p] of presentations) {
+    envLabels.set(id, p.entry.target.label);
+  }
+  const { roots: forest, count } = buildHierarchyForest(
+    allThreads,
+    effectiveRefs,
+    active,
+    tasks ?? [],
+    showArchived,
   );
-
-  const forest = useMemo(() => buildHierarchyForest(visibleThreads), [visibleThreads]);
-
-  if (!open) return null;
 
   const handleToggleCollapse = (key: string) => {
     setCollapsedKeys((prev) => {
@@ -462,31 +422,33 @@ export const ProjectThreadHierarchyDrawer = memo(function ProjectThreadHierarchy
   return (
     <aside
       data-ql-hierarchy-panel="1"
-      aria-label="项目对话与 Agent 层级图"
-      className="flex h-full w-80 shrink-0 flex-col border-l border-border bg-background/95 text-foreground"
+      aria-label={gt`项目对话与 Agent 层级图`}
+      className={cn(
+        "flex h-full w-96 max-w-full shrink-0 flex-col border-l border-border bg-background text-foreground",
+        "lg:pt-(--workspace-topbar-height) max-lg:absolute max-lg:right-0 max-lg:bottom-0 max-lg:z-20 max-lg:shadow-lg",
+        "max-lg:top-(--workspace-topbar-height) max-lg:h-auto",
+      )}
     >
       <div className="flex h-[var(--workspace-topbar-height)] shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3">
         <div className="flex min-w-0 items-center gap-1.5">
           <NetworkIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="truncate text-xs font-semibold">
-            {projectTitle ? `${projectTitle} · 层级图` : "对话与 Agent 层级"}
-          </span>
-          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
-            {visibleThreads.length}
+          <span className="truncate text-xs font-semibold">{gt`对话与 Agent 层级`}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 text-3xs text-muted-foreground tabular-nums">
+            {count}
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <button
             type="button"
             onClick={() => setShowArchived((v) => !v)}
-            className="cursor-pointer rounded px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="cursor-pointer rounded px-1.5 py-0.5 text-3xs text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            {showArchived ? "隐藏归档" : "含已归档"}
+            {showArchived ? gt`隐藏归档` : gt`含已归档`}
           </button>
           <button
             type="button"
             onClick={onClose}
-            aria-label="关闭层级图侧栏"
+            aria-label={gt`关闭层级图侧栏`}
             className="flex size-6 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <XIcon className="size-3.5" />
@@ -494,35 +456,44 @@ export const ProjectThreadHierarchyDrawer = memo(function ProjectThreadHierarchy
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/50 px-3 py-1.5 text-[10px] text-muted-foreground">
-        <span>同级 = 并列</span>
-        <span>缩进 = 父子 / 委派 / 分支</span>
-        <span className="ms-auto">点击节点跳转</span>
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/50 px-3 py-1.5 text-3xs text-muted-foreground">
+        <span>{gt`项目 → 对话 → 子节点`}</span>
+        <span className="ms-auto">{gt`点击对话跳转`}</span>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-2 py-2">
+      {showArchived && (archive.error || archive.isLoading) && (
+        <p role="status" className="px-3 pt-2 text-xs text-muted-foreground">
+          {archive.error ?? gt`正在加载归档…`}
+        </p>
+      )}
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
         {forest.length === 0 ? (
           <div className="px-2 py-8 text-center text-xs text-muted-foreground">
-            当前项目暂无可显示的对话节点
+            {gt`当前项目暂无可显示的对话节点`}
           </div>
         ) : (
-          <div className="flex flex-col gap-1">
-            {forest.map((root) => (
-              <HierarchyNodeRow
-                key={`${root.thread.environmentId}:${root.thread.id}`}
-                node={root}
-                depth={0}
-                activeThreadId={activeThreadId}
-                activeEnvironmentId={environmentId}
-                envLabels={envLabels}
-                collapsedKeys={collapsedKeys}
-                onToggleCollapse={handleToggleCollapse}
-                onSelectThread={handleSelectThread}
-              />
-            ))}
+          <div>
+            <div className="flex items-center gap-1.5 rounded-lg bg-muted px-2 py-2 text-xs font-medium">
+              <FolderTreeIcon className="size-4 shrink-0" aria-hidden />
+              <span className="truncate">{projectTitle || gt`当前项目`}</span>
+            </div>
+            <ul className="ml-3.5">
+              {forest.map((root) => (
+                <HierarchyNodeRow
+                  key={root.key}
+                  node={root}
+                  activeThreadId={activeThreadId}
+                  activeEnvironmentId={environmentId}
+                  envLabels={envLabels}
+                  collapsedKeys={collapsedKeys}
+                  onToggleCollapse={handleToggleCollapse}
+                  onSelectThread={handleSelectThread}
+                />
+              ))}
+            </ul>
           </div>
         )}
       </div>
     </aside>
   );
-});
+}

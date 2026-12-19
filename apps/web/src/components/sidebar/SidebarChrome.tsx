@@ -174,9 +174,10 @@ function HistoryNavigationButton({
 }
 
 function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
+  const gt = useGT();
   return (
     <Link
-      aria-label="青凌harness home"
+      aria-label={gt`青凌harness home`}
       className={cn(
         "relative z-10 ml-[var(--workspace-titlebar-content-left)] hidden h-7 w-fit min-w-0 shrink-0 items-center overflow-hidden rounded-md outline-hidden ring-ring focus-visible:ring-2 focus-visible:ring-inset md:flex",
         onBackdrop ? "text-white" : "text-foreground",
@@ -189,18 +190,18 @@ function SidebarBrand({ onBackdrop }: { onBackdrop: boolean }) {
 }
 
 function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
+  const gt = useGT();
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-sm font-medium tracking-tight">
       <QinglingLogoMark className="size-4 shrink-0" />
       <span className="inline-flex min-w-0 items-baseline gap-0.5">
-        <span className="shrink-0 font-semibold">{"青凌"}</span>
+        <span className="shrink-0 font-semibold">{gt`青凌`}</span>
         <span
           className={cn(
             "truncate [text-box:trim-both_cap_alphabetic] supports-[text-box:trim-both_cap_alphabetic]:py-1",
             onBackdrop ? "text-white/70" : "text-muted-foreground",
           )}
         >
-          {/* oxlint-disable-next-line t3code/no-untranslated-copy -- product wordmark */}
           {"harness"}
         </span>
       </span>

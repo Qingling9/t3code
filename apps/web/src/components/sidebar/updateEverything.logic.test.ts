@@ -4,6 +4,7 @@ import {
   type ServerSelfUpdateCapability,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { qhTargets } from "../../custom/qhAlignment";
 
 import {
   collectChannelSwitchTargets,
@@ -66,6 +67,28 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
     },
   };
 }
+
+describe("QH alignment", () => {
+  it("only upgrades eligible QH desktop hosts, including build 9 to 10 on one upstream version", () => {
+    const qh = (id: string, options?: Partial<UpdateEverythingMachine>) =>
+      machine(id, "0.1.17-qh.9", "desktop-managed", options);
+    const fleet = [
+      qh("lap"),
+      qh("local", { hostedByThisApp: true }),
+      qh("offline", { connected: false }),
+      qh("guest", { canMaintain: false }),
+      withoutDesktopControl(qh("unsupported")),
+      machine("t3", "0.1.16", "desktop-managed"),
+      machine("old", "0.1.16-custom.8", "desktop-managed"),
+      machine("service", "0.1.17-qh.7", "boot-service"),
+      machine("newer", "0.1.17-qh.11", "desktop-managed"),
+      machine("same", "0.1.17-qh.10", "desktop-managed"),
+    ];
+    expect(qhTargets(fleet, "0.1.17-qh.10").map((t) => t.serverLabel)).toEqual(["lap"]);
+    expect(qhTargets(fleet, "0.1.18")).toEqual([]);
+    expect(qhTargets(fleet, "0.1.18-qh.00")).toEqual([]);
+  });
+});
 
 describe("resolveFleetTargetVersion", () => {
   it("moves servers to a newer release on this app's track only", () => {

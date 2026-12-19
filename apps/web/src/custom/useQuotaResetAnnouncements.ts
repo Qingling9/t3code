@@ -116,7 +116,7 @@ function subscribe(notify: () => void) {
 const snapshot = () => state;
 const refresh = () => load(true);
 
-export function useQuotaResetAnnouncements() {
+function useQuotaResetAnnouncements() {
   return { ...useSyncExternalStore(subscribe, snapshot, snapshot), refresh };
 }
 

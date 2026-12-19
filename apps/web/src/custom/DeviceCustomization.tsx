@@ -1,9 +1,11 @@
+import { useGT } from "gt-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import type { ReactNode } from "react";
 
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import type { EnvironmentOption } from "../components/BranchToolbar.logic";
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 
@@ -21,7 +23,11 @@ interface HandoffThreadLike {
 }
 
 export function formatCustomMachineLabel(label: string | null | undefined): string {
-  switch (String(label ?? "").trim().toLowerCase()) {
+  switch (
+    String(label ?? "")
+      .trim()
+      .toLowerCase()
+  ) {
     case "qing0_lap":
       return "笔记本";
     case "qingling":
@@ -51,6 +57,7 @@ export function CurrentDeviceHandoffStrip({
   readonly runtime: Parameters<typeof threadRuntimeIsActive>[0];
   readonly children?: ReactNode;
 }) {
+  const gt = useGT();
   const label = host?.label || thread.environmentId;
   const name = formatCustomMachineLabel(label);
   const offline = host?.connection?.phase !== "connected";
@@ -64,12 +71,12 @@ export function CurrentDeviceHandoffStrip({
     readCanMoveThreads(thread.environmentId);
 
   const hint = offline
-    ? "设备未连接"
+    ? gt`设备未连接`
     : !idle
-      ? "本轮结束后可接续"
+      ? gt`本轮结束后可接续`
       : allowed
-        ? "在另一台设备上继续"
-        : "当前对话暂不可接续";
+        ? gt`在另一台设备上继续`
+        : gt`当前对话暂不可接续`;
   const title = `${label} · ${hint}`;
 
   const handleClick = () => {
@@ -84,44 +91,45 @@ export function CurrentDeviceHandoffStrip({
       className="pointer-events-auto"
       style={{ display: "flex", gap: 5, alignItems: "center", minWidth: 0, flexWrap: "wrap" }}
     >
-      <button
-        type="button"
-        disabled={!allowed}
-        onClick={handleClick}
-        title={title}
-        aria-label={`运行于${name}，${hint}`}
-        className="text-muted-foreground rounded-md enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-2"
-        style={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: 5,
-          fontSize: 12,
-          lineHeight: "18px",
-          maxWidth: "100%",
-          minHeight: 26,
-          padding: "2px 8px",
-          cursor: allowed ? "pointer" : "default",
-        }}
-      >
-        <span
-          aria-hidden="true"
+      <SharedTooltipTrigger render={<span className="inline-flex max-w-full" />} label={title}>
+        <button
+          type="button"
+          disabled={!allowed}
+          onClick={handleClick}
+          aria-label={gt`运行于${{ name }}，${{ hint }}`}
+          className="text-muted-foreground rounded-md enabled:hover:bg-muted enabled:hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset"
           style={{
-            height: 6,
-            width: 6,
-            flexShrink: 0,
-            borderRadius: 9,
-            background: offline ? "var(--destructive, #cf5555)" : "#269b75",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 5,
+            fontSize: 12,
+            lineHeight: "18px",
+            maxWidth: "100%",
+            minHeight: 26,
+            padding: "2px 8px",
+            cursor: allowed ? "pointer" : "default",
           }}
-        />
-        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          运行于 {name}
-        </span>
-        {allowed ? (
-          <span aria-hidden="true" style={{ fontSize: 14 }}>
-            ⇄
+        >
+          <span
+            aria-hidden="true"
+            style={{
+              height: 6,
+              width: 6,
+              flexShrink: 0,
+              borderRadius: 9,
+              background: offline ? "var(--destructive, #cf5555)" : "#269b75",
+            }}
+          />
+          <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+            {gt`运行于 ${{ name }}`}
           </span>
-        ) : null}
-      </button>
+          {allowed ? (
+            <span aria-hidden="true" style={{ fontSize: 14 }}>
+              ⇄
+            </span>
+          ) : null}
+        </button>
+      </SharedTooltipTrigger>
       {children ? <div style={{ minWidth: 0, flex: "1 1 180px" }}>{children}</div> : null}
     </div>
   );

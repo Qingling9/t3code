@@ -5,17 +5,20 @@ on:
     tags:
       - "custom-*"
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Build version (e.g. 0.1.17-custom.1). Leave empty to auto-generate."
-        required: false
-        type: string
+
+concurrency:
+  group: qh-windows-release
+  cancel-in-progress: false
+
+env:
+  QH_UPSTREAM_TAG: v0.1.17
 
 permissions:
   contents: write
 
 jobs:
   build-windows:
+    if: github.repository == 'Qingling9/t3code' && (github.ref_type == 'tag' || github.ref_name == 'custom')
     name: Build Custom Windows x64
     runs-on: windows-latest
     timeout-minutes: 60
@@ -29,8 +32,10 @@ jobs:
           git init .
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          git fetch --no-tags --depth=1 https://github.com/pingdotgg/t3code.git "refs/tags/$QH_UPSTREAM_TAG:refs/tags/$QH_UPSTREAM_TAG"
+          test "$(git rev-parse "$QH_UPSTREAM_TAG^{commit}")" = 7d83e0cad934e53da313b1e4e410695d9706669d
           git sparse-checkout set --no-cone '/*' '!/.repos/'
-          git -c checkout.workers=0 checkout --detach FETCH_HEAD
+          git -c checkout.workers=0 checkout --detach "$GITHUB_SHA"
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
@@ -52,24 +57,17 @@ jobs:
       - name: Resolve build version and release tag
         id: meta
         shell: bash
-        env:
-          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          base_ver="$(node -p 'require("./apps/desktop/package.json").version')"
-          if [[ -n "$INPUT_VERSION" ]]; then
-            version="$INPUT_VERSION"
-          else
-            version="${base_ver}-custom.${GITHUB_RUN_NUMBER}"
-          fi
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            tag="$GITHUB_REF_NAME"
-          else
-            tag="custom-${version}"
-          fi
+          version="${QH_UPSTREAM_TAG#v}-qh.${GITHUB_RUN_NUMBER}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "Resolved version=$version tag=$tag"
+          echo "tag=qh-v$version" >> "$GITHUB_OUTPUT"
+          # Only load the public source-build settings documented by upstream.
+          for key in T3CODE_CLERK_PUBLISHABLE_KEY T3CODE_CLERK_JWT_TEMPLATE T3CODE_CLERK_CLI_OAUTH_CLIENT_ID T3CODE_RELAY_URL; do
+            value="$(sed -n "s/^$key=//p" .env.example | tr -d '\r')"
+            [[ -n "$value" && "$value" != *$'\n'* ]]
+            echo "$key=$value" >> "$GITHUB_ENV"
+          done
 
       - name: Build Windows installer
         shell: bash
@@ -96,17 +94,27 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          shopt -s nullglob
-          files=(release-custom/*.exe release-custom/*.blockmap release-custom/*.yml)
-          if [[ ${#files[@]} -eq 0 ]]; then
-            echo "::error::No installer artifacts found in release-custom/"
-            ls -la release-custom || true
-            exit 1
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "${files[@]}" --clobber
-          else
-            gh release create "$TAG" "${files[@]}" \
-              --title "青凌harness ${VERSION}" \
-              --notes "Personal custom build from branch \`custom\` (commit \`${GITHUB_SHA:0:8}\`). See \`MY_FEATURES.md\` for included customizations."
-          fi
+          export FILE="Qingling-Harness-${VERSION}-x64.exe"
+          # A separate channel prevents legacy T3-directory builds reading this installer.
+          node --input-type=module <<'NODE'
+          import { createHash } from "node:crypto";
+          import { createReadStream, readFileSync, statSync, writeFileSync } from "node:fs";
+          const { FILE, VERSION, GITHUB_REPOSITORY, TAG } = process.env;
+          const file = "release-custom/" + FILE;
+          const hash = createHash("sha512");
+          for await (const chunk of createReadStream(file)) hash.update(chunk);
+          const sha512 = hash.digest("base64");
+          const built = readFileSync("release-custom/latest.yml", "utf8").split(/\r?\n/);
+          for (const field of ["version: " + VERSION, "path: " + FILE, "sha512: " + sha512]) {
+            if (!built.includes(field)) throw new Error("Inconsistent installer metadata: " + field);
+          }
+          const url = `https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${FILE}`;
+          writeFileSync("release-custom/qh.yml", JSON.stringify({
+            version: VERSION, files: [{ url, sha512, size: statSync(file).size }],
+            path: url, sha512, releaseDate: new Date().toISOString(),
+          }));
+          NODE
+          gh release create "$TAG" --target "$GITHUB_SHA" --latest \
+            "release-custom/$FILE" release-custom/qh.yml \
+            --title "青凌harness ${VERSION}" \
+            --notes "Independent QH installation based on ${QH_UPSTREAM_TAG}, commit ${GITHUB_SHA:0:8}. See MY_FEATURES.md for customizations."

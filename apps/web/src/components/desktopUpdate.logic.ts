@@ -42,6 +42,9 @@ export function getDesktopUpdateReleaseUrl(
 ): string | null {
   const normalizedVersion = version?.trim();
   if (!normalizedVersion) return null;
+  if (/^\d+\.\d+\.\d+-qh\.[1-9]\d*$/.test(normalizedVersion)) {
+    return `https://github.com/Qingling9/t3code/releases/tag/qh-v${normalizedVersion}`;
+  }
   return `${desktopReleaseRepositoryUrl(repository)}/tag/v${encodeURIComponent(normalizedVersion)}`;
 }
 

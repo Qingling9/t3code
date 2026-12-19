@@ -86,6 +86,32 @@ interface DesktopPreparedUpdateInstallResult extends DesktopUpdateActionResult {
 const AppUpdateYmlConfig = Schema.Record(Schema.String, Schema.String);
 type AppUpdateYmlConfig = typeof AppUpdateYmlConfig.Type;
 
+const qhFeed = "https://github.com/Qingling9/t3code/releases/latest/download/";
+const qhVersion = /^\d+\.\d+\.\d+-qh\.[1-9]\d*$/;
+const qhManifest = Schema.decodeUnknownOption(
+  Schema.Struct({
+    version: Schema.String,
+    files: Schema.Tuple([Schema.Struct({ url: Schema.String, sha512: Schema.String })]),
+    packages: Schema.optional(Schema.Never),
+  }),
+);
+
+function validQhManifest(raw: unknown, current: string): boolean {
+  const result = qhManifest(raw);
+  if (Option.isNone(result)) return false;
+  const {
+    version,
+    files: [file],
+  } = result.value;
+  return (
+    qhVersion.test(version) &&
+    compareSemverVersions(version, current) > 0 &&
+    file.url ===
+      `https://github.com/Qingling9/t3code/releases/download/qh-v${version}/Qingling-Harness-${version}-x64.exe` &&
+    /^[A-Za-z0-9+/]{86}==$/.test(file.sha512)
+  );
+}
+
 const UpdateInfo = Schema.Struct({
   version: Schema.String,
   // Malformed notes must not block update-state decoding; normalizeDesktopUpdateReleaseNotes validates separately.
@@ -426,8 +452,10 @@ export const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
+  const standalone = environment.platform === "win32" && environment.isPackaged;
+  const qh = standalone && qhVersion.test(environment.appVersion);
   // Any user can set the mock flag, so it never replaces an administrator's update source.
-  const mockUpdates = config.mockUpdates && policy.message === null;
+  const mockUpdates = !qh && config.mockUpdates && policy.message === null;
 
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const installRunningBackendsRef = yield* Ref.make<
@@ -522,6 +550,12 @@ export const make = Effect.gen(function* () {
     ));
 
   const resolveDisabledReason = Effect.sync(() => {
+    if (standalone && !qh && !mockUpdates) {
+      return Option.some("QH updates require a versioned QH build.");
+    }
+    if (qh && policy.feedUrl !== undefined && policy.feedUrl !== qhFeed) {
+      return Option.some(policy.message ?? "QH requires its own update feed.");
+    }
     return Option.fromNullishOr(
       getAutoUpdateDisabledReason({
         policy,
@@ -533,7 +567,7 @@ export const make = Effect.gen(function* () {
         manualInstall,
         disabledByEnv: config.disableAutoUpdate,
         hasUpdateFeedConfig:
-          Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
+          qh || Option.isSome(appUpdateYmlConfig) || mockUpdates || policy.feedUrl !== undefined,
       }),
     );
   });
@@ -541,7 +575,7 @@ export const make = Effect.gen(function* () {
   // Without nightly, an install on that channel stays put until its user picks stable: moving it
   // silently would be a downgrade nobody asked for, and checking nightly would break the policy.
   const channelBlockedReason = (channel: DesktopUpdateChannel): Option.Option<string> =>
-    channel === "nightly" && !policy.allowNightly
+    channel === "nightly" && (qh || !policy.allowNightly)
       ? Option.some(
           `${policy.message ?? "Nightly updates are turned off on this machine."} Switch to the stable channel to keep getting updates.`,
         )
@@ -628,7 +662,7 @@ export const make = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
     const allowsPrerelease = channel === "nightly";
-    yield* electronUpdater.setChannel(channel);
+    yield* electronUpdater.setChannel(qh ? "qh" : channel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
     // may offer one.
@@ -646,7 +680,7 @@ export const make = Effect.gen(function* () {
     allowDowngrade: boolean,
   ) {
     const restoreDowngrade = yield* electronUpdater.allowDowngrade;
-    if (allowDowngrade && !manualInstall) yield* electronUpdater.setAllowDowngrade(true);
+    if (!qh && allowDowngrade && !manualInstall) yield* electronUpdater.setAllowDowngrade(true);
     return yield* electronUpdater
       .checkForUpdates(manualInstall)
       .pipe(
@@ -852,7 +886,7 @@ export const make = Effect.gen(function* () {
       }
       yield* setState(reduceDesktopUpdateStateOnDownloadStart(state));
       yield* electronUpdater.setDisableDifferentialDownload(
-        isArm64HostRunningIntelBuild(environment.runtimeInfo),
+        qh || isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
       yield* logUpdaterInfo("downloading update");
       yield* electronUpdater.downloadUpdate;
@@ -1301,9 +1335,21 @@ export const make = Effect.gen(function* () {
     );
   }).pipe(Effect.withSpan("desktop.updates.startPollers"));
 
+  const rejectQhManifest = Effect.gen(function* () {
+    const checkedAt = yield* currentIsoTimestamp;
+    yield* updateState((state) =>
+      reduceDesktopUpdateStateOnCheckFailure(
+        reduceDesktopUpdateStateOnNoUpdate({ ...state, downloadedVersion: null }, checkedAt),
+        "Rejected an invalid QH update manifest.",
+        checkedAt,
+      ),
+    );
+  });
+
   const handleUpdateAvailable = Effect.fn("desktop.updates.handleUpdateAvailable")(function* (
     raw: unknown,
   ) {
+    if (qh && !validQhManifest(raw, environment.appVersion)) return yield* rejectQhManifest;
     yield* decodeUpdateInfo(raw).pipe(
       Effect.flatMap(
         Effect.fn("desktop.updates.applyUpdateAvailable")(function* (info) {
@@ -1459,6 +1505,7 @@ export const make = Effect.gen(function* () {
   const handleUpdateDownloaded = Effect.fn("desktop.updates.handleUpdateDownloaded")(function* (
     raw: unknown,
   ) {
+    if (qh && !validQhManifest(raw, environment.appVersion)) return yield* rejectQhManifest;
     yield* decodeUpdateInfo(raw).pipe(
       Effect.flatMap(
         Effect.fn("desktop.updates.applyUpdateDownloaded")(function* (info) {
@@ -1545,7 +1592,13 @@ export const make = Effect.gen(function* () {
         }
       }
 
-      if (mockUpdates) {
+      if (qh) {
+        yield* electronUpdater.setFeedURL({
+          provider: "generic",
+          url: qhFeed,
+          useMultipleRangeRequest: false,
+        });
+      } else if (mockUpdates) {
         yield* electronUpdater.setFeedURL({
           provider: "generic",
           url: `http://localhost:${config.mockUpdateServerPort}`,
@@ -1590,7 +1643,7 @@ export const make = Effect.gen(function* () {
       yield* electronUpdater.setAutoInstallOnAppQuit(false);
       yield* applyAutoUpdaterChannel(settings.updateChannel);
       yield* electronUpdater.setDisableDifferentialDownload(
-        isArm64HostRunningIntelBuild(environment.runtimeInfo),
+        qh || isArm64HostRunningIntelBuild(environment.runtimeInfo),
       );
 
       if (isArm64HostRunningIntelBuild(environment.runtimeInfo)) {
@@ -1635,7 +1688,11 @@ export const make = Effect.gen(function* () {
       if (Option.isSome(channelBlockedReason(nextChannel))) {
         return yield* new DesktopUpdateChannelManagedError({
           channel: nextChannel,
-          policyMessage: policy.message ?? "Your administrator manages T3 Code updates.",
+          policyMessage:
+            policy.message ??
+            (qh
+              ? "QH only publishes stable updates."
+              : "Your administrator manages T3 Code updates."),
         });
       }
       // A background check holds the updater only briefly, so wait it out instead of refusing.
