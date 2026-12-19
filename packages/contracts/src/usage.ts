@@ -13,6 +13,39 @@ export const USAGE_CONTRACT_VERSION = 6 as const;
 
 export const USAGE_MERGE_COMPATIBLE_SINCE = 4 as const;
 
+const resetSourceUrl = Schema.String.check(Schema.isPattern(/^https:\/\//i));
+const resetNoticeFields = {
+  id: NonBlankString,
+  announcedAt: Schema.String,
+  text: Schema.String,
+  url: resetSourceUrl,
+  author: Schema.String,
+  scope: Schema.optionalKey(Schema.String),
+};
+
+export const QuotaResetAnnouncement = Schema.Struct({
+  sourceUrl: resetSourceUrl,
+  scheduledReset: Schema.NullOr(
+    Schema.Struct({
+      ...resetNoticeFields,
+      status: Schema.String,
+      resetType: Schema.String,
+      scheduledFor: Schema.String,
+    }),
+  ),
+  activeWatch: Schema.NullOr(Schema.Struct(resetNoticeFields)),
+  latestReset: Schema.NullOr(Schema.Struct({ ...resetNoticeFields, resetType: Schema.String })),
+  checkedAt: Schema.String,
+  error: Schema.optionalKey(Schema.String),
+});
+export type QuotaResetAnnouncement = typeof QuotaResetAnnouncement.Type;
+
+export const QuotaResetStatusResponse = Schema.Struct({
+  codex: QuotaResetAnnouncement,
+  antigravity: QuotaResetAnnouncement,
+});
+export type QuotaResetStatusResponse = typeof QuotaResetStatusResponse.Type;
+
 export const UsageProviderKind = Schema.Literals([
   "claude",
   "codex",

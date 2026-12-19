@@ -1,27 +1,37 @@
 import type { LimitPool } from "@t3tools/shared/usageLimits";
-import { FlameIcon, TicketIcon } from "lucide-react";
+import { TicketIcon } from "lucide-react";
 import { memo } from "react";
 
+import { Button } from "../components/ui/button";
+import { useNowMinute } from "../hooks/useNowMinute";
+import { QuotaResetNotices } from "./QuotaResetNotices";
+import { useQuotaDotRead, useResetNotices } from "./useQuotaResetAnnouncements";
 import {
+  bankedFingerprint,
   collectBankedResetCredits,
-  collectUpcomingForcedRefreshes,
+  quotaCopy,
   formatChineseCountdown,
   formatExactDateTime,
 } from "./quotaResetUtils";
 
 export const UsageResetCreditsSummary = memo(function UsageResetCreditsSummary({
   pool,
-  now,
+  now: updatedAt,
 }: {
   readonly pool: LimitPool;
   readonly now: number;
 }) {
+  const now = Math.max(
+    Date.parse(`${useNowMinute()}:00.000Z`),
+    Math.floor(updatedAt / 60_000) * 60_000,
+  );
   const banked = collectBankedResetCredits(pool, now);
-  const forced = collectUpcomingForcedRefreshes(pool.driver, now);
+  const notices = useResetNotices(pool.driver);
+  const creditsRead = useQuotaDotRead(`banked:${pool.driver}`, bankedFingerprint(banked));
   const anyAccountReportsCredits = pool.accounts.some(
     (account) => account.limits.resetCredits !== undefined,
   );
-  if (!anyAccountReportsCredits && forced.length === 0) return null;
+  if (!anyAccountReportsCredits && !notices.hasNotices && !notices.failed) return null;
 
   return (
     <div
@@ -45,15 +55,22 @@ export const UsageResetCreditsSummary = memo(function UsageResetCreditsSummary({
                 aria-hidden
               />
               <span>
-                可用重置次数：
+                {quotaCopy.credits}：
                 <strong className="font-semibold text-foreground">{banked.totalCount}</strong> 次
               </span>
             </span>
-            {banked.isExpiringSoon ? (
-              <span className="rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400">
-                7天内有次数到期
-              </span>
-            ) : null}
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {banked.isExpiringSoon ? (
+                <span className="rounded bg-warning/15 px-1.5 py-0.5 text-3xs font-medium text-warning-foreground">
+                  7天内有次数到期
+                </span>
+              ) : null}
+              {banked.totalCount > 0 && (
+                <Button variant="outline" size="micro" onClick={creditsRead.toggle}>
+                  {creditsRead.read ? quotaCopy.remind : quotaCopy.markRead}
+                </Button>
+              )}
+            </div>
           </div>
 
           {banked.items.length > 0 ? (
@@ -73,43 +90,25 @@ export const UsageResetCreditsSummary = memo(function UsageResetCreditsSummary({
                     <span
                       className={
                         item.isExpiringSoon
-                          ? "font-medium text-orange-600 dark:text-orange-400"
+                          ? "font-medium text-warning-foreground"
                           : "text-muted-foreground"
                       }
                     >
-                      {exp ? `到期：${exp}（剩余 ${cd}）` : "到期时间：未提供"}
+                      {exp ? quotaCopy.expiration(exp, cd) : quotaCopy.noExpiry}
                     </span>
                   </div>
                 );
               })}
             </div>
           ) : (
-            <div className="text-[11px] text-muted-foreground/80">当前暂无可用重置次数</div>
+            <div className="text-2xs text-muted-foreground/80">{quotaCopy.noCredits}</div>
           )}
         </div>
       ) : null}
 
-      {forced.length > 0 ? (
-        <div className="flex flex-col gap-1 border-t border-border/50 pt-2 tabular-nums">
-          <div className="flex items-center gap-1.5 font-medium text-red-600 dark:text-red-400">
-            <FlameIcon className="size-3.5 shrink-0" aria-hidden />
-            <span>即将到来的强制固定刷新</span>
-          </div>
-          {forced.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded bg-red-500/10 px-2 py-1"
-            >
-              <span className="text-foreground">
-                {item.note || "强制固定刷新"}
-              </span>
-              <span className="font-medium text-red-600 dark:text-red-400">
-                预计：{formatExactDateTime(item.at)}（剩余 {formatChineseCountdown(item.at, now)}）
-              </span>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      {(notices.hasNotices || notices.failed) && (
+        <QuotaResetNotices notices={notices} now={now} detail />
+      )}
     </div>
   );
 });

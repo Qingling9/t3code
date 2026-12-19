@@ -5,11 +5,17 @@ import {
   collectLimitAccounts,
   collectLimitPools,
   displayLimitWindows,
+  type LimitPresentations,
   type LimitPool,
   type LimitPoolWindow,
 } from "@t3tools/shared/usageLimits";
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 
+import { useNowMinute } from "../hooks/useNowMinute";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
+import { Button } from "../components/ui/button";
+import { QuotaResetNotices } from "./QuotaResetNotices";
+import { useQuotaDotRead, useResetNotices } from "./useQuotaResetAnnouncements";
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import {
@@ -18,12 +24,12 @@ import {
 } from "../components/usage/usagePagePreferences";
 import { environmentPresentations } from "../state/presentation";
 import {
+  bankedFingerprint,
   collectBankedResetCredits,
-  collectUpcomingForcedRefreshes,
+  quotaCopy,
   formatChineseCountdown,
   formatExactDateTime,
   type BankedResetCreditsSummary,
-  type ForcedRefreshItem,
 } from "./quotaResetUtils";
 
 interface QuotaRow {
@@ -32,7 +38,6 @@ interface QuotaRow {
   readonly shortName: string;
   readonly fullName: string;
   readonly resetCredits: BankedResetCreditsSummary;
-  readonly forcedRefreshes: readonly ForcedRefreshItem[];
   short?: LimitPoolWindow;
   weekly?: LimitPoolWindow;
   other?: LimitPoolWindow;
@@ -61,11 +66,18 @@ function resolveAntigravityNames(
   return { shortName: stem.slice(0, 6) || "AGY", fullName: `AGY ${stem}` };
 }
 
+function quotaRowsFor(input: LimitPresentations, now: number) {
+  try {
+    return buildQuotaRows(collectLimitPools(collectLimitAccounts(input), now), now);
+  } catch {
+    return [];
+  }
+}
+
 function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly QuotaRow[] {
   const rows = new Map<string, QuotaRow>();
   for (const pool of pools) {
     const resetCredits = collectBankedResetCredits(pool, now);
-    const forcedRefreshes = collectUpcomingForcedRefreshes(pool.driver, now);
     for (const w of displayLimitWindows(pool)) {
       if (!Number.isFinite(w.remainingPercent)) continue;
       const label = String(w.label || "");
@@ -86,7 +98,6 @@ function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly Quot
           shortName: names.shortName,
           fullName: `${names.fullName} ${label}`,
           resetCredits,
-          forcedRefreshes,
           other: w,
         });
       } else {
@@ -97,7 +108,6 @@ function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly Quot
             shortName: names.shortName,
             fullName: names.fullName,
             resetCredits,
-            forcedRefreshes,
           };
           rows.set(key, row);
         }
@@ -117,12 +127,12 @@ function QuotaCell({
 }) {
   if (!windowData) {
     return (
-      <span
-        style={{ opacity: 0.42, fontSize: compact ? 10 : 11 }}
-        title="该时段暂无额度数据"
-      >
-        —
-      </span>
+      <Tooltip>
+        <TooltipTrigger render={<span />} style={{ opacity: 0.42, fontSize: compact ? 10 : 11 }}>
+          –
+        </TooltipTrigger>
+        <TooltipPopup>{quotaCopy.noWindow}</TooltipPopup>
+      </Tooltip>
     );
   }
   const percent = Math.min(100, Math.max(0, windowData.remainingPercent));
@@ -142,39 +152,42 @@ function QuotaCell({
         : "var(--primary, currentColor)";
 
   return (
-    <span
-      title={hint}
-      aria-label={hint}
-      style={{
-        minWidth: 0,
-        textAlign: "center",
-        fontVariantNumeric: "tabular-nums",
-        fontSize: compact ? 10 : 11.5,
-        opacity: compact ? 0.8 : 1,
-      }}
-    >
-      <span style={{ fontWeight: compact ? 500 : 600 }}>{percent}%</span>
-      <span
+    <Tooltip>
+      <TooltipTrigger
+        render={<span />}
+        aria-label={hint}
         style={{
-          display: "block",
-          height: compact ? 2 : 3,
-          marginTop: compact ? 1.5 : 2,
-          background: "color-mix(in srgb, currentColor 11%, transparent)",
-          borderRadius: 4,
-          overflow: "hidden",
+          minWidth: 0,
+          textAlign: "center",
+          fontVariantNumeric: "tabular-nums",
+          fontSize: compact ? 10 : 11.5,
+          opacity: compact ? 0.8 : 1,
         }}
       >
+        <span style={{ fontWeight: compact ? 500 : 600 }}>{percent}%</span>
         <span
           style={{
             display: "block",
-            width: `${percent}%`,
-            height: "100%",
-            background: color,
-            opacity: percent <= 20 ? 1 : 0.72,
+            height: compact ? 2 : 3,
+            marginTop: compact ? 1.5 : 2,
+            background: "color-mix(in srgb, currentColor 11%, transparent)",
+            borderRadius: 4,
+            overflow: "hidden",
           }}
-        />
-      </span>
-    </span>
+        >
+          <span
+            style={{
+              display: "block",
+              width: `${percent}%`,
+              height: "100%",
+              background: color,
+              opacity: percent <= 20 ? 1 : 0.72,
+            }}
+          />
+        </span>
+      </TooltipTrigger>
+      <TooltipPopup>{hint}</TooltipPopup>
+    </Tooltip>
   );
 }
 
@@ -188,32 +201,18 @@ function ResetCreditDots({
   readonly onOpenUsageLimits: () => void;
 }) {
   const [bankedOpen, setBankedOpen] = useState(false);
-  const [forcedOpen, setForcedOpen] = useState(false);
-  const hasBanked = row.resetCredits.totalCount > 0;
-  const hasForced = row.forcedRefreshes.length > 0;
-  if (!hasBanked && !hasForced) return null;
-
-  const bankedTooltip = row.resetCredits.items
-    .map((item, idx) => {
-      const exp = formatExactDateTime(item.expiresAt);
-      const cd = formatChineseCountdown(item.expiresAt, now);
-      return `第${idx + 1}次(${item.count}次)：${exp ? `${exp}（剩${cd}）` : "无到期时间"}`;
-    })
-    .join("\n");
-
-  const forcedTooltip = row.forcedRefreshes
-    .map((item) => {
-      const atText = formatExactDateTime(item.at);
-      const cd = formatChineseCountdown(item.at, now);
-      return `强制刷新：${atText}（剩${cd}）${item.note ? ` · ${item.note}` : ""}`;
-    })
-    .join("\n");
+  const banked = useQuotaDotRead(`banked:${row.driver}`, bankedFingerprint(row.resetCredits));
+  const notices = useResetNotices(row.driver);
+  const hasBanked = row.resetCredits.totalCount > 0 && !banked.read;
+  const applies =
+    row.driver !== "antigravity" ||
+    row.shortName === "Gem" ||
+    (row.shortName === "C/G" && notices.appliesToAll);
+  const hasRed = applies && notices.hasNotices && !notices.red.read;
+  if (!hasBanked && !hasRed) return null;
 
   return (
-    <span
-      className="inline-flex shrink-0 items-center gap-1"
-      onClick={(event) => event.stopPropagation()}
-    >
+    <span className="inline-flex shrink-0 items-center gap-1">
       {hasBanked ? (
         <Popover open={bankedOpen} onOpenChange={setBankedOpen}>
           <PopoverTrigger
@@ -223,8 +222,7 @@ function ResetCreditDots({
               <button
                 type="button"
                 data-ql-reset-dot={row.resetCredits.isExpiringSoon ? "expiring-soon" : "banked"}
-                title={bankedTooltip || `可用重置次数：${row.resetCredits.totalCount} 次`}
-                aria-label={`可用重置次数 ${row.resetCredits.totalCount} 次`}
+                aria-label={`${quotaCopy.credits} ${row.resetCredits.totalCount} 次`}
                 className="inline-flex items-center gap-0.5 rounded px-0.5 py-0.5 transition-opacity hover:opacity-100"
               />
             }
@@ -254,14 +252,14 @@ function ResetCreditDots({
               </span>
             ) : null}
           </PopoverTrigger>
-          <PopoverPopup side="right" align="end" className="w-68 p-3 text-xs">
-            <div className="flex flex-col gap-2">
+          <PopoverPopup side="right" align="end" width="md" padding="compact">
+            <div className="flex flex-col gap-2 text-xs whitespace-normal">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">
-                  {row.fullName} · 可用重置次数（{row.resetCredits.totalCount}次）
+                  {row.fullName} · {quotaCopy.credits}（{row.resetCredits.totalCount}次）
                 </span>
                 {row.resetCredits.isExpiringSoon ? (
-                  <span className="rounded bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-medium text-orange-600 dark:text-orange-400">
+                  <span className="rounded bg-warning/15 px-1.5 py-0.5 text-3xs font-medium text-warning-foreground">
                     7天内到期
                   </span>
                 ) : null}
@@ -285,33 +283,44 @@ function ResetCreditDots({
                       <div
                         className={
                           item.isExpiringSoon
-                            ? "text-[11px] font-medium text-orange-600 dark:text-orange-400"
-                            : "text-[11px]"
+                            ? "text-2xs font-medium text-warning-foreground"
+                            : "text-2xs"
                         }
                       >
-                        {exp ? `到期：${exp}（剩 ${cd}）` : "到期时间：未提供"}
+                        {exp ? quotaCopy.expiration(exp, cd) : quotaCopy.noExpiry}
                       </div>
                     </div>
                   );
                 })}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBankedOpen(false);
-                  onOpenUsageLimits();
-                }}
-                className="text-left text-[11px] font-medium text-primary hover:underline"
-              >
-                打开限额详情页查看与使用 ›
-              </button>
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBankedOpen(false);
+                    onOpenUsageLimits();
+                  }}
+                  className="text-left text-2xs font-medium text-primary hover:underline"
+                >
+                  {quotaCopy.details}
+                </button>
+                <Button
+                  size="micro"
+                  onClick={() => {
+                    setBankedOpen(false);
+                    banked.toggle();
+                  }}
+                >
+                  {quotaCopy.markRead}
+                </Button>
+              </div>
             </div>
           </PopoverPopup>
         </Popover>
       ) : null}
 
-      {hasForced ? (
-        <Popover open={forcedOpen} onOpenChange={setForcedOpen}>
+      {hasRed ? (
+        <Popover>
           <PopoverTrigger
             openOnHover
             delay={120}
@@ -319,8 +328,7 @@ function ResetCreditDots({
               <button
                 type="button"
                 data-ql-forced-refresh-dot="1"
-                title={forcedTooltip}
-                aria-label="即将到来的强制固定刷新"
+                aria-label={`${row.fullName} · ${quotaCopy.unread}${quotaCopy.notices}`}
                 className="inline-flex items-center rounded p-0.5 transition-opacity hover:opacity-100"
               />
             }
@@ -336,25 +344,11 @@ function ResetCreditDots({
               }}
             />
           </PopoverTrigger>
-          <PopoverPopup side="right" align="end" className="w-64 p-3 text-xs">
-            <div className="flex flex-col gap-1.5">
-              <div className="font-medium text-red-600 dark:text-red-400">
-                {row.fullName} · 即将强制固定刷新
-              </div>
-              <div className="flex flex-col gap-1 tabular-nums text-muted-foreground">
-                {row.forcedRefreshes.map((item) => (
-                  <div key={item.id} className="rounded-md bg-red-500/10 px-2 py-1.5">
-                    <div className="font-medium text-foreground">
-                      预计：{formatExactDateTime(item.at)}
-                    </div>
-                    <div className="text-[11px]">
-                      剩余 {formatChineseCountdown(item.at, now)}
-                      {item.note ? ` · ${item.note}` : ""}
-                    </div>
-                  </div>
-                ))}
-              </div>
+          <PopoverPopup side="right" align="end" width="md" padding="compact">
+            <div className="mb-2 text-xs font-medium text-foreground">
+              {row.fullName} · {quotaCopy.notices}
             </div>
+            <QuotaResetNotices notices={notices} now={now} />
           </PopoverPopup>
         </Popover>
       ) : null}
@@ -374,17 +368,8 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
   const navigate = useNavigate();
 
-  const { rows, now } = useMemo(() => {
-    const currentNow = Date.now();
-    try {
-      return {
-        rows: buildQuotaRows(collectLimitPools(collectLimitAccounts(presentations), currentNow), currentNow),
-        now: currentNow,
-      };
-    } catch {
-      return { rows: [], now: currentNow };
-    }
-  }, [presentations]);
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
+  const rows = quotaRowsFor(presentations, now);
 
   const openUsageLimits = () => {
     const current = readUsagePagePreferences();
@@ -406,7 +391,7 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
   return (
     <div
       data-ql-quota="1"
-      className="w-full min-w-0 rounded-lg px-2 py-1.5 transition-colors hover:bg-sidebar-accent/70"
+      className="w-full min-w-0 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
       style={{
         display: "grid",
         gap: 6,
@@ -418,15 +403,15 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
     >
       <button
         type="button"
-        aria-label="剩余额度，打开限额详情"
+        aria-label={quotaCopy.openLimits}
         onClick={openUsageLimits}
         style={{ ...GRID_STYLE, fontSize: 10.5, opacity: 0.72, cursor: "pointer" }}
         className="w-full text-left"
       >
-        <span className="truncate text-left">剩余额度</span>
+        <span className="truncate text-left">{quotaCopy.remainingQuota}</span>
         <span>{isFiveHours ? "5时" : "短"}</span>
-        <span>本周</span>
-        <span className="text-right">周重置</span>
+        <span>{quotaCopy.thisWeek}</span>
+        <span className="text-right">{quotaCopy.weeklyReset}</span>
       </button>
 
       {rows.length > 0 ? (
@@ -439,23 +424,29 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
             : "暂无周重置时间";
           return (
             <div key={row.id} style={GRID_STYLE} className="min-w-0">
-              <button
-                type="button"
-                onClick={openUsageLimits}
-                title={row.fullName}
-                className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
-              >
-                <ProviderInstanceIcon
-                  driverKind={row.driver}
-                  displayName={row.fullName}
-                  indicatorBackground="var(--sidebar)"
-                  className="size-3.5 shrink-0"
-                  iconClassName="size-3.5 text-foreground/85"
-                />
-                <span className="truncate text-[11.5px] font-medium text-foreground/90">
-                  {row.shortName}
-                </span>
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={<button type="button" />}
+                  onClick={openUsageLimits}
+                  aria-label={row.fullName}
+                  className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left"
+                >
+                  <ProviderInstanceIcon
+                    driverKind={row.driver}
+                    displayName={row.fullName}
+                    indicatorBackground="var(--sidebar)"
+                    className="size-3.5 shrink-0"
+                    iconClassName="size-3.5 text-foreground/85"
+                  />
+                  <span
+                    style={{ fontSize: 11.5 }}
+                    className="truncate font-medium text-foreground/90"
+                  >
+                    {row.shortName}
+                  </span>
+                </TooltipTrigger>
+                <TooltipPopup>{row.fullName}</TooltipPopup>
+              </Tooltip>
 
               {row.other ? (
                 <button
@@ -477,14 +468,18 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
               )}
 
               <div className="flex items-center justify-end gap-1 whitespace-nowrap">
-                <button
-                  type="button"
-                  onClick={openUsageLimits}
-                  title={resetTip}
-                  className="cursor-pointer text-right text-[10.5px] text-muted-foreground tabular-nums hover:text-foreground"
-                >
-                  {countdown ?? "—"}
-                </button>
+                <Tooltip>
+                  <TooltipTrigger
+                    render={<button type="button" />}
+                    onClick={openUsageLimits}
+                    aria-label={resetTip}
+                    style={{ fontSize: 10.5 }}
+                    className="cursor-pointer text-right text-muted-foreground tabular-nums hover:text-foreground"
+                  >
+                    {countdown ?? "–"}
+                  </TooltipTrigger>
+                  <TooltipPopup>{resetTip}</TooltipPopup>
+                </Tooltip>
                 <ResetCreditDots row={row} now={now} onOpenUsageLimits={openUsageLimits} />
               </div>
             </div>
@@ -494,9 +489,9 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
         <button
           type="button"
           onClick={openUsageLimits}
-          className="cursor-pointer truncate text-left text-[11px] opacity-70 hover:opacity-100"
+          className="cursor-pointer truncate text-left text-2xs opacity-70 hover:opacity-100"
         >
-          查看限额详情 ›
+          {quotaCopy.viewLimits}
         </button>
       )}
     </div>

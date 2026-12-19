@@ -88,6 +88,7 @@ import {
 import { matchesConditionalHeaders, matchesIfNoneMatch, weakFileEtag } from "./httpConditional.ts";
 import { allowLongUpload } from "./httpResponseErrorGuard.ts";
 import { requestUrl } from "./requestUrl.ts";
+import { quotaResetStatus } from "./custom/quotaResetStatusRoute.ts";
 
 const OTLP_TRACES_PROXY_PATH = "/api/observability/v1/traces";
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "::1", "localhost"]);
@@ -643,6 +644,19 @@ const authenticateRawRouteWithScope =
       return yield* failEnvironmentScopeRequired(scope);
     }
   });
+
+export const layerQuotaResetStatusRoute = HttpRouter.add(
+  "GET",
+  "/api/custom/quota-reset-status",
+  Effect.gen(function* () {
+    yield* authenticateRawRouteWithScope(AuthOrchestrationReadScope);
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const refresh = Option.getOrUndefined(requestUrl(request))?.searchParams.get("refresh") === "1";
+    return HttpServerResponse.jsonUnsafe(yield* quotaResetStatus(refresh), {
+      headers: { "cache-control": "no-store" },
+    });
+  }),
+);
 
 export const layerServerEnvironmentHttpApi = HttpApiBuilder.group(
   EnvironmentHttpApi,

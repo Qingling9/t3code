@@ -230,7 +230,7 @@ function EffortSliderControl({
 export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   readonly routeKind: "server" | "draft";
   readonly routeThreadRef: ScopedThreadRef;
-  readonly draftId?: DraftId | undefined;
+  readonly draftId?: DraftId | null | undefined;
   readonly selectedProvider: ProviderDriverKind;
   readonly selectedInstanceId: ProviderInstanceId;
   readonly selectedModel: string;

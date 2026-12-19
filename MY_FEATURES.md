@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 侧边栏剩余额度卡片（图标+简写、紧凑 5 时、周重置与重置次数小圆点）+ 用量详情重置次数
+## 1. 侧边栏剩余额度卡片与用量详情（重置次数、实时公告、手动已读）
 
 - **目标行为**：
   - **左侧栏底部额度卡片**：
@@ -16,14 +16,19 @@
     - Antigravity 的 Gemini `session` 与 `weekly` 按 `id`/`stem` 稳定合并为单行 `Gem`（悬停完整名 `AGY Gemini`）。
     - **周重置右侧小圆点标记**：
       - **黄点 / 橙红点（自主可用重置次数）**：存在可自行使用的重置次数时显示黄点（次数 > 1 时附数字）；若最早一次到期在 **7 天以内** 自动变为**橙红色**。悬停或点击弹出气泡，逐条展示每次重置的可用次数与精确到期时间/倒计时。
-      - **红点（即将到来的强制固定刷新）**：预留配置读取 `localStorage["ql.forcedRefreshes"]`（JSON 数组 `[{ "driver": "codex"|"antigravity"|"claudeAgent"|"*", "at": "ISO时间", "note": "可选说明" }]`），有即将到来的刷新时显示红点，悬停或点击查看预计刷新时间。
+      - **红点（重置公告与手动提醒）**：按提供商展示定时预告（北京时间与倒计时）、高概率刷新暗示、近期已落地重置、原帖摘录与链接。Antigravity 默认显示在 Gem 行，公告标为 `scope: "all"` 时 C/G 行也显示，两行共用已读状态。「立即刷新」只更新公告，不消耗重置次数。
+      - 手动强制刷新沿用 `localStorage["ql.forcedRefreshes"]`，例如 `[{"driver":"codex","at":"2026-12-25T00:00:00+08:00","note":"可选说明"}]`，支持 `antigravity`、`claudeAgent` 和 `*`。已展示的提醒 ID 保存在 `ql.quotaPendingForced.v1`，到点后仍保留到用户移除配置，未读红点不会随时间消失。
+      - **只手动标为已读**。悬停、打开、跳转和倒计时都不写入已读状态。点击「标为已读」才把当前指纹按提供商和圆点类型写入本机 `localStorage["ql.quotaDotReadState.v1"]`。黄点指纹包含总次数、是否不足 7 天、各项 ID、次数与到期时间。红点指纹包含定时预告 ID 和计划时间、暗示 ID、最近重置 ID 及手动提醒 ID。指纹匹配时隐藏，信息变化后重新提醒。
     - 点击额度行直接切换 `/usage` 到 **Limits（限额）** 标签页，确保直达额度与重置次数详情。
   - **服务端 Codex 重置次数补全**：
     - [apps/server/src/provider/codexUsageLimits.ts](apps/server/src/provider/codexUsageLimits.ts) 保留 Codex `rateLimitResetCredits.credits[]` 中每一条可用重置次数的独立到期时间（映射为 `options`）。
+  - **公告监测**：需要读取权限的 `GET /api/custom/quota-reset-status` 并行查询 [Codex Resets](https://codex-resets.com/zh-CN) 和 [Gemini Resets](https://gemini-resets.com/) 的公开 `/api/v1/status`。两站独立缓存 15 分钟，单站超时 8 秒，失败保留上次成功结果并提示。侧栏和限额页共享首次加载和每 30 分钟的轮询，`?refresh=1` 跳过缓存。两站汇总公开消息，刷新暗示不代表已确认重置。
   - **用量详情页 `/usage`（Limits 视图）**：
-    - 每个提供商限额区块底部直接展示「可用重置次数」与每条次数的精确到期时间/剩余倒计时（7 天内橙红提醒），以及即将到来的强制固定刷新提示。
+    - 每个提供商限额区块底部保留逐条次数、到期时间、倒计时和重置公告。公告显示「已读 / 未读」，即使侧栏已读也能查看。次数与公告可分别「标为已读」或「重新提醒」。
 - **实现文件**：
   - [apps/server/src/provider/codexUsageLimits.ts](apps/server/src/provider/codexUsageLimits.ts)
+  - [公告接口](apps/server/src/custom/quotaResetStatusRoute.ts)、[鉴权](apps/server/src/http.ts)、[路由注册](apps/server/src/server.ts)、[响应结构](packages/contracts/src/usage.ts)
+  - [公告共享状态](apps/web/src/custom/useQuotaResetAnnouncements.ts)、[公告展示](apps/web/src/custom/QuotaResetNotices.tsx)
   - [apps/web/src/custom/quotaResetUtils.ts](apps/web/src/custom/quotaResetUtils.ts)
   - [apps/web/src/custom/SidebarQuotaWidget.tsx](apps/web/src/custom/SidebarQuotaWidget.tsx)
   - [apps/web/src/custom/UsageResetCreditsSummary.tsx](apps/web/src/custom/UsageResetCreditsSummary.tsx)
