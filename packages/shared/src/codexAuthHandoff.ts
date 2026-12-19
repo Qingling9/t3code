@@ -65,17 +65,22 @@ export function codexCallbackUrl(value: string, redirectUri: string, state: stri
 }
 
 export function codexAuthHandoffUrl(input: CodexAuthHandoff, development = false) {
-  const url = new URL(`${development ? "t3code-dev" : "t3code"}://auth/codex`);
+  const scheme = development
+    ? "t3code-dev"
+    : input.returnUrl.startsWith("t3code-qh://app/")
+      ? "t3code-qh"
+      : "t3code";
+  const url = new URL(`${scheme}://auth/codex`);
   url.searchParams.set("request", encodeHandoff(input));
   return url.toString();
 }
 
-export function readCodexAuthHandoff(value: string, development: boolean) {
+export function readCodexAuthHandoff(value: string, development: boolean, standalone = false) {
   try {
     const url = new URL(value);
     if (
       value.length > 32_768 ||
-      url.protocol !== (development ? "t3code-dev:" : "t3code:") ||
+      url.protocol !== (development ? "t3code-dev:" : standalone ? "t3code-qh:" : "t3code:") ||
       url.host !== "auth" ||
       url.pathname !== "/codex" ||
       url.username ||

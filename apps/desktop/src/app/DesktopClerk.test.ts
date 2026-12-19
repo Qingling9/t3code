@@ -167,13 +167,23 @@ describe("DesktopClerk", () => {
       Effect.runSync(
         Effect.scoped(
           Layer.build(
-            layerDesktopClerk(isDevelopment, events, platform, DesktopPreReadyFileSystem.layer),
+            // The fixture and pre-ready filesystem use the host's actual temporary directory.
+            layerDesktopClerk(
+              isDevelopment,
+              events,
+              platform,
+              DesktopPreReadyFileSystem.layer,
+              undefined,
+              undefined,
+              clerkStateDir,
+              NodePathLayer.layer,
+            ),
           ),
         ),
       );
 
       assert.deepEqual(events, [
-        `setPath:userData:${userData}`,
+        `setPath:userData:${NodePath.normalize(userData)}`,
         "requestSingleInstanceLock",
         "on:second-instance",
         "on:open-url",

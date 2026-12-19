@@ -16,11 +16,13 @@ import { unavailableHtml } from "../window/DesktopFrontendPages.ts";
 import { proxyRequest } from "./FrontendServer.ts";
 
 export const DESKTOP_HOST = "app";
-const DESKTOP_PRODUCTION_SCHEME = "t3code";
+declare const __QH_WINDOWS_BUILD__: boolean;
+const IS_QH_WINDOWS = typeof __QH_WINDOWS_BUILD__ !== "undefined" && __QH_WINDOWS_BUILD__;
 const DESKTOP_DEVELOPMENT_SCHEME = "t3code-dev";
 
-export function getDesktopScheme(isDevelopment: boolean): string {
-  return isDevelopment ? DESKTOP_DEVELOPMENT_SCHEME : DESKTOP_PRODUCTION_SCHEME;
+export function getDesktopScheme(isDevelopment: boolean, standalone = IS_QH_WINDOWS): string {
+  if (isDevelopment) return DESKTOP_DEVELOPMENT_SCHEME;
+  return standalone ? "t3code-qh" : "t3code";
 }
 
 export function getDesktopOrigin(isDevelopment: boolean): string {
@@ -115,7 +117,7 @@ function withContentSecurityPolicy(response: Response, policy: string): Response
 function registerDesktopSchemePrivilegesSync(): void {
   Electron.protocol.registerSchemesAsPrivileged([
     {
-      scheme: DESKTOP_PRODUCTION_SCHEME,
+      scheme: getDesktopScheme(false),
       privileges: {
         standard: true,
         secure: true,

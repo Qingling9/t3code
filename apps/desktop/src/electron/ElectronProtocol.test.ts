@@ -50,6 +50,11 @@ const frontendLayer = (settings = DesktopAppSettings.layerTest()) =>
   );
 
 describe("ElectronProtocol", () => {
+  it("uses an independent Windows login callback without taking official T3 links", () => {
+    assert.equal(ElectronProtocol.getDesktopScheme(false, true), "t3code-qh");
+    assert.equal(ElectronProtocol.getDesktopScheme(false, false), "t3code");
+    assert.equal(ElectronProtocol.getDesktopScheme(true, true), "t3code-dev");
+  });
   beforeEach(() => {
     handleMock.mockReset();
     netFetchMock.mockReset();

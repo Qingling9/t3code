@@ -31,6 +31,14 @@ const input = {
 const callbackUrl = `http://127.0.0.1:54213/auth/callback?state=${"a".repeat(43)}&code=one-time-code&client_id=oaiapp_test`;
 
 describe("Codex desktop handoff", () => {
+  it("returns to the QH instance only for its own desktop requests", () => {
+    const local = { ...input, returnUrl: "t3code-qh://app/settings/providers" };
+    const link = codexAuthHandoffUrl(local);
+    expect(new URL(link).protocol).toBe("t3code-qh:");
+    expect(readCodexAuthHandoff(link, false, true)).toEqual(local);
+    expect(readCodexAuthHandoff(link, false)).toBeUndefined();
+    expect(readCodexAuthHandoff(codexAuthHandoffUrl(input), false, true)).toBeUndefined();
+  });
   it("keeps the hosted return route, account, and environment with the code in a fragment", () => {
     expect(readCodexAuthHandoff(codexAuthHandoffUrl(input), false)).toEqual(input);
     const delivery = codexAuthDeliveryUrl(input, callbackUrl);
