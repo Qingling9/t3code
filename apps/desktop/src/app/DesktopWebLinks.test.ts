@@ -6,17 +6,19 @@ import * as Option from "effect/Option";
 
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
+import { QH_CONNECT_LINKED_CHANNEL, WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
 
 const makeWindow = () => {
   const sent: Array<string> = [];
+  const selections: Array<readonly string[]> = [];
   const revealed: Array<unknown> = [];
   const open = () => {
     const webContents = Object.assign(new NodeEvents.EventEmitter(), {
       isDestroyed: () => false,
-      send: (channel: string, url: string) => {
-        if (channel === WEB_LINK_OPEN_CHANNEL) sent.push(url);
+      send: (channel: string, url: string | readonly string[]) => {
+        if (channel === WEB_LINK_OPEN_CHANNEL && typeof url === "string") sent.push(url);
+        if (channel === QH_CONNECT_LINKED_CHANNEL && typeof url !== "string") selections.push(url);
       },
     });
     return { webContents } as unknown as Electron.BrowserWindow;
@@ -55,10 +57,42 @@ const makeWindow = () => {
       ),
     ),
   );
-  return { sent, revealed, layer, reload, close, reopen };
+  return { sent, selections, revealed, layer, reload, close, reopen };
 };
 
 describe("DesktopWebLinks", () => {
+  it.effect(
+    "only a direct selection of distinct ids reaches the linked client channel, once",
+    () => {
+      const from = "f15028d6-e22b-44db-87ea-b13f60f109b8";
+      const to = "3c875bce-7ef6-46fb-a770-dd04da12f247";
+      const flag = "--qh-connect-linked=";
+      const arg = flag + from + "," + to;
+      const ids = DesktopWebLinks.qhLinkedLaunch(["qh", arg]);
+      assert.deepStrictEqual(ids, [from, to]);
+      for (const input of [
+        flag + from,
+        flag + from + "," + from,
+        "t3code-qh://app/" + arg,
+        flag + from + ",https://example.com",
+      ]) {
+        assert.isUndefined(DesktopWebLinks.qhLinkedLaunch(["qh", input]));
+      }
+      assert.isUndefined(DesktopWebLinks.qhLinkedLaunch(["qh", arg, "https://example.org"]));
+      const { sent, selections, layer } = makeWindow();
+      return Effect.gen(function* () {
+        const links = yield* DesktopWebLinks.DesktopWebLinks;
+        assert.isDefined(links.connectLinked);
+        yield* links.connectLinked(ids!);
+        assert.deepStrictEqual(selections, []);
+        yield* links.setRendererReady(true);
+        yield* links.receive(arg);
+        yield* links.setRendererReady(true);
+        assert.deepStrictEqual(selections, [[from, to]]);
+        assert.deepStrictEqual(sent, [arg]);
+      }).pipe(Effect.provide(layer));
+    },
+  );
   it.effect("holds links until the renderer listens, then delivers them in order", () => {
     const { sent, revealed, layer } = makeWindow();
     return Effect.gen(function* () {

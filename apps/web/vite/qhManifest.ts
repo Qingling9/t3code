@@ -2,10 +2,10 @@
 import * as NodeChildProcess from "node:child_process";
 
 const scopes = [
-  ["mobile", /^apps\/mobile\//],
+  ["mobile", /^apps\/mobile(?:-nitro)?\//],
   [
     "sharing",
-    /\/(ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth|tailscale|ssh)\/|T3Connect|Tailscale/,
+    /\/(ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth|tailscale|ssh)\/|T3Connect|Tailscale|[Qq]hLinkedClients|DesktopWebLink|DesktopClerk|[Cc]odexAuthHandoff|providerAuthReturnUrl/,
   ],
   ["hierarchy", /Hierarchy|ChatView/],
   ["usage", /[Qq]uota|[Uu]sage|\/http\.ts|\/server\.ts/],

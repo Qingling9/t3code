@@ -20,6 +20,7 @@ import { openFileInPreview, openUrlInPreview } from "../../browser/openFileInPre
 import { isPreviewAvailableFor } from "../../browser/previewRuntime";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { connectPairing } from "../../connection/onboarding";
+import { useConnectSelectedPeers } from "../../custom/qhLinkedClients";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
@@ -101,6 +102,10 @@ export function DesktopWebLinkCoordinator() {
   const queueRef = useRef(Promise.resolve());
   const pairedUrlsRef = useRef(new Set<string>());
   const webLinks = window.desktopBridge?.webLinks;
+  const connectSelected = useConnectSelectedPeers();
+  const receiveSelected = useEffectEvent((ids: readonly string[]) => {
+    queueRef.current = queueRef.current.then(() => connectSelected(ids)).catch(() => undefined);
+  });
   // A sync IPC read; the setting only changes across a relaunch.
   const [localEnvironmentDisabled] = useState(isLocalEnvironmentDisabled);
   // With Local environment disabled there is no primary to wait for, so links run against the
@@ -270,12 +275,14 @@ export function DesktopWebLinkCoordinator() {
     if (!ready || webLinks === undefined) return;
     let subscribed = true;
     const unsubscribe = webLinks.onOpen(receiveLink);
+    const stopSelection = webLinks.onConnectLinked?.(receiveSelected);
     queueMicrotask(() => {
       if (subscribed) void webLinks.setReady(true).catch(() => undefined);
     });
     return () => {
       subscribed = false;
       void webLinks.setReady(false).catch(() => undefined);
+      stopSelection?.();
       unsubscribe();
     };
   }, [ready, webLinks]);

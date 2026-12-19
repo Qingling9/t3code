@@ -104,6 +104,7 @@ const decodeLaunchInstanceMetadata = Schema.decodeUnknownOption(
   Schema.Struct({
     stageLabel: Schema.Literals(["Dev", "Beta", "Nightly"]),
     execPath: Schema.String,
+    qhLinkedArg: Schema.optionalKey(Schema.String),
   }),
 );
 
@@ -138,8 +139,13 @@ export const make = Effect.gen(function* () {
     (environment.platform === "linux" ? env.APPIMAGE?.trim() : undefined) ||
     (yield* HostProcess.ExecutablePath);
   const { baseName, stageLabel } = environment.branding;
+  const args = yield* HostProcess.Arguments;
+  const standalone =
+    environment.platform === "win32" && environment.isPackaged && !environment.isDevelopment;
+  const requested = standalone ? DesktopWebLinks.qhLinkedLaunch(args) : undefined;
+  const metadata = { stageLabel, execPath, ...(requested ? { qhLinkedArg: args[1] } : {}) };
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
-  if (!(yield* electronApp.requestSingleInstanceLock({ stageLabel, execPath }))) {
+  if (!(yield* electronApp.requestSingleInstanceLock(metadata))) {
     yield* electronApp.quit;
     return yield* Effect.interrupt;
   }
@@ -327,7 +333,7 @@ export const make = Effect.gen(function* () {
         void runPromise(webLinks.receive(value));
         return true;
       };
-      const args = yield* HostProcess.Arguments;
+      if (requested && webLinks.connectLinked) yield* webLinks.connectLinked(requested);
       args.some((value) => startProviderAuthHandoff(value) || openAppLink(value));
       const openWebLink = (url: string) => {
         if (!DesktopWebLinks.isWebLink(url)) return false;
@@ -380,6 +386,22 @@ export const make = Effect.gen(function* () {
           value.toLowerCase().startsWith(appSchemePrefix),
         );
         if (!hasAppSchemeUrl && promptChannelSwitch(additionalData)) return;
+        // Only metadata from another launch of this executable can carry a local selection.
+        // Never interpret a protocol callback, file or external web link as a provisioning command.
+        if (standalone && !hasAppSchemeUrl && webLinks.connectLinked) {
+          const incoming = Option.getOrUndefined(decodeLaunchInstanceMetadata(additionalData));
+          if (
+            incoming?.execPath === execPath &&
+            incoming.stageLabel === stageLabel &&
+            incoming.qhLinkedArg
+          ) {
+            const ids = DesktopWebLinks.qhLinkedLaunch([execPath, incoming.qhLinkedArg]);
+            if (ids) {
+              void runPromise(webLinks.connectLinked(ids));
+              return;
+            }
+          }
+        }
         void runPromise(
           Effect.gen(function* () {
             const mainWindow = yield* electronWindow.currentMainOrFirst;

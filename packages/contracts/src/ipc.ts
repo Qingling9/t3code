@@ -1285,6 +1285,8 @@ export interface DesktopBridge {
   webLinks: {
     setReady: (ready: boolean) => Promise<void>;
     onOpen: (listener: (url: string) => void) => () => void;
+    /** A local QH launch can name this host and specific, already-authorized peers. */
+    onConnectLinked?: (listener: (ids: readonly string[]) => void) => () => void;
   };
   appActivation: {
     setReady: (ready: boolean) => Promise<void>;

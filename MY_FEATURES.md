@@ -107,8 +107,9 @@
 
 - 官方基线为 `v0.1.17`。Windows x64 独立版使用应用 ID `com.qingling.harness` 和包名 `qingling-harness`，独立 Electron 配置及用户目录，首次启动不改官方 t3 命令。Windows 正式版使用独立的 `t3code-qh://` 登录回调，保留 `t3code://` 给官方。QH 默认从 3873 探测可用端口，Tailscale Serve 默认选择 8443，避免先启动 QH 时占用官方 3773 和 443。已有显式配置优先。旧覆盖版用户应先保留原始数据，恢复官方安装后通过连接访问原环境，不复制运行中的数据库、登录资料或设备身份。
 - `共享与访问`、环境管理、配对与中继沿用官方实现。构建从官方 `.env.example` 提取四个公开连接参数。设备需分别登录或直接配对，登录状态、网络与权限决定可用性。
+- 需要把一组已授权环境接入 QH 客户端时，可在本机直接运行 `青凌harness.exe --qh-connect-linked=本机环境UUID,目标UUID,另一目标UUID`。只允许独立 Windows QH 使用。目标须已通过 T3 正式关联、可达且为完整访问。通过官方「连接以交互」流程逐个核验身份并保存，已有或关闭的连接不会被覆盖。参数不接收网址或配对码，网页和协议链接无法触发此命令。在「设置 → 环境」可关闭或移除连接，对端可在「共享与访问」撤销授权。
 - 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，发布 `qh-v0.1.17-qh.N`、专用 `qh.yml` 和 `Qingling-Harness-0.1.17-qh.N-x64.exe`。旧版需首次独立安装。新桌面更新器仅接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
-- 实现见 `scripts/build-desktop-artifact.ts`、`apps/desktop/src/app/DesktopEnvironment.ts`、`DesktopCliCommand.ts`、`apps/desktop/src/updates/DesktopUpdates.ts`。
+- 实现见 `scripts/build-desktop-artifact.ts`、`apps/desktop/src/app/DesktopEnvironment.ts`、`DesktopCliCommand.ts`、`apps/desktop/src/updates/DesktopUpdates.ts`。本机指定关联环境走 `DesktopClerk.ts` 与 `DesktopWebLinks.ts` 的单独 IPC 消息，客户端实现见 `apps/web/src/custom/qhLinkedClients.ts`。
 
 ## 9. 设置 → QH · 版本与差异
 

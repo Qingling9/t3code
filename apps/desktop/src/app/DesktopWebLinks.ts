@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 
 import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
+import { QH_CONNECT_LINKED_CHANNEL, WEB_LINK_OPEN_CHANNEL } from "../ipc/channels.ts";
 
 export const isWebLink = (value: string) => {
   if (!URL.canParse(value)) return false;
@@ -15,10 +15,23 @@ export const isWebLink = (value: string) => {
 
 export const isWebPageFile = (path: string) => /\.x?html?$/i.test(path);
 
+/** Only a direct, single-argument launch can select peers. Never parse paths, URLs or pairing codes. */
+export function qhLinkedLaunch(args: readonly string[]): readonly string[] | undefined {
+  const flag = "--qh-connect-linked=";
+  const raw = args[1];
+  if (args.length !== 2 || !raw?.startsWith(flag) || raw.length > 640) return;
+  const ids = raw.slice(flag.length).split(",");
+  const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+  if (ids.length < 2 || new Set(ids).size !== ids.length || !ids.every((id) => uuid.test(id)))
+    return;
+  return ids;
+}
+
 export class DesktopWebLinks extends Context.Service<
   DesktopWebLinks,
   {
     readonly receive: (url: string) => Effect.Effect<void>;
+    readonly connectLinked?: (ids: readonly string[]) => Effect.Effect<void>;
     readonly setRendererReady: (ready: boolean) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/app/DesktopWebLinks") {}
@@ -26,7 +39,7 @@ export class DesktopWebLinks extends Context.Service<
 const make = Effect.gen(function* () {
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const desktopWindow = yield* DesktopWindow.DesktopWindow;
-  const pending: Array<string> = [];
+  const pending: Array<string | readonly string[]> = [];
   let listening: Electron.WebContents | null = null;
   let detachListening: (() => void) | null = null;
   let rendererHasListened = false;
@@ -45,7 +58,10 @@ const make = Effect.gen(function* () {
       stopListening();
       return;
     }
-    for (const url of pending.splice(0)) listening.send(WEB_LINK_OPEN_CHANNEL, url);
+    for (const entry of pending.splice(0)) {
+      if (typeof entry === "string") listening.send(WEB_LINK_OPEN_CHANNEL, entry);
+      else listening.send(QH_CONNECT_LINKED_CHANNEL, entry);
+    }
     yield* desktopWindow.activate.pipe(Effect.ignore);
   });
 
@@ -72,14 +88,18 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const enqueue = Effect.fn("DesktopWebLinks.enqueue")(function* (
+    entry: string | readonly string[],
+  ) {
+    pending.push(entry);
+    yield* flush;
+    if (!rendererHasListened || Option.isSome(yield* electronWindow.main)) return;
+    // macOS fires `activate` only on reopen, not when a link opens the app.
+    yield* desktopWindow.activate.pipe(Effect.ignore);
+  });
   return DesktopWebLinks.of({
-    receive: Effect.fn("DesktopWebLinks.receive")(function* (url) {
-      pending.push(url);
-      yield* flush;
-      if (!rendererHasListened || Option.isSome(yield* electronWindow.main)) return;
-      // macOS fires `activate` only on reopen, not when a link opens the app.
-      yield* desktopWindow.activate.pipe(Effect.ignore);
-    }),
+    receive: enqueue,
+    connectLinked: enqueue,
     setRendererReady: Effect.fn("DesktopWebLinks.setRendererReady")(function (ready) {
       return ready ? startListening : Effect.sync(stopListening);
     }, Effect.andThen(flush)),
