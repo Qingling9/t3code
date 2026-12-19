@@ -18,24 +18,20 @@ const labels: Record<string, string> = {
   modified: msg("修改"),
   deleted: msg("移除"),
 };
-const areas = [
-  [
-    msg("共享与访问、配对、远程接续"),
-    /\/(ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth)\//,
-  ],
-  [
-    msg("版本检查、独立安装与发布"),
-    /[Uu]pdate|[Rr]elease|[Dd]esktop|qhManifest|[Qq]h(Settings|Alignment)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
-  ],
-  [msg("项目对话与 Agent 层级"), /Hierarchy|ChatView/],
-  [msg("额度、重置提醒与用量"), /[Qq]uota|[Uu]sage|\/http\.ts|\/server\.ts/],
-  [msg("设备接续与模型快捷栏"), /DeviceCustomization|BranchToolbar|QuickModel|ChatComposer/],
-  [
-    msg("图标、名称与侧栏"),
-    /assets\/|public\/|branding|Logo|SidebarChrome|icon|index\.html|BuildStamp/,
-  ],
-  [msg("其余改动"), /.*/],
-] as const;
+const areas = {
+  mobile: msg("官方移动端源码"),
+  sharing: msg("共享与访问、配对、远程接续"),
+  hierarchy: msg("项目对话与 Agent 层级"),
+  usage: msg("额度、重置提醒与用量"),
+  controls: msg("设备接续与模型快捷栏"),
+  branding: msg("图标、名称与侧栏"),
+  desktop: msg("桌面应用、版本检查与发布"),
+  terminal: msg("终端"),
+  source: msg("Git、代码审查与版本控制"),
+  orchestration: msg("任务编排、存储与调度"),
+  providers: msg("模型服务与 MCP"),
+  other: msg("其余源文件、翻译、测试与文档"),
+} as const;
 
 function Changes() {
   const gt = useGT();
@@ -54,21 +50,28 @@ function Changes() {
         {gt`${{ same: unchanged.toLocaleString() }} 个文件相同　${{ edited: files.length - added - removed }} 修改　${{ added }} 新增　${{ removed }} 移除`}
       </p>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {gt`按本次构建与指定官方版本的 Git 文件差异统计。每个文件只列一次。相同文件仍可能受打包配置、权限和运行环境影响。`}
+        {gt`按本次构建与指定官方版本的 Git 路径分组，已排除 .repos 外部参考库。每个文件只计一次。相同文件仍可能受打包配置、权限和运行环境影响。`}
       </p>
-      {areas.map(([label, pattern], index) => {
-        const group = files.filter(
-          (file) =>
-            areas.findIndex(([, re]) => re.test(file.path)) === index && pattern.test(file.path),
+      {manifest.sections.map(({ key, same }) => {
+        const group = files.filter((file) => file.scope === key);
+        const heading = (
+          <>
+            {m(areas[key])}
+            <span className="ml-2 text-xs text-muted-foreground">
+              {gt`${{ count: same.toLocaleString() }} 个文件相同`}
+              {group.length ? gt` · ${{ count: group.length }} 项改动` : gt` · 全部一致`}
+            </span>
+          </>
         );
+        if (!group.length)
+          return same ? (
+            <div key={key} className="border-t border-border pt-3">
+              {heading}
+            </div>
+          ) : null;
         return (
-          <details key={pattern.source} className="border-t border-border pt-3">
-            <summary className="cursor-pointer">
-              {m(label)}
-              <span className="ml-2 text-xs text-muted-foreground">
-                {group.length ? group.length + gt` 项` : gt`所列路径无直接修改`}
-              </span>
-            </summary>
+          <details key={key} className="border-t border-border pt-3">
+            <summary className="cursor-pointer">{heading}</summary>
             {group.map((file) => (
               <div key={file.path} className="mt-2 flex gap-2 text-xs">
                 <span className="shrink-0 text-muted-foreground">
