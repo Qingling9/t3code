@@ -412,7 +412,13 @@ export default defineConfig(({ command, mode }) => {
   // `vp dev` and `--built` dev pair this client with a server run from source, which reports the
   // manifest version. Only a production build is paired with a packed server.
   const identical: [string, string][] = [];
-  const manifest = qhManifest(import.meta.dirname + "/../..", command !== "build", identical);
+  const released: [string, string][] = [];
+  const manifest = qhManifest(
+    import.meta.dirname + "/../..",
+    command !== "build",
+    identical,
+    released,
+  );
   const configuredAppVersion =
     process.env.APP_VERSION?.trim() ||
     (command === "build" && !builtDev
@@ -501,6 +507,7 @@ export default defineConfig(({ command, mode }) => {
       "import.meta.env.QH_MANIFEST": JSON.stringify(manifest),
       // Keep unchanged filenames in a separate, lazy module. They are not a startup dependency.
       __QH_IDENTICAL_FILES__: JSON.stringify(manifest ? identical : []),
+      __QH_RELEASE_INDEX__: JSON.stringify(manifest ? released : []),
       "import.meta.env.QH_CONNECT_CONFIGURED": JSON.stringify(
         Boolean(
           configuredRelayUrl &&

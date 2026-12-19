@@ -1,33 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Vite config runs synchronously before the app runtime.
 import * as NodeChildProcess from "node:child_process";
 
-const scopes = [
-  ["mobile", /^apps\/mobile(?:-nitro)?\//],
-  [
-    "sharing",
-    /\/(ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth|tailscale|ssh)\/|T3Connect|Tailscale|[Qq]hLinkedClients|DesktopWebLink|DesktopClerk|[Cc]odexAuthHandoff|providerAuthReturnUrl/,
-  ],
-  ["hierarchy", /Hierarchy|ChatView/],
-  ["usage", /[Qq]uota|[Uu]sage|\/http\.ts|\/server\.ts/],
-  ["controls", /DeviceCustomization|BranchToolbar|QuickModel|ChatComposer/],
-  ["branding", /assets\/|public\/|branding|Logo|SidebarChrome|icon\.|index\.html|BuildStamp/],
-  [
-    "desktop",
-    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment|File|Identical)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
-  ],
-  ["terminal", /terminal/i],
-  [
-    "source",
-    /\/(git|vcs|sourceControl|source-control-[^/]+|pullRequest|review)\/|GitDiff|GitPanel/,
-  ],
-  ["orchestration", /\/(orchestration-v2|persistence|scheduling|scheduledTasks|workflows)\//],
-  ["providers", /\/(provider|provider-[^/]+|effect-acp|effect-codex-app-server|mcp|mcpApps)\//],
-  ["other", /.*/],
-] as const;
+import { scopes, scopeFor } from "../src/custom/qhScopes.ts";
 
-const scopeFor = (path: string) => scopes.find(([, pattern]) => pattern.test(path))?.[0] ?? "other";
-
-export function qhManifest(root: string, workingTree: boolean, identical?: [string, string][]) {
+export function qhManifest(
+  root: string,
+  workingTree: boolean,
+  identical?: [string, string][],
+  released?: [string, string][],
+) {
   const git = (...args: string[]) =>
     NodeChildProcess.execFileSync("git", args, {
       cwd: root,
@@ -40,6 +21,19 @@ export function qhManifest(root: string, workingTree: boolean, identical?: [stri
   const upstream = "7d83e0cad934e53da313b1e4e410695d9706669d";
   try {
     const revision = git("rev-parse", "HEAD");
+    // Bind the optional online comparison to this exact public build. Keep it out of the
+    // startup bundle; never inspect a user's working tree or their local project paths.
+    if (!workingTree && released) {
+      for (const entry of git("ls-tree", "-rzt", revision).split("\0")) {
+        if (!entry) continue;
+        const split = entry.indexOf("\t");
+        const path = entry.slice(split + 1);
+        if (!tracked(path) || path === ".repos") continue;
+        const [mode, type, oid] = entry.slice(0, split).split(" ");
+        if (split < 0 || !mode || !type || !oid) throw new Error("Invalid Git entry");
+        if (type !== "tree" || !path.includes("/")) released.push([path, mode + oid]);
+      }
+    }
     const paths = (ref: string) =>
       git("ls-tree", "-rz", "--name-only", ref).split("\0").filter(tracked);
     const original = new Set(paths(upstream));

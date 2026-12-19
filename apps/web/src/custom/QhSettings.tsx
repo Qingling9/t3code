@@ -15,6 +15,7 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
 import { latestOfficialTag, qhTargets } from "./qhAlignment";
 import { QhFileSearch } from "./QhFileSearch";
+import { QhLatestComparison } from "./QhLatestComparison";
 
 const manifest = import.meta.env.QH_MANIFEST;
 const labels: Record<string, string> = {
@@ -160,6 +161,7 @@ interface QhSettingsViewProps {
 
 export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSettingsViewProps) {
   const gt = useGT();
+  const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [official, setOfficial] = useState<string | null>(null);
@@ -344,6 +346,19 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
                     official +
                     gt` · 与本次基线不同，下方统计不含后续官方改动。`}
         </div>
+        {manifest &&
+          !manifest.workingTree &&
+          official?.startsWith("v") &&
+          official !== manifest.base && (
+            <QhLatestComparison
+              key={official}
+              tag={official}
+              expected={
+                manifest.unchanged + manifest.files.filter((f) => f.status !== "deleted").length
+              }
+              areas={Object.fromEntries(manifest.sections.map(({ key }) => [key, m(areas[key])]))}
+            />
+          )}
         <Changes />
       </SettingsSection>
     </SettingsPageContainer>

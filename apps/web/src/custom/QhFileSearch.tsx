@@ -23,17 +23,21 @@ export function QhFileSearch({
   changes,
   expected,
   loadIndex = readIndex,
+  liveIndex,
 }: {
   readonly areas: Readonly<Record<string, string>>;
   readonly changes: readonly Change[];
   readonly expected: number;
   readonly loadIndex?: () => Promise<Identical>;
+  readonly liveIndex?: Identical;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState<readonly Change[] | "loading" | "error" | null>(null);
+  const [open, setOpen] = useState(liveIndex !== undefined);
+  const [index, setIndex] = useState<readonly Change[] | "loading" | "error" | null>(
+    () => liveIndex?.map(([scope, path]) => ({ scope, path, status: "same" })) ?? null,
+  );
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<Filter>(liveIndex ? "changed" : "all");
   const [page, setPage] = useState(0);
 
   const load = async () => {
@@ -78,7 +82,7 @@ export function QhFileSearch({
         ) : (
           <ChevronRightIcon className="size-3.5" />
         )}
-        {gt`查找文件 · 含与官方相同的文件`}
+        {liveIndex ? gt`查找最新稳定版对照中的文件` : gt`查找文件 · 含与官方相同的文件`}
       </Button>
       {open && index === "loading" && (
         <p role="status" className="text-xs">{gt`正在读取本次构建的文件清单…`}</p>
@@ -128,7 +132,13 @@ export function QhFileSearch({
                   setPage(0);
                 }}
               >
-                {key === "all" ? gt`全部` : key === "changed" ? gt`仅改动` : gt`仅相同`}
+                {key === "all"
+                  ? gt`全部`
+                  : key === "changed"
+                    ? liveIndex
+                      ? gt`仅差异`
+                      : gt`仅改动`
+                    : gt`仅相同`}
               </Button>
             ))}
             <span
@@ -155,10 +165,16 @@ export function QhFileSearch({
                     {row.status === "same"
                       ? gt`相同`
                       : row.status === "added"
-                        ? gt`新增`
+                        ? liveIndex
+                          ? gt`仅 QH 有`
+                          : gt`新增`
                         : row.status === "deleted"
-                          ? gt`移除`
-                          : gt`修改`}
+                          ? liveIndex
+                            ? gt`仅官方有`
+                            : gt`移除`
+                          : liveIndex
+                            ? gt`两边不同`
+                            : gt`修改`}
                   </span>
                   <div className="min-w-0">
                     <code className="select-text break-all">{row.path}</code>
