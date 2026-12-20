@@ -28,10 +28,14 @@ it("keeps the build comparison separate and shows upstream-only paths after a re
   );
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   expect(compare).not.toHaveBeenCalled();
-  await userEvent.click(button("与最新稳定版逐文件对照"));
+  await userEvent.click(button("与最新稳定版对照"));
   await expect.element(page.getByRole("alert")).toBeVisible();
   await userEvent.click(button("重新对照最新稳定版"));
   expect(compare).toHaveBeenCalledWith("v0.3.0", 3);
+  await expect.element(page.getByText("与官方相同 25.00%")).toBeVisible();
+  await expect.element(page.getByText("有差异 75.00%")).toBeVisible();
+  await expect.element(page.getByText("apps/mobile/next.ts")).not.toBeInTheDocument();
+  await userEvent.click(button("查找最新稳定版对照中的文件"));
   await expect.element(page.getByText("仅官方有", { exact: true })).toBeVisible();
   await expect.element(page.getByText("仅 QH 有", { exact: true })).toBeVisible();
   await expect.element(page.getByText("两边不同", { exact: true })).toBeVisible();
@@ -39,6 +43,6 @@ it("keeps the build comparison separate and shows upstream-only paths after a re
   await userEvent.click(button("仅相同"));
   await expect.element(page.getByText("auth/clients.ts")).toBeVisible();
   await userEvent.click(button("收起最新稳定版对照"));
-  await userEvent.click(button("与最新稳定版逐文件对照"));
+  await userEvent.click(button("与最新稳定版对照"));
   expect(compare).toHaveBeenCalledTimes(2);
 });

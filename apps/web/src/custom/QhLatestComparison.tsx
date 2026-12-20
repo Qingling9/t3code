@@ -1,6 +1,7 @@
 import { useGT } from "gt-react";
 import { useState } from "react";
 import { Button } from "../components/ui/button";
+import { QhDiffSummary } from "./QhDiffSummary";
 import { QhFileSearch } from "./QhFileSearch";
 
 type Compare = typeof import("./qhOfficialTree").compareOfficialTree;
@@ -57,7 +58,7 @@ export function QhLatestComparison({
             ? gt`重新对照最新稳定版`
             : open && snapshot
               ? gt`收起最新稳定版对照`
-              : gt`与最新稳定版逐文件对照`}
+              : gt`与最新稳定版对照`}
       </Button>
       {result === "error" && (
         <p
@@ -70,6 +71,7 @@ export function QhLatestComparison({
           <p className="font-medium">
             {gt`当前 QH 与官方稳定版`} {tag}
           </p>
+          <QhDiffSummary same={snapshot.identical.length} different={snapshot.changes.length} />
           <p className="text-xs tabular-nums" role="status">
             {gt`${{ count: snapshot.identical.length.toLocaleString() }} 相同　${{ both: snapshot.changes.length - onlyQh - onlyOfficial }} 两边不同　${{ local: onlyQh }} 仅 QH 有　${{ upstream: onlyOfficial }} 仅官方有`}
           </p>

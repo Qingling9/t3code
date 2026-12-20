@@ -32,7 +32,7 @@ export function QhFileSearch({
   readonly liveIndex?: Identical;
 }) {
   const gt = useGT();
-  const [open, setOpen] = useState(liveIndex !== undefined);
+  const [open, setOpen] = useState(false);
   const [index, setIndex] = useState<readonly Change[] | "loading" | "error" | null>(
     () => liveIndex?.map(([scope, path]) => ({ scope, path, status: "same" })) ?? null,
   );

@@ -180,27 +180,28 @@ const TAILSCALE_STATUS_JSON = JSON.stringify({
   Self: { DNSName: "bb-1.tail1234.ts.net.", TailscaleIPs: ["100.64.1.2"] },
 });
 
-const layerTailscaleUp = Layer.succeed(
-  ChildProcessSpawner.ChildProcessSpawner,
-  ChildProcessSpawner.make(() =>
-    Effect.succeed(
-      ChildProcessSpawner.makeHandle({
-        pid: ChildProcessSpawner.ProcessId(1),
-        exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-        exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
-        isRunning: Effect.succeed(false),
-        kill: () => Effect.void,
-        unref: Effect.succeed(Effect.void),
-        stdin: Sink.drain,
-        stdout: Stream.make(new TextEncoder().encode(TAILSCALE_STATUS_JSON)),
-        stderr: Stream.empty,
-        all: Stream.empty,
-        getInputFd: () => Sink.drain,
-        getOutputFd: () => Stream.empty,
-      }),
+const layerTailscaleOutput = (output: string) =>
+  Layer.succeed(
+    ChildProcessSpawner.ChildProcessSpawner,
+    ChildProcessSpawner.make(() =>
+      Effect.succeed(
+        ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(1),
+          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          exitStatus: Effect.succeed({ _tag: "Exited", code: ChildProcessSpawner.ExitCode(0) }),
+          isRunning: Effect.succeed(false),
+          kill: () => Effect.void,
+          unref: Effect.succeed(Effect.void),
+          stdin: Sink.drain,
+          stdout: Stream.make(new TextEncoder().encode(output)),
+          stderr: Stream.empty,
+          all: Stream.empty,
+          getInputFd: () => Sink.drain,
+          getOutputFd: () => Stream.empty,
+        }),
+      ),
     ),
-  ),
-);
+  );
 
 const T3_DESCRIPTOR_BODY = JSON.stringify({
   environmentId: "serve-test",
@@ -215,6 +216,54 @@ const serveProbeResponse = (request: HttpClientRequest.HttpClientRequest, status
     request,
     new Response(status === 200 ? T3_DESCRIPTOR_BODY : null, { status }),
   );
+
+const layerTailscaleUp = layerTailscaleOutput(TAILSCALE_STATUS_JSON);
+
+describe("QH private TCP endpoint discovery", () => {
+  effectIt.effect("only reports a unique persistent forward that answers as this environment", () =>
+    Effect.gen(function* () {
+      const requests: string[] = [];
+      const serve = { TCP: { "13873": { TCPForward: "127.0.0.1:3873" } } };
+      const check = (
+        status: unknown,
+        environmentId = "serve-test",
+        interfaces: ReturnType<typeof NodeOS.networkInterfaces> = { Tailscale: INTERFACES.utun4 },
+      ) =>
+        DirectEndpoints.resolveQhServeEndpoint({ port: 3873, environmentId, interfaces }).pipe(
+          Effect.provide(layerTailscaleOutput(JSON.stringify(status))),
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(
+            HttpClient.HttpClient,
+            HttpClient.make((request) => {
+              requests.push(request.url);
+              return Effect.succeed(serveProbeResponse(request, 200));
+            }),
+          ),
+        );
+      expect(yield* check(null)).toBeNull();
+      expect(yield* check({ Foreground: { running: serve } })).toBeNull();
+      expect(yield* check({ Services: { "svc:other": serve } })).toBeNull();
+      expect(yield* check({ TCP: { "13773": { TCPForward: "127.0.0.1:3773" } } })).toBeNull();
+      expect(yield* check({ TCP: { "13873": { TCPForward: "other.example:3873" } } })).toBeNull();
+      expect(
+        yield* check({ TCP: { ...serve.TCP, "23873": { TCPForward: "127.0.0.1:3873" } } }),
+      ).toBeNull();
+      expect(
+        yield* check({
+          Web: { "box.ts.net:443": { Handlers: { "/": { Proxy: "http://127.0.0.1:3873" } } } },
+        }),
+      ).toBeNull();
+      expect(yield* check(serve, "serve-test", INTERFACES)).toBeNull();
+      expect(yield* check(serve, "serve-test", { Tailscale: INTERFACES.en0 })).toBeNull();
+      expect(requests).toEqual([]);
+      expect(yield* check(serve, "wrong-environment")).toBeNull();
+      expect(yield* check(serve)).toBe("http://[fd7a:115c:a1e0::1]:13873/");
+      expect(requests).toEqual(
+        Array(2).fill("http://[fd7a:115c:a1e0::1]:13873/.well-known/t3/environment"),
+      );
+    }),
+  );
+});
 
 const layerServeConfig = (host: string) =>
   Layer.effect(

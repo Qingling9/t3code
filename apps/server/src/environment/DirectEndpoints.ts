@@ -2,6 +2,7 @@ import type { ServerDirectEndpoint } from "@t3tools/contracts";
 import {
   buildTailscaleHttpsBaseUrl,
   probeTailscaleHttpsEndpoint,
+  readTailscaleServeRoutesTo,
   readTailscaleStatus,
 } from "@t3tools/tailscale";
 import * as Context from "effect/Context";
@@ -17,6 +18,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
+import { isQhVersion } from "@t3tools/shared/cliRelease";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   formatHostForUrl,
@@ -24,6 +26,7 @@ import {
   isWildcardHost,
 } from "@t3tools/shared/hostClassification";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 import {
@@ -100,6 +103,50 @@ export function resolveBoundEndpoints(input: {
       httpBaseUrl: `http://${formatHostForUrl(address)}:${input.port}/`,
     }));
 }
+
+// QH can share a loopback server via an existing Tailscale TCP forward. Only
+// the owning machine's persistent, unambiguous route is a portable address.
+export const resolveQhServeEndpoint = Effect.fn("DirectEndpoints.resolveQhServeEndpoint")(
+  function* (input: {
+    readonly port: number;
+    readonly interfaces: NetworkInterfacesMap;
+    readonly environmentId: string;
+  }) {
+    const addresses = new Set(
+      Object.entries(input.interfaces).flatMap(([name, entries]) =>
+        /^tailscale/i.test(name)
+          ? (entries ?? []).flatMap(({ address, family, internal }) =>
+              family === "IPv6" && !internal && NodeNet.isIPv6(address) && isTailnetHost(address)
+                ? [address]
+                : [],
+            )
+          : [],
+      ),
+    );
+    const [address] = addresses;
+    if (!address || addresses.size !== 1) return null;
+    const routes = (yield* readTailscaleServeRoutesTo({
+      host: "127.0.0.1",
+      port: input.port,
+    })).filter(
+      ({ owner, host, mount, ambiguous, servePort }) =>
+        owner === undefined &&
+        host === undefined &&
+        mount === undefined &&
+        ambiguous === undefined &&
+        Number.isInteger(servePort) &&
+        servePort > 0 &&
+        servePort <= 65535,
+    );
+    const [route] = routes;
+    if (!route || routes.length !== 1) return null;
+    const baseUrl = `http://${formatHostForUrl(address)}:${route.servePort}/`;
+    // Probe just the public descriptor, never an authenticated request.
+    return (yield* probeTailscaleHttpsEndpoint({ baseUrl, environmentId: input.environmentId }))
+      ? baseUrl
+      : null;
+  },
+);
 
 const SYSFS_NET = "/sys/class/net";
 
@@ -222,6 +269,29 @@ export const make = Effect.gen(function* () {
       : endpoints;
   });
 
+  const discoverQhServe =
+    platform === "win32" &&
+    config.mode === "desktop" &&
+    config.host === "127.0.0.1" &&
+    !config.tailscaleServeEnabled &&
+    isQhVersion(packageJson.version)
+      ? yield* Effect.suspend(() =>
+          resolveQhServeEndpoint({
+            port: config.port,
+            interfaces: networkInterfaces(),
+            environmentId,
+          }),
+        ).pipe(
+          Effect.timeoutOption(TAILSCALE_ENDPOINT_TIMEOUT),
+          Effect.map(Option.flatMap(Option.fromNullishOr)),
+          Effect.orElseSucceed(() => Option.none<string>()),
+          Effect.provideService(HostProcess.Platform, platform),
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provideService(HttpClient.HttpClient, httpClient),
+          Effect.cachedWithTTL(Duration.seconds(10)),
+        )
+      : null;
+
   const resolve = Effect.gen(function* () {
     // Serve setup can fail without stopping startup; advertise only after it answers as this server.
     if (config.tailscaleServeEnabled) {
@@ -244,6 +314,8 @@ export const make = Effect.gen(function* () {
         Effect.provideService(HttpClient.HttpClient, httpClient),
       );
       yield* Ref.set(servedEndpoint, servedUrl);
+    } else if (discoverQhServe) {
+      yield* Ref.set(servedEndpoint, yield* discoverQhServe);
     }
     return yield* resolveAvailable();
   });

@@ -2,7 +2,7 @@ export const scopes = [
   ["mobile", /^apps\/mobile(?:-nitro)?\//],
   [
     "sharing",
-    /\/(_chat\.settings\.(access|connections)|ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth|tailscale|ssh)\/|T3Connect|ConnectionCatalog|connectionCatalog|Tailscale|[Qq]hLinkedClients|DesktopWebLink|DesktopClerk|[Cc]odexAuthHandoff|providerAuthReturnUrl/,
+    /\/(_chat\.settings\.(access|connections)|ConnectionsSettings|AuthorizedClientsSettings|LinkedEnvironmentsSettings|EnvironmentsMap|ConnectDeviceApproval)|\/(peer|guest|relay|auth|tailscale|ssh)\/|T3Connect|DirectEndpoints|ConnectionCatalog|connectionCatalog|Tailscale|[Qq]hLinkedClients|DesktopWebLink|DesktopClerk|[Cc]odexAuthHandoff|providerAuthReturnUrl/,
   ],
   ["hierarchy", /Hierarchy|ChatView/],
   ["usage", /[Qq]uota|[Uu]sage|\/http\.ts|\/server\.ts/],
@@ -10,7 +10,7 @@ export const scopes = [
   ["branding", /assets\/|public\/|branding|Logo|SidebarChrome|icon\.|index\.html|BuildStamp/],
   [
     "desktop",
-    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment|File|Identical|Scopes|Official|Latest)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
+    /[Uu]pdate|[Rr]elease|[Dd]esktop|windowsNoConsole|native\/resource-monitor\/|apps\/server\/src\/bin\.ts$|qhManifest|[Qq]h(Settings|Alignment|Diff|File|Identical|Scopes|Official|Latest)|settingsSearch|SettingsSidebar|SettingsScope|settings\.qh|versionSkew|routeTree|vite\.config/,
   ],
   ["terminal", /terminal/i],
   [

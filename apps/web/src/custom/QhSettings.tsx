@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
 import type { UpdateEverythingMachine } from "../components/sidebar/updateEverything.logic";
+import { useCloudLinkState } from "../cloud/cloudLinkState";
 import { APP_VERSION } from "../branding";
 import { Button } from "../components/ui/button";
 import { SettingsPageContainer, SettingsSection } from "../components/settings/settingsLayout";
@@ -14,6 +15,7 @@ import { ensureLocalApi } from "../localApi";
 import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
 import { latestOfficialTag, qhTargets } from "./qhAlignment";
+import { QhDiffSummary } from "./QhDiffSummary";
 import { QhFileSearch } from "./QhFileSearch";
 import { QhLatestComparison } from "./QhLatestComparison";
 
@@ -40,7 +42,7 @@ const areas = {
 
 const summaries: Partial<Record<keyof typeof areas, string>> = {
   sharing: msg(
-    "共享与访问、设备授权和环境管理沿用官方界面。QH 使用独立登录回调，可从本机选择已获完整访问授权的环境接入。",
+    "沿用官方共享与访问。QH 与官方版分别授权，已配对的环境可以在同一窗口中使用。QH 会核对已有的 Tailscale 私网线路，供已连接设备自动发现。",
   ),
   hierarchy: msg(
     "项目内的主对话、分支和子任务默认按树形展示。箭头指向子节点，跨设备委派会标出来源，可点击查看关联对话。",
@@ -57,68 +59,113 @@ const summaries: Partial<Record<keyof typeof areas, string>> = {
 function Changes() {
   const gt = useGT();
   const m = useMessages();
-  if (!manifest) return <p>{gt`无法读取构建时的 Git 对比，差异未知。`}</p>;
+  if (!manifest) return <p>{gt`无法读取构建时的对照，差异未知。`}</p>;
   const { base, upstream, revision, workingTree, unchanged, files } = manifest;
   const added = files.filter((file) => file.status === "added").length;
   const removed = files.filter((file) => file.status === "deleted").length;
   return (
     <div className="space-y-3 text-sm">
-      <p>
-        {gt`官方`} {base} · {upstream.slice(0, 8)}　/　QH {revision.slice(0, 8)}
+      <p className="text-xs text-muted-foreground">
+        {gt`对照官方版本`} {base}
         {workingTree ? gt` · 开发快照` : ""}
       </p>
-      <p className="font-medium tabular-nums">
+      <QhDiffSummary same={unchanged} different={files.length} />
+      <p className="text-xs tabular-nums">
         {gt`${{ same: unchanged.toLocaleString() }} 个文件相同　${{ edited: files.length - added - removed }} 修改　${{ added }} 新增　${{ removed }} 移除`}
       </p>
       <p className="text-xs leading-relaxed text-muted-foreground">
-        {gt`按本次构建与指定官方版本的 Git 路径分组，已排除 .repos 外部参考库。每个文件只计一次。相同文件仍可能受打包配置、权限和运行环境影响。`}
+        {gt`按两边的文件名和内容统计，新增和移除也计入差异。这个比例无法衡量功能变化的大小。`}
       </p>
-      <QhFileSearch
-        changes={files}
-        expected={unchanged}
-        areas={Object.fromEntries(manifest.sections.map(({ key }) => [key, m(areas[key])]))}
-      />
-      {manifest.sections.map(({ key, same }) => {
-        const group = files.filter((file) => file.scope === key);
-        const heading = (
-          <>
-            {m(areas[key])}
-            <span className="ml-2 text-xs text-muted-foreground">
-              {gt`${{ count: same.toLocaleString() }} 个文件相同`}
-              {group.length ? gt` · ${{ count: group.length }} 项改动` : gt` · 全部一致`}
-            </span>
-          </>
-        );
-        if (!group.length)
-          return same ? (
-            <div key={key} className="border-t border-border pt-3">
-              {heading}
-            </div>
-          ) : null;
-        const summary = summaries[key];
-        return (
-          <details key={key} className="border-t border-border pt-3">
-            <summary className="cursor-pointer">
-              {heading}
-              {summary ? (
-                <span className="mt-1 block pl-4 text-xs leading-relaxed text-muted-foreground">
-                  {m(summary)}
-                </span>
-              ) : null}
-            </summary>
-            {group.map((file) => (
-              <div key={file.path} className="mt-2 flex gap-2 text-xs">
-                <span className="shrink-0 text-muted-foreground">
-                  {m(labels[file.status] ?? msg("修改"))}
-                </span>
-                <code className="select-text break-all">{file.path}</code>
+      <details className="border-t border-border pt-3">
+        <summary className="cursor-pointer font-medium">{gt`对使用有什么影响`}</summary>
+        <div className="mt-3 space-y-3">
+          {manifest.sections.map(({ key, same }) => {
+            const count = files.filter((file) => file.scope === key).length;
+            if (!count && !same) return null;
+            const summary = summaries[key];
+            return (
+              <div key={key} className="space-y-1">
+                <p>
+                  {m(areas[key])}
+                  <span className="ml-2 text-xs text-muted-foreground">
+                    {count ? gt`${{ count }} 项改动` : gt`文件全部一致`}
+                  </span>
+                </p>
+                {count > 0 && summary && (
+                  <p className="text-xs leading-relaxed text-muted-foreground">{m(summary)}</p>
+                )}
               </div>
-            ))}
-          </details>
-        );
-      })}
+            );
+          })}
+        </div>
+      </details>
+      <details className="border-t border-border pt-3">
+        <summary className="cursor-pointer text-xs text-muted-foreground">{gt`技术详情与文件清单`}</summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-muted-foreground">
+            {gt`官方 ${{ upstream: upstream.slice(0, 8) }} · QH ${{ revision: revision.slice(0, 8) }}`}
+          </p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {gt`同一路径只计一次，不含 .repos 外部参考库。打包配置、系统权限和网络也会影响实际使用。`}
+          </p>
+          <QhFileSearch
+            changes={files}
+            expected={unchanged}
+            areas={Object.fromEntries(manifest.sections.map(({ key }) => [key, m(areas[key])]))}
+          />
+          {manifest.sections.map(({ key, same }) => {
+            const group = files.filter((file) => file.scope === key);
+            if (!group.length && !same) return null;
+            const heading = (
+              <>
+                {m(areas[key])}
+                <span className="ml-2 text-xs text-muted-foreground">
+                  {gt`${{ count: same.toLocaleString() }} 个文件相同`}
+                  {group.length ? gt` · ${{ count: group.length }} 项改动` : gt` · 全部一致`}
+                </span>
+              </>
+            );
+            if (!group.length) return <div key={key}>{heading}</div>;
+            return (
+              <details key={key} className="border-t border-border pt-3">
+                <summary className="cursor-pointer">{heading}</summary>
+                {group.map((file) => (
+                  <div key={file.path} className="mt-2 flex gap-2 text-xs">
+                    <span className="shrink-0 text-muted-foreground">
+                      {m(labels[file.status] ?? msg("修改"))}
+                    </span>
+                    <code className="select-text break-all">{file.path}</code>
+                  </div>
+                ))}
+              </details>
+            );
+          })}
+        </div>
+      </details>
     </div>
   );
+}
+
+function QhTunnelStatus({ machine }: { readonly machine: UpdateEverythingMachine }) {
+  const gt = useGT();
+  const state = useCloudLinkState(machine.environmentId);
+  const link = state.data;
+  if (!link || state.error || state.isPending) return null;
+  const label =
+    link.linkRevoked || !link.linked
+      ? gt`未使用隧道`
+      : link.managedTunnelActive === false
+        ? link.publishAgentActivity
+          ? gt`仅通知 · 不占隧道`
+          : gt`未使用隧道`
+        : link.managedTunnelActive !== true
+          ? null
+          : link.reachability?.status === "unreachable"
+            ? gt`隧道暂不可达`
+            : link.reachability?.status === "reachable"
+              ? gt`隧道可用`
+              : gt`已启用隧道`;
+  return label && <span className="text-xs text-muted-foreground">{label}</span>;
 }
 
 export function QhSettings() {
@@ -310,6 +357,7 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
                   {machine.label}
                   {machine.hostedByThisApp ? gt` · 本机` : ""}
                 </span>
+                {machine.connected && !machine.turnedOff && <QhTunnelStatus machine={machine} />}
                 <code className="select-text text-xs">{machine.connected ? version : ""}</code>
                 <span className="text-xs text-muted-foreground">{status}</span>
               </div>
@@ -318,7 +366,9 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
           <div className="flex flex-wrap gap-3 text-xs">
             <span className="text-muted-foreground">
               {gt`T3 Connect`} ·{" "}
-              {import.meta.env.QH_CONNECT_CONFIGURED ? gt`已包含连接配置` : gt`构建缺少连接配置`}
+              {import.meta.env.QH_CONNECT_CONFIGURED
+                ? gt`隧道状态由各环境报告，当前线路请在「环境」查看。`
+                : gt`构建缺少连接配置`}
             </span>
             <Link to="/settings/access" className="underline">
               {gt`共享与访问`}
