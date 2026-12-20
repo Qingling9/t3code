@@ -23,7 +23,7 @@ export function officialReleaseTag(release: unknown): string | null {
   return release.tag_name;
 }
 
-/** Only a manual check consults the upstream release. A failure cannot block a QH update. */
+/** The public upstream release is informational. Never pass it to the QH installer. */
 export async function latestOfficialTag(): Promise<string | null> {
   try {
     const response = await fetch("https://api.github.com/repos/pingdotgg/t3code/releases/latest", {

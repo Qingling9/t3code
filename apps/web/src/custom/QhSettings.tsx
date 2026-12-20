@@ -1,5 +1,5 @@
 import { useGT, msg, useMessages } from "gt-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
@@ -7,6 +7,7 @@ import type { UpdateEverythingMachine } from "../components/sidebar/updateEveryt
 import { useCloudLinkState } from "../cloud/cloudLinkState";
 import { APP_VERSION } from "../branding";
 import { Button } from "../components/ui/button";
+import { Switch } from "../components/ui/switch";
 import { SettingsPageContainer, SettingsSection } from "../components/settings/settingsLayout";
 import { useUpdateMachines } from "../components/sidebar/useUpdateEverything";
 import { useServerUpdate } from "../components/ServerUpdateAction";
@@ -14,7 +15,8 @@ import { downloadLocalUpdate, installLocalUpdate } from "../components/sidebar/S
 import { ensureLocalApi } from "../localApi";
 import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
-import { latestOfficialTag, qhTargets } from "./qhAlignment";
+import { qhTargets } from "./qhAlignment";
+import { refreshOfficialRelease, useOfficialRelease } from "./QhOfficialNotice";
 import { QhDiffSummary } from "./QhDiffSummary";
 import { QhFileSearch } from "./QhFileSearch";
 import { QhLatestComparison } from "./QhLatestComparison";
@@ -211,8 +213,9 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
   const m = useMessages();
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [official, setOfficial] = useState<string | null>(null);
-  const officialCheck = useRef(0);
+  const release = useOfficialRelease();
+  const official = release.tag;
+  const [checkingOfficial, setCheckingOfficial] = useState(false);
   const current = update?.currentVersion ?? APP_VERSION;
   const offered = update?.downloadedVersion ?? update?.availableVersion;
   const target =
@@ -232,11 +235,8 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
     setMessage("");
     try {
       if (!align) {
-        const sequence = ++officialCheck.current;
-        setOfficial("checking");
-        void latestOfficialTag().then((tag) => {
-          if (sequence === officialCheck.current) setOfficial(tag ?? "unavailable");
-        });
+        setCheckingOfficial(true);
+        void refreshOfficialRelease().finally(() => setCheckingOfficial(false));
         const result = await desktop.check();
         if (!result.checked) setMessage(result.state.message ?? gt`当前构建无法检查更新`);
         return;
@@ -380,21 +380,49 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
         </div>
       </SettingsSection>
       <SettingsSection title={gt`与官方 T3 的差异`} variant="plain">
+        {desktop && update?.enabled && isQh(current) && (
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">{gt`官方新版提醒`}</p>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {gt`青凌运行时每 6 小时检查一次 T3 官方稳定版，仅提醒，不自动安装。`}
+              </p>
+            </div>
+            <Switch
+              size="sm"
+              aria-label={gt`官方新版提醒`}
+              checked={release.enabled}
+              onCheckedChange={release.setEnabled}
+            />
+          </div>
+        )}
         <div
           role="status"
           className="mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs leading-relaxed"
         >
-          {official === null
-            ? gt`点击上方「检查更新」可同时查询官方最新稳定版。`
-            : official === "checking"
-              ? gt`正在查询官方稳定版…`
-              : official === "unavailable"
-                ? gt`暂时无法查询官方稳定版。下方仍按本次构建的基线对比。`
+          {checkingOfficial
+            ? gt`正在查询官方稳定版…`
+            : release.failedAt
+              ? gt`暂时无法查询官方稳定版。下方仍按本次构建的基线对比。`
+              : !official
+                ? gt`点击上方「检查更新」可同时查询官方最新稳定版。`
                 : official === manifest?.base
                   ? gt`官方最新稳定版 ` + official + gt` · 与本次对照基线一致`
                   : gt`官方最新稳定版 ` +
                     official +
                     gt` · 与本次基线不同，下方统计不含后续官方改动。`}
+          {official && release.checkedAt > 0 && (
+            <p className="text-muted-foreground">
+              {release.failedAt
+                ? gt`上次查到 ${{ official }} · ${{ time: new Date(release.checkedAt).toLocaleString() }}`
+                : gt`上次检查 ` + new Date(release.checkedAt).toLocaleString()}
+            </p>
+          )}
+          {official && manifest && compareSemverVersions(official, manifest.base) > 0 && (
+            <p className="mt-1 select-text font-medium">
+              {gt`可以告诉 Codex：“请把青凌适配到官方 ${{ official }}，保留定制并验证五端互联。”`}
+            </p>
+          )}
         </div>
         {manifest &&
           !manifest.workingTree &&

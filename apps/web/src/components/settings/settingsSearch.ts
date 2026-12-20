@@ -572,7 +572,7 @@ const SETTINGS_SEARCH_ITEMS = [
     id: "qh-alignment",
     title: msg("QH · 版本与差异"),
     to: "/settings/qh",
-    searchTerms: [msg("青凌 检查更新 一键对齐 官方 差异 T3 Connect")],
+    searchTerms: [msg("青凌 检查更新 一键对齐 官方 差异 T3 Connect"), msg("官方新版提醒")],
   },
   {
     id: "boring-sidebar",

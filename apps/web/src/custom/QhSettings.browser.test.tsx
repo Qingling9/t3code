@@ -3,10 +3,26 @@ import { EnvironmentId, type DesktopUpdateState } from "@t3tools/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { render } from "../../test/render";
+import { act, fakeTimers, render } from "../../test/render";
 import type { UpdateEverythingMachine } from "../components/sidebar/updateEverything.logic";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../components/ServerUpdateAction";
 import { QhSettingsView } from "./QhSettings";
+import { QhOfficialNotice, refreshOfficialRelease } from "./QhOfficialNotice";
+
+function isolatedReleases() {
+  const keys = ["qh.officialRelease.v1", "qh.dismissedOfficialRelease", "qh.notifyOfficialRelease"];
+  const saved = keys.map((key) => localStorage.getItem(key));
+  for (const key of keys) localStorage.removeItem(key);
+  return {
+    [Symbol.dispose]() {
+      keys.forEach((key, index) => {
+        const value = saved[index];
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      });
+    },
+  };
+}
 
 function setup(status: DesktopUpdateState["status"] = "available") {
   const latest = "0.1.17-qh.15";
@@ -89,6 +105,7 @@ function setup(status: DesktopUpdateState["status"] = "available") {
 
 describe("QH alignment controls", () => {
   it("checks both channels on demand and updates the local app last, excluding official and ineligible hosts", async () => {
+    using _cache = isolatedReleases();
     const state = setup("idle");
     const actualFetch = globalThis.fetch;
     const releaseUrl = "https://api.github.com/repos/pingdotgg/t3code/releases/latest";
@@ -110,7 +127,7 @@ describe("QH alignment controls", () => {
     await expect.element(align).toBeDisabled();
     expect(upstream).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "检查更新" }));
-    await expect.element(screen.getByText(/v0\.1\.18/)).toBeVisible();
+    await expect.element(screen.getByText(/官方最新稳定版 v0\.1\.18/)).toBeVisible();
     expect(upstream).toHaveBeenCalledExactlyOnceWith(
       "https://api.github.com/repos/pingdotgg/t3code/releases/latest",
       expect.objectContaining({ credentials: "omit", referrerPolicy: "no-referrer" }),
@@ -149,6 +166,135 @@ describe("QH alignment controls", () => {
     await userEvent.click(screen.getByRole("button", { name: "一键对齐" }));
     await vi.waitFor(() => expect(state.remote).toHaveBeenCalledOnce());
     expect(state.download).not.toHaveBeenCalled();
+    expect(state.install).not.toHaveBeenCalled();
+  });
+});
+
+describe("QH official release reminders", () => {
+  const release = (tag: string) =>
+    Response.json({
+      tag_name: tag,
+      draft: false,
+      prerelease: false,
+      html_url: "https://github.com/pingdotgg/t3code/releases/tag/" + tag,
+    });
+
+  it("checks only in QH, preserves the last good result offline and dismisses only the seen version", async () => {
+    using _cache = isolatedReleases();
+    const realFetch = globalThis.fetch;
+    const upstream = vi
+      .fn(async () => release("v0.1.20"))
+      .mockResolvedValueOnce(release("v0.1.17"))
+      .mockResolvedValueOnce(release("v0.1.18"))
+      .mockRejectedValueOnce(Error("offline"))
+      .mockResolvedValueOnce(release("v0.1.18"));
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        input === "https://api.github.com/repos/pingdotgg/t3code/releases/latest"
+          ? upstream()
+          : realFetch(input, init),
+      );
+    const qh = <QhOfficialNotice version="0.1.17-qh.19" />;
+    await using screen = await render(<QhOfficialNotice version="0.1.17" />);
+    expect(upstream).not.toHaveBeenCalled();
+    await screen.rerender(qh);
+    await vi.waitFor(() =>
+      expect(localStorage.getItem("qh.officialRelease.v1")).toContain("v0.1.17"),
+    );
+    expect(screen.container.querySelector("a")).toBeNull();
+    window.dispatchEvent(new Event("focus"));
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await Promise.all([refreshOfficialRelease(), refreshOfficialRelease()]);
+    expect(upstream).toHaveBeenCalledTimes(2);
+    const link = screen.getByRole("link", { name: /官方 v0\.1\.18/ });
+    await expect.element(link).toHaveAttribute("href", "/settings/qh");
+    await refreshOfficialRelease();
+    await expect.element(link).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "不再提醒此版本" }));
+    await refreshOfficialRelease();
+    await expect.element(link).not.toBeInTheDocument();
+    await refreshOfficialRelease();
+    await expect.element(screen.getByText("T3 官方 v0.1.20 已发布")).toBeVisible();
+    await screen.rerender(<QhOfficialNotice version="0.1.20-qh.1" />);
+    expect(screen.container.querySelector("a")).toBeNull();
+  });
+
+  it("waits six hours, retries a failed check after thirty minutes and stops on unmount", async () => {
+    using _cache = isolatedReleases();
+    const realFetch = globalThis.fetch;
+    const upstream = vi.fn(async () => release("v0.1.20")).mockRejectedValueOnce(Error("offline"));
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        input === "https://api.github.com/repos/pingdotgg/t3code/releases/latest"
+          ? upstream()
+          : realFetch(input, init),
+      );
+    await using screen = await render(<QhOfficialNotice version="0.1.17" />);
+    using _timers = fakeTimers();
+    const epoch = Date.UTC(2026, 11, 20);
+    vi.setSystemTime(epoch);
+    localStorage.setItem(
+      "qh.officialRelease.v1",
+      JSON.stringify({
+        tag: "v0.1.17",
+        checkedAt: epoch,
+        failedAt: 0,
+      }),
+    );
+    await screen.rerender(<QhOfficialNotice version="0.1.17-qh.19" />);
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    await advance(6 * 60 * 60_000 - 1);
+    expect(upstream).not.toHaveBeenCalled();
+    await advance(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await advance(30 * 60_000 - 1);
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(upstream).toHaveBeenCalledTimes(2);
+    expect(screen.container.textContent).toContain("v0.1.20");
+    await screen.unmount();
+    await advance(7 * 60 * 60_000);
+    window.dispatchEvent(new Event("focus"));
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("respects the local switch and resumes overdue checks without running the installer", async () => {
+    using _cache = isolatedReleases();
+    const state = setup("up-to-date");
+    const realFetch = globalThis.fetch;
+    const upstream = vi.fn(async () => release("v0.1.19"));
+    using _fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        input === "https://api.github.com/repos/pingdotgg/t3code/releases/latest"
+          ? upstream()
+          : realFetch(input, init),
+      );
+    localStorage.setItem("qh.notifyOfficialRelease", "false");
+    await using screen = await render(
+      <>
+        <state.Page />
+        <QhOfficialNotice version="0.1.17-qh.15" />
+      </>,
+    );
+    const toggle = screen.getByRole("switch", { name: "官方新版提醒" });
+    expect(upstream).not.toHaveBeenCalled();
+    await userEvent.click(toggle);
+    await expect.element(screen.getByText("T3 官方 v0.1.19 已发布")).toBeVisible();
+    await userEvent.click(toggle);
+    await expect.element(screen.getByText("T3 官方 v0.1.19 已发布")).not.toBeInTheDocument();
+    using _now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 6 * 60 * 60_000 + 100);
+    window.dispatchEvent(new Event("focus"));
+    expect(upstream).toHaveBeenCalledTimes(1);
+    await userEvent.click(toggle);
+    await vi.waitFor(() => expect(upstream).toHaveBeenCalledTimes(2));
+    expect(state.download).not.toHaveBeenCalled();
+    expect(state.remote).not.toHaveBeenCalled();
     expect(state.install).not.toHaveBeenCalled();
   });
 });

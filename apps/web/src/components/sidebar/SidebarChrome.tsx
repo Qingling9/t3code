@@ -46,6 +46,8 @@ import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { SidebarQuotaWidget } from "../../custom/SidebarQuotaWidget";
 import { CustomBuildStamp } from "../../custom/CustomBuildStamp";
+import { QhOfficialNotice } from "../../custom/QhOfficialNotice";
+import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { QinglingLogoMark } from "../../custom/QinglingLogoMark";
 
 export const SidebarChromeHeader = memo(function SidebarChromeHeader({
@@ -341,8 +343,10 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
 }: {
   isElectron: boolean;
 }) {
+  const update = useDesktopUpdateState();
   return (
     <SidebarFooter className="@container">
+      {isElectron && update?.enabled && <QhOfficialNotice version={update.currentVersion} />}
       <SidebarQuotaWidget />
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
