@@ -124,6 +124,21 @@ describe("T3 device instructions", () => {
       state: { ...state, toolExposure: "deferred-proxy" },
     });
     assert.include(withProxy, "including `delegate_task`");
+    const routed = { ...state, modelRouting: "hint" } as const;
+    const first = t3AcpPromptWithInstructions({
+      prompt: "Hi.",
+      state: routed,
+      previousState: state,
+    });
+    assert.include(first, "routingPolicy");
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Again.", state: routed, previousState: routed }),
+      "Again.",
+    );
+    assert.equal(
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state, previousState: routed }),
+      t3AcpPromptWithInstructions({ prompt: "Hi.", state }),
+    );
     assert.include(withProxy, "tool_call({ name, arguments })");
     assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });

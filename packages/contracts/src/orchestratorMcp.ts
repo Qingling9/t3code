@@ -48,6 +48,9 @@ import {
   isProviderNativeSubagentThread,
 } from "./orchestrationV2.ts";
 import {
+  MODEL_ROUTING_TIERS,
+  ModelRouting,
+  ModelRoutingPreferences,
   ProviderOptionSelection,
   ProviderOptionSelections,
   ProviderOptionSelectionValue,
@@ -905,6 +908,32 @@ export const OrchestratorMcpEnvironmentLinksResult = Schema.Struct({
 export type OrchestratorMcpEnvironmentLinksResult =
   typeof OrchestratorMcpEnvironmentLinksResult.Type;
 
+export const ModelRoutingUpdate = Schema.Struct({
+  enabled: ModelRouting.fields.enabled,
+  mismatchHint: ModelRouting.fields.mismatchHint,
+  flexible: ModelRouting.fields.flexible,
+  checkHours: ModelRouting.fields.checkHours,
+  rules: ModelRouting.fields.rules,
+  tier: Schema.optionalKey(Schema.Literals(["general", ...MODEL_ROUTING_TIERS])),
+  prefer: Schema.optionalKey(ModelRoutingPreferences),
+});
+export type ModelRoutingUpdate = typeof ModelRoutingUpdate.Type;
+
+const RoutingChoices = Schema.Array(
+  Schema.Struct({
+    target: Schema.Struct({
+      providerInstanceId: ProviderInstanceId,
+      model: TrimmedNonEmptyString,
+      options: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+    }),
+    effort: Schema.optionalKey(
+      Schema.Struct({
+        id: TrimmedNonEmptyString,
+        levels: Schema.Record(Schema.String, Schema.String),
+      }),
+    ),
+  }),
+);
 export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   parentThreadId: Schema.NullOr(ThreadId),
   inheritedProviderInstanceId: Schema.NullOr(ProviderInstanceId),
@@ -912,6 +941,16 @@ export const OrchestratorMcpCapabilitiesResult = Schema.Struct({
   inheritedOptions: Schema.optional(Schema.Array(ProviderOptionSelection)),
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  routingPolicy: Schema.optionalKey(
+    Schema.Struct({
+      general: RoutingChoices,
+      light: Schema.optionalKey(RoutingChoices),
+      standard: Schema.optionalKey(RoutingChoices),
+      heavy: Schema.optionalKey(RoutingChoices),
+      guide: Schema.String,
+      rules: ModelRouting.fields.rules,
+    }),
+  ),
   providers: Schema.Array(OrchestratorMcpProviderCapability),
   features: Schema.Struct({
     appOwnedSubagents: Schema.Boolean,

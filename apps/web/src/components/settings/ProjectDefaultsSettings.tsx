@@ -9,6 +9,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages } from "gt-react";
 
+import { ModelRoutingSettings } from "../../custom/ModelRoutingSettings";
 import { useClientSettings } from "../../hooks/useSettings";
 import {
   defaultModelSelectionsAreMixed,
@@ -375,6 +376,18 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
         <>
           {modelRow}
           {fallbackRow}
+          {!isProjectScope &&
+          connectedEnvironments.some(
+            (env) => env.serverConfig?.environment.capabilities.modelRouting,
+          ) ? (
+            <ModelRoutingSettings
+              environmentId={representative?.environmentId ?? null}
+              selection={selection}
+              instanceEntries={entries}
+              modelOptionsByInstance={modelOptions}
+              getModelDisabledReason={modelDisabledReason}
+            />
+          ) : null}
           <SettingsRow
             serverScoped
             settingKeys={["defaultRuntimeMode"]}

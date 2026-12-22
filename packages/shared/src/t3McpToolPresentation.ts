@@ -230,6 +230,14 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Get", "Getting", "Got", "orchestration capabilities"],
     "capabilities",
   ),
+  t3_suggest_model: tool(
+    ["Suggest", "Suggesting", "Suggested", "a model or effort"],
+    "environment-read",
+  ),
+  t3_model_routing_update: tool(
+    ["Use", "Using", "Used", "model routing preferences"],
+    "environment-update",
+  ),
   delegate_task: tool(["Delegate", "Delegating", "Delegated", "a child task"], "delegate"),
   task_status: tool(["Get", "Getting", "Got", "delegated task status"], "task-status"),
   task_cancel: tool(
@@ -599,6 +607,8 @@ export function resolveT3McpToolDefinition(
 const ACTION_SUMMARIES: Readonly<
   Record<string, (input: SummaryInput) => T3McpToolSummaryAction | undefined>
 > = {
+  t3_model_routing_update: (input) =>
+    Object.keys(input).length === 0 ? "environment-read" : "environment-update",
   t3_thread_configure: ({ modelSelection }) =>
     modelSelection === undefined ? "thread-configuration" : "thread-configure",
   schedule_task: ({ scheduledTaskId }) =>

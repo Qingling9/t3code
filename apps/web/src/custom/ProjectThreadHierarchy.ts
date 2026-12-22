@@ -20,6 +20,7 @@ export type RelationKind =
 export interface HierarchyNode {
   readonly key: string;
   readonly thread: EnvironmentThreadShell;
+  readonly task?: OrchestrationV2Subagent | undefined;
   readonly relation: RelationKind;
   readonly children: HierarchyNode[];
   readonly tasks: OrchestrationV2Subagent[];
@@ -113,6 +114,7 @@ export function buildHierarchyForest(
               ? "subagent"
               : "cross-delegated"
             : relationOf(thread),
+        task: latest.get(key),
         children: [],
         tasks: [],
         externalParentLabel: null,

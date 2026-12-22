@@ -3243,6 +3243,58 @@ describe("AntigravityAdapter workspace change", () => {
 
 describe("AntigravityAdapter session system prompt", () => {
   it.effect(
+    "changes routing guidance in a live Gemini session without repeating it on every turn",
+    () =>
+      Effect.gen(function* () {
+        const instanceId = ProviderInstanceId.make("antigravity-routing");
+        const threadId = ThreadId.make("thread-routing");
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("local"),
+          threadId,
+          providerSessionId: "routing",
+          providerInstanceId: instanceId,
+          endpoint: "http://127.0.0.1:3773/mcp",
+          authorizationHeader: "Bearer replay",
+          browserToolsAvailable: false,
+        });
+        const agy = yield* openAgyHarness({
+          instanceId,
+          threadId,
+          runtime: {
+            configOptions: [
+              ...agyConfigOptions(),
+              {
+                id: "vendor-thought",
+                category: "thought_level",
+                type: "select",
+                name: "Thinking",
+                currentValue: "high",
+                options: [
+                  { value: "low", name: "Low" },
+                  { value: "high", name: "High" },
+                ],
+              },
+            ],
+          },
+        });
+        const send = (modelRouting?: "hint" | "quiet") =>
+          agy.thread
+            .turn("Hi", { modelRouting })
+            .pipe(Effect.map(() => encodeJson(agy.controller().prompts().at(-1)?.prompt)));
+        assert.notInclude(yield* send(), "routingPolicy");
+        const first = yield* send("hint");
+        assert.include(first, "routingPolicy");
+        assert.include(first, "high reasoning effort");
+        assert.include(first, "clear mismatch");
+        assert.notInclude(yield* send("hint"), "routingPolicy");
+        const quiet = yield* send("quiet");
+        assert.include(quiet, "routingPolicy");
+        assert.notInclude(quiet, "clear mismatch");
+        assert.notInclude(yield* send(), "routingPolicy");
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
     "carries PR linking once per turn on 1.5.1, which does not advertise a system prompt append",
     () =>
       Effect.gen(function* () {

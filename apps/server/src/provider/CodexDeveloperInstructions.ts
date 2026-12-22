@@ -1,4 +1,5 @@
 import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { ModelRoutingMode } from "@t3tools/provider-core/server/mcpSession";
 import type { V2TurnStartParams__AdditionalContextEntry } from "effect-codex-app-server/schema";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
 
@@ -16,6 +17,7 @@ export interface T3CodeToolAvailability {
   readonly device: boolean;
   readonly nativeSubagents?: boolean;
   readonly homeWidgets?: boolean;
+  readonly modelRouting?: ModelRoutingMode | undefined;
 }
 
 const normalizeAvailability = (
@@ -52,6 +54,7 @@ export function buildCodexAdditionalContext(
       t3CodeOrchestrationSections(availability.nativeSubagents, {
         themeRouting: true,
         widgetRouting: availability.homeWidgets === true,
+        modelRouting: availability.modelRouting,
       }).map((section, index) => [
         `t3_code_orchestration_${String(index + 1).padStart(2, "0")}`,
         { kind: "application" as const, value: section },

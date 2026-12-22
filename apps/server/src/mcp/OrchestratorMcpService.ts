@@ -7,6 +7,9 @@ import {
   idleCompactionOf,
   isProviderAvailable,
   MessageId,
+  type ModelRouting,
+  type ModelRoutingCandidate,
+  type ModelRoutingUpdate,
   type ModelSelection,
   NodeId,
   ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
@@ -67,6 +70,7 @@ import {
   scheduledTaskThreadMode,
   type ServerProvider,
   type ServerProviderModel,
+  type ServerSettings as Settings,
   ThreadId,
   isOrchestrationV2WorkActive,
   latestProviderTurnForAttempt,
@@ -77,6 +81,7 @@ import {
 } from "@t3tools/contracts";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
+import { routingTarget } from "@t3tools/shared/modelRouting";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -217,6 +222,10 @@ type TerminalTaskStatus = Extract<
 >;
 
 export interface OrchestratorMcpServiceShape {
+  readonly updateModelRouting: (
+    scope: McpInvocationScope,
+    input: ModelRoutingUpdate,
+  ) => Effect.Effect<ModelRouting, OrchestratorMcpFailure>;
   readonly capabilities: (
     scope: McpInvocationScope,
     input?: OrchestratorMcpCapabilitiesInput,
@@ -380,6 +389,61 @@ function visibleModels(provider: ServerProvider, preferences: ModelPreferences) 
   return provider.models
     .filter((model) => model.isCustom || !preferences?.hiddenModels?.includes(model.slug))
     .toSorted((a, b) => rankOf(a) - rankOf(b));
+}
+
+function routingCatalog(
+  providers: readonly ServerProvider[],
+  settings: Settings,
+  adapters: ReadonlySet<ServerProvider["instanceId"]>,
+  projectId?: ProjectId,
+) {
+  const available = providers.filter(
+    (provider) =>
+      (projectId === undefined ||
+        resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId)) &&
+      providerConstraints(provider, adapters.has(provider.instanceId)).length === 0,
+  );
+  return (candidate: ModelRoutingCandidate) => {
+    const provider = available.find((entry) => entry.instanceId === candidate.providerInstanceId);
+    if (!provider) return null;
+    const hidden = settings.providerModelPreferences?.[provider.instanceId]?.hiddenModels;
+    const models = hidden?.length
+      ? provider.models.filter((m) => !hidden.includes(m.slug))
+      : provider.models;
+    return routingTarget({ ...provider, models }, candidate);
+  };
+}
+
+function routingPolicy(
+  routing: ModelRouting,
+  resolve: ReturnType<typeof routingCatalog>,
+  inherited: ModelSelection | undefined,
+) {
+  const choices = (list: readonly ModelRoutingCandidate[]) => {
+    const result = [];
+    for (const candidate of list) {
+      const pick = resolve(candidate);
+      if (!pick) continue;
+      result.push(pick);
+      if (routing.flexible === false) break;
+    }
+    return result;
+  };
+  const defaults = inherited
+    ? [{ providerInstanceId: inherited.instanceId, model: inherited.model }]
+    : [];
+  return {
+    general: choices(routing.general?.length ? routing.general : defaults),
+    ...(routing.light?.length ? { light: choices(routing.light) } : {}),
+    ...(routing.standard?.length ? { standard: choices(routing.standard) } : {}),
+    ...(routing.heavy?.length ? { heavy: choices(routing.heavy) } : {}),
+    guide:
+      "Use the matching tier if present, else general. Prefer the first suitable target. Empty means unavailable. Keep fixed options. For effort set target.options[effort.id] to one level ID by difficulty, stakes, duration and parallelism. Long work differs from hard reasoning. Briefly explain automatic picks in chat once per batch with model and effort." +
+      (routing.mismatchHint === false
+        ? ""
+        : " Flag clearly unsuitable preferences without rewriting them."),
+    ...(routing.rules?.trim() ? { rules: routing.rules.trim() } : {}),
+  };
 }
 
 /**
@@ -3149,6 +3213,50 @@ const make = Effect.gen(function* () {
       return { status, secretRef: secretRef.value };
     }),
 
+    updateModelRouting: Effect.fn("OrchestratorMcpService.updateModelRouting")(function* (
+      scope,
+      { tier, prefer, ...changes },
+    ) {
+      yield* requireCapability(scope);
+      yield* requireThreadScope(scope, "t3_model_routing_update");
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
+      );
+      if (!settings.modelRouting?.enabled) {
+        return yield* failure("capability_denied", "Enable model routing in Settings first.");
+      }
+      if ((tier === undefined) !== (prefer === undefined)) {
+        return yield* failure(
+          "invalid_request",
+          "Pass tier and prefer together. Use [] to inherit.",
+        );
+      }
+      if (tier !== undefined && prefer !== undefined) {
+        const resolve = routingCatalog(
+          yield* loadProviders,
+          settings,
+          yield* loadOrchestrationCapableInstanceIds(),
+        );
+        for (const candidate of prefer) {
+          if (!resolve(candidate)) {
+            return yield* failure(
+              "invalid_request",
+              `Unavailable model or effort for ${candidate.providerInstanceId}/${candidate.model}. Check orchestrator_capabilities. Nothing saved.`,
+            );
+          }
+        }
+      } else if (Object.keys(changes).length === 0) {
+        return settings.modelRouting;
+      }
+      const saved = yield* serverSettings
+        .updateSettings({
+          modelRouting: { ...changes, ...(tier === undefined ? {} : { [tier]: prefer }) },
+        })
+        .pipe(
+          Effect.mapError(() => failure("orchestration_error", "Could not save model routing.")),
+        );
+      return saved.modelRouting ?? {};
+    }),
     capabilities: Effect.fn("OrchestratorMcpService.capabilities")(function* (scope, input = {}) {
       const { parent, limits } = yield* loadCaller(scope, []);
       const cwd = parent === undefined ? undefined : yield* parentWorkspaceCwd(parent);
@@ -3269,6 +3377,21 @@ const make = Effect.gen(function* () {
           ) ?? [],
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
+        ...(settings.modelRouting?.enabled &&
+        (parent !== undefined || scope.client?.linked === true)
+          ? {
+              routingPolicy: routingPolicy(
+                settings.modelRouting,
+                routingCatalog(
+                  providers,
+                  settings,
+                  orchestrationCapableInstanceIds,
+                  parent?.thread.projectId,
+                ),
+                inherited,
+              ),
+            }
+          : {}),
         providers: providers.map((provider) => {
           // Snapshots list instances any project enables; delegate_task checks the caller's project.
           const constraints = providerConstraints(

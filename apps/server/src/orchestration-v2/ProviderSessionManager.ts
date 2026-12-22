@@ -62,6 +62,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
+  type ModelRoutingMode,
   type McpProviderSessionTools,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -587,17 +588,28 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.backgroundCompactionEnabled),
             Effect.orElseSucceed(() => false),
           );
-      // Read per turn, so the feedback instruction follows the setting without a restart.
-      const agentFeedbackMode = Option.isNone(serverSettings)
-        ? Effect.succeed("off" as const)
+      const routingMode = ({ modelRouting }: ServerSettingsValue): ModelRoutingMode | undefined =>
+        modelRouting?.enabled
+          ? modelRouting.mismatchHint === false
+            ? "quiet"
+            : "hint"
+          : undefined;
+      const defaultInstructions = { agentFeedback: "off" } as const;
+      // Running sessions can outlive a settings edit. Pi also needs the mode at process start.
+      const turnInstructions = Option.isNone(serverSettings)
+        ? Effect.succeed(defaultInstructions)
         : serverSettings.value.getSettings.pipe(
-            Effect.map((settings) => settings.agentFeedback.mode),
-            Effect.orElseSucceed(() => "off" as const),
+            Effect.map((settings) => ({
+              agentFeedback: settings.agentFeedback.mode,
+              modelRouting: routingMode(settings),
+            })),
+            Effect.orElseSucceed(() => defaultInstructions),
           );
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
             return {
+              modelRouting: undefined,
               mcpProject: undefined,
               browser: true,
               device: false,
@@ -607,6 +619,7 @@ export const layerWithOptions = (
           return yield* Effect.gen(function* () {
             const settings = yield* serverSettings.value.getSettings;
             settingsRead = settings;
+            const modelRouting = routingMode(settings);
             const thread = yield* projectionStore.getThread(threadId);
             const mcpProject = {
               id: thread.projectId,
@@ -629,6 +642,7 @@ export const layerWithOptions = (
                 : Option.none();
               if (Option.isNone(project))
                 return {
+                  modelRouting,
                   mcpProject,
                   browser: browserOverridden ? false : settings.enableAgentBrowserAccess,
                   device:
@@ -644,6 +658,7 @@ export const layerWithOptions = (
             }
             const effective = resolveProjectSettings(settings, thread.projectId).settings;
             return {
+              modelRouting,
               mcpProject,
               browser: effective.enableAgentBrowserAccess,
               device: settings.enableDeviceSupport && effective.enableAgentDeviceAccess,
@@ -679,6 +694,7 @@ export const layerWithOptions = (
                 return {
                   browser: false,
                   device: false,
+                  modelRouting: undefined,
                   mcpProject: undefined,
                   tools: agentTools([], [...lastKnown, ...threadOff], serversOff),
                 };
@@ -850,6 +866,7 @@ export const layerWithOptions = (
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
+              modelRouting,
               browser: browserToolsAvailable,
               device: deviceToolsAvailable,
               tools,
@@ -909,6 +926,7 @@ export const layerWithOptions = (
                   yield* mcpSessions.set({
                     ...existing,
                     mcpProject,
+                    modelRouting,
                     ...gatewaySignInRequiredFor(threadId),
                     tools: yield* routeThroughGateway(
                       threadId,
@@ -949,6 +967,7 @@ export const layerWithOptions = (
               ...credential.config,
               subagent,
               mcpProject,
+              modelRouting,
               ...gatewaySignInRequiredFor(threadId),
               tools: yield* routeThroughGateway(
                 threadId,
@@ -3050,8 +3069,8 @@ export const layerWithOptions = (
           startTurn: (input) =>
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
-                Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.andThen(turnInstructions),
+                Effect.flatMap((instructions) => runtime.startTurn({ ...input, ...instructions })),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),

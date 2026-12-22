@@ -49,7 +49,14 @@ function task(id: string): OrchestrationV2Subagent {
 }
 
 it("uses the official linked-thread reader without requesting auto-pairing", async () => {
-  const child = task("review");
+  const child = {
+    ...task("review"),
+    modelSelection: {
+      instanceId: root.providerInstanceId,
+      model: "demo-1",
+      options: [{ id: "reasoningEffort", value: "persistent" }],
+    },
+  };
   await using ui = await render(
     <ul>
       <TaskLeaf via={active.environmentId} task={child} />
@@ -57,15 +64,19 @@ it("uses the official linked-thread reader without requesting auto-pairing", asy
   );
   const link = ui.getByRole("link", { name: /查看关联对话/ });
   await expect.element(link).toBeVisible();
+  await expect.element(ui.getByText("demo-1")).toBeVisible();
+  await expect.element(ui.getByText(/Persistent/)).toBeVisible();
   const url = new URL(link.element().getAttribute("href")!, window.location.origin);
   expect(url.pathname).toBe(`/linked/${active.environmentId}/laptop/remote-child`);
   expect(url.searchParams.has("connect")).toBe(false);
   const { remoteChild: _remote, ...localTask } = child;
   await ui.rerender(
     <ul>
-      <TaskLeaf via={active.environmentId} task={localTask} />
+      <TaskLeaf via={active.environmentId} task={{ ...localTask, executedModel: "demo-2" }} />
     </ul>,
   );
   await expect.element(ui.getByText("无独立对话")).toBeVisible();
   expect(ui.container.querySelector("a")).toBeNull();
+  await expect.element(ui.getByText("demo-2")).toBeVisible();
+  expect(ui.container.textContent).not.toContain("Persistent");
 });

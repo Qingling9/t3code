@@ -1,0 +1,183 @@
+import { useNavigate } from "@tanstack/react-router";
+import {
+  AuthProvidersManageScope,
+  type EnvironmentId,
+  type ServerSettings,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+import { useGT } from "gt-react";
+import { BellDotIcon } from "lucide-react";
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { Button } from "../components/ui/button";
+import { useEnvironmentProvidersIgnoringCheckedAt, useEnvironments } from "../state/environments";
+import { serverEnvironment } from "../state/server";
+import { useEnvironmentsWithScope } from "../state/session";
+import { useAtomCommand } from "../state/use-atom-command";
+import {
+  availableModels,
+  nextCheckDelay,
+  observeModels,
+  type DiscoveryState,
+} from "./modelDiscovery";
+
+const decode = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      known: Schema.Array(Schema.String),
+      pending: Schema.Array(Schema.String),
+      accounts: Schema.Array(Schema.String),
+      checkedAt: Schema.Number,
+    }),
+  ),
+);
+const changed = "qh-model-discovery";
+const memory = new Map<string, string>();
+function subscribe(listener: () => void) {
+  window.addEventListener("storage", listener);
+  window.addEventListener(changed, listener);
+  return () => {
+    window.removeEventListener("storage", listener);
+    window.removeEventListener(changed, listener);
+  };
+}
+function snapshot(key: string) {
+  try {
+    return memory.get(key) ?? window.localStorage.getItem(key);
+  } catch {
+    return memory.get(key) ?? null;
+  }
+}
+function read(raw: string | null): DiscoveryState {
+  const result = decode(raw);
+  return result._tag === "Some"
+    ? result.value
+    : { accounts: [], known: [], pending: [], checkedAt: 0 };
+}
+function update(key: string, apply: (state: DiscoveryState) => DiscoveryState) {
+  const state = read(snapshot(key));
+  const next = apply(state);
+  if (next === state) return;
+  const serialized = JSON.stringify(next);
+  try {
+    window.localStorage.setItem(key, serialized);
+    memory.delete(key);
+  } catch {
+    memory.set(key, serialized);
+  }
+  window.dispatchEvent(new Event(changed));
+}
+
+export function useModelDiscoveries(environmentId: EnvironmentId, settings: ServerSettings) {
+  const providers = useEnvironmentProvidersIgnoringCheckedAt().get(environmentId);
+  const key = `qh.model-discovery.v1.${environmentId}`;
+  const raw = useSyncExternalStore(
+    subscribe,
+    () => snapshot(key),
+    () => null,
+  );
+  const state = read(raw);
+  const models = availableModels(providers ?? [], settings);
+  const pending = new Set(state.pending);
+  const unread = models.filter((model) => pending.has(model.key));
+  return {
+    key,
+    models,
+    unread,
+    checkedAt: state.checkedAt,
+    ignore: (id: string) =>
+      update(key, (current) => ({
+        ...current,
+        pending: current.pending.filter((item) => item !== id),
+      })),
+  };
+}
+
+function EnvironmentNotice({
+  environmentId,
+  settings,
+  canRefresh,
+  label,
+}: {
+  environmentId: EnvironmentId;
+  settings: ServerSettings;
+  canRefresh: boolean;
+  label: string;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
+  const { key, models, unread, checkedAt } = useModelDiscoveries(environmentId, settings);
+  const hours = settings.modelRouting?.checkHours ?? 10;
+  const general = settings.modelRouting?.general;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record successful catalogs locally, never in agent settings or on the wire.
+  useEffect(() => {
+    if (!models.length) return;
+    update(key, (current) => {
+      const next = observeModels(current, models);
+      const pending = next.pending.filter(
+        (id) => !general?.some((c) => JSON.stringify([c.providerInstanceId, c.model]) === id),
+      );
+      if (pending.length === next.pending.length && next.checkedAt) return next;
+      return { ...next, pending, checkedAt: next.checkedAt || Date.now() };
+    });
+  }, [key, models, general]);
+  const check = useEffectEvent(() => {
+    if (!canRefresh || !hours) return;
+    const now = Date.now();
+    if (nextCheckDelay(read(snapshot(key)).checkedAt, hours, now) !== 0) return;
+    update(key, (current) => ({ ...current, checkedAt: now }));
+    void refresh({ environmentId, input: { refreshModels: true, fresh: true } });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck when a sleeping client wakes, and release the timer on disconnect.
+  useEffect(() => {
+    if (!canRefresh || !checkedAt) return;
+    const delay = nextCheckDelay(checkedAt, hours, Date.now());
+    if (delay === null) return;
+    const timeout = window.setTimeout(() => check(), delay);
+    const onFocus = () => check();
+    window.addEventListener("focus", onFocus);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("focus", onFocus);
+    };
+  }, [canRefresh, checkedAt, hours]);
+  if (!unread.length) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      title={[label, ...unread.map((m) => m.name)].join(" · ")}
+      onClick={() =>
+        void navigate({
+          to: "/settings/threads",
+          search: { machine: environmentId, project: undefined, checkout: undefined },
+          hash: "model-routing",
+        })
+      }
+    >
+      <BellDotIcon className="size-3.5 text-primary" />
+      <span className="truncate">
+        {gt`New models (${{ count: unread.length }})`} · {unread[0]?.name}
+      </span>
+    </Button>
+  );
+}
+
+export function ModelDiscoveryNotice() {
+  const { environments } = useEnvironments();
+  const allowed = useEnvironmentsWithScope(environments, AuthProvidersManageScope);
+  return environments.map(({ environmentId, serverConfig, connection, label }) =>
+    connection.phase === "connected" &&
+    serverConfig?.environment.capabilities.modelRouting &&
+    serverConfig.settings.modelRouting?.enabled &&
+    serverConfig.settings.modelRouting.checkHours !== 0 ? (
+      <EnvironmentNotice
+        key={environmentId}
+        environmentId={environmentId}
+        label={label}
+        settings={serverConfig.settings}
+        canRefresh={allowed.has(environmentId)}
+      />
+    ) : null,
+  );
+}

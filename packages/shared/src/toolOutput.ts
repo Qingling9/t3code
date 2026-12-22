@@ -1,4 +1,6 @@
+import * as Schema from "effect/Schema";
 import {
+  ModelSuggestion,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts";
@@ -65,6 +67,7 @@ interface CompactToolOutput {
   guides?: Array<{ outcome: "started" | "running" | "failed" }>;
   checks?: Array<{ rerun: boolean }>;
   sentMessage?: string;
+  modelSuggestion?: ModelSuggestion;
   homeWidgetId?: string;
 }
 
@@ -152,6 +155,8 @@ function readEntries<T>(
   return entries;
 }
 
+const decodeModelSuggestion = Schema.decodeUnknownOption(ModelSuggestion);
+
 export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,
@@ -170,6 +175,10 @@ export function compactDynamicToolOutput(
     for (const key of ["threadId", "messageId", "taskId", "scheduledTaskId"] as const) {
       const id = boundedId(data[key]);
       if (id !== undefined) output[key] = id;
+    }
+    if (data.modelSuggestion !== undefined) {
+      const decoded = decodeModelSuggestion(data.modelSuggestion);
+      if (decoded._tag === "Some") output.modelSuggestion = decoded.value;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";
     for (const key of ["linkedCount", "unlinkedCount"] as const) {
@@ -287,14 +296,16 @@ export function htmlRenderFromToolItem(item: {
   return output?.isError ? undefined : output?.htmlRender;
 }
 
-/** The text `send_to_user` showed the user, which clients render as the agent's own words. */
+/** The user-facing text of a tool reply, including the fallback for clients without suggestion cards. */
 export function sentMessageFromToolItem(item: {
   readonly toolName: string | null | undefined;
   readonly output?: unknown;
 }): string | undefined {
+  const tool = resolveT3McpToolId(item.toolName);
   if (
     item.toolName !== OPENCODE_CODE_MODE_TOOL_NAME &&
-    resolveT3McpToolId(item.toolName) !== SEND_TO_USER_TOOL_NAME
+    tool !== SEND_TO_USER_TOOL_NAME &&
+    tool !== "t3_suggest_model"
   ) {
     return undefined;
   }

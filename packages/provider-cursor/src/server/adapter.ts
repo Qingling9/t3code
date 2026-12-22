@@ -1043,6 +1043,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
         const told = yield* Ref.make<{
           readonly agent: string;
           readonly orchestration: boolean;
+          readonly modelRouting?: McpProviderSession.ModelRoutingMode | undefined;
           readonly device: boolean;
           readonly browser: boolean;
           readonly backgroundWait: boolean;
@@ -2895,6 +2896,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
           hasBrowserTools: boolean,
           delivered: {
             readonly orchestration: boolean;
+            readonly modelRouting?: McpProviderSession.ModelRoutingMode | undefined;
             readonly device: boolean;
             readonly browser: boolean;
             readonly backgroundWait: boolean;
@@ -2919,7 +2921,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
             hasT3Mcp: mcpServers !== undefined,
             hasDeviceTools,
             hasBrowserTools,
-            orchestrationDelivered: delivered.orchestration,
+            modelRouting: turnInput.modelRouting,
+            orchestrationDelivered:
+              delivered.orchestration && delivered.modelRouting === turnInput.modelRouting,
             deviceInstructionsDelivered: delivered.device,
             browserInstructionsDelivered: delivered.browser,
             providerInstructions: CURSOR_BACKGROUND_WAIT_INSTRUCTIONS,
@@ -3173,6 +3177,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
               yield* Ref.set(told, {
                 agent: agent.nativeThreadId,
                 orchestration: !compacted && (delivered.orchestration || mcpServers !== undefined),
+                modelRouting: turnInput.modelRouting,
                 device: !compacted && hasDeviceTools,
                 browser: !compacted && hasBrowserTools,
                 backgroundWait:

@@ -48,6 +48,7 @@ import type * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import type * as Stream from "effect/Stream";
 
+import type { ModelRoutingMode } from "./mcpSession.ts";
 import type {
   ProviderSelectionTransitionInput,
   ProviderSelectionTransitionPlan,
@@ -646,6 +647,7 @@ export interface ProviderAdapterEnsureThreadInput {
 
 export interface ProviderAdapterTurnInput {
   readonly agentFeedback?: AgentFeedbackMode;
+  readonly modelRouting?: ModelRoutingMode | undefined;
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: ThreadId;
   readonly runId: RunId;

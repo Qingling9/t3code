@@ -190,6 +190,7 @@ describe("CodexAdapter runtime policy", () => {
           for (const reasoningEffort of [undefined, "high"] as const) {
             const params = yield* CodexAdapter.buildCodexTurnStartParams({
               nativeThreadId: "native-mode-switch",
+              modelRouting: "hint",
               codexInput: [{ type: "text", text: "test" }],
               runtimePolicy: { runtimeMode: "full-access", interactionMode, cwd: null },
               modelSelection: {
@@ -213,6 +214,12 @@ describe("CodexAdapter runtime policy", () => {
             // Some Responses providers reject `detailed`; `auto` is the most detailed a model supports.
             assert.equal(params.summary, "auto");
             assert.equal(params.additionalContext !== undefined, hasT3Mcp === true);
+            if (hasT3Mcp) {
+              assert.include(
+                params.additionalContext?.["t3_code_orchestration_01"]?.value ?? "",
+                "routingPolicy",
+              );
+            }
           }
         }
       }),

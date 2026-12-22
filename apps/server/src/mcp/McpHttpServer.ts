@@ -338,11 +338,17 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const settingsFlags = serverSettings.getSettings.pipe(
     Effect.map((settings) => ({
       agentFeedback: settings.agentFeedback.mode,
+      modelRouting: settings.modelRouting?.enabled
+        ? settings.modelRouting.mismatchHint === false
+          ? ("quiet" as const)
+          : ("hint" as const)
+        : undefined,
       workflows: settings.workflowsEnabled,
       threadGroups: settings.threadGroupsEnabled,
     })),
     Effect.orElseSucceed(() => ({
       agentFeedback: "off" as const,
+      modelRouting: undefined,
       workflows: false,
       threadGroups: false,
     })),
@@ -469,7 +475,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     );
     if (asked === undefined) return invalidModeLimit;
     const limited = McpInvocationContext.withRuntimeModeCeiling(asked, runtimeModeCeiling);
-    const { agentFeedback, workflows, threadGroups } = yield* settingsFlags;
+    const { agentFeedback, modelRouting, workflows, threadGroups } = yield* settingsFlags;
     if (limited.client?.linked === true && linksDisabled !== undefined) {
       return linkedEnvironmentsOff;
     }
@@ -485,6 +491,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
           : undefined,
       linkedEnvironments: linksDisabled === undefined,
       agentFeedback,
+      modelRouting,
       workflows,
       threadGroups,
       origin,
@@ -1627,7 +1634,11 @@ export const layerPreviewToolkit = Layer.mergeAll(
 export const layerOrchestratorToolkit = servedToolkitRegistration(
   OrchestratorToolkit,
   OrchestratorHandlers.layer,
-).pipe(Layer.provide(OrchestratorMcpService.layer), Layer.provide(ThreadMetadataMcpService.layer));
+).pipe(
+  Layer.provide(OrchestratorMcpService.layer),
+  Layer.provide(ThreadMetadataMcpService.layer),
+  Layer.provide(ThreadCommandExecutor.layer),
+);
 
 export const layerThreadToolkit = servedToolkitRegistration(ThreadToolkit, ThreadHandlers.layer);
 const layerWorkflowToolkit = servedToolkitRegistration(WorkflowToolkit, WorkflowHandlers.layer);

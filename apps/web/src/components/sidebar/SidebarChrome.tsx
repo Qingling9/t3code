@@ -44,6 +44,7 @@ import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUp
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { ModelDiscoveryNotice } from "../../custom/ModelDiscoveryNotice";
 import { SidebarQuotaWidget } from "../../custom/SidebarQuotaWidget";
 import { CustomBuildStamp } from "../../custom/CustomBuildStamp";
 import { QhOfficialNotice } from "../../custom/QhOfficialNotice";
@@ -347,6 +348,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
   return (
     <SidebarFooter className="@container">
       {isElectron && update?.enabled && <QhOfficialNotice version={update.currentVersion} />}
+      <ModelDiscoveryNotice />
       <SidebarQuotaWidget />
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">

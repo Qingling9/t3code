@@ -8,6 +8,7 @@ import {
   isProviderNativeSubagentThread,
   MessageId,
   type ModelSelection,
+  OrchestratorMcpCapabilitiesResult,
   OrchestratorMcpDelegateTaskResult,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadSendResult,
@@ -77,6 +78,7 @@ const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadRes
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
+const decodeCapabilities = Schema.decodeUnknownEffect(OrchestratorMcpCapabilitiesResult);
 const decodeThreadInterruptResult = Schema.decodeUnknownEffect(
   OrchestratorMcpThreadInterruptResult,
 );
@@ -304,20 +306,108 @@ describe("orchestrator MCP toolkit", () => {
               Effect.provideService(McpSchema.McpServerClient, client),
             );
 
-        const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
-        const delegatedCall = yield* invoke("delegate_task", {
-          task: delegatedPrompt,
-          target: {
-            providerInstanceId: codexInstanceId,
-            model: codexModel,
-          },
-          mode: "async",
-          clientRequestId: "delegate-codex-replay-1",
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const routingTool = "t3_model_routing_update";
+        const enabled = { ...invocation, modelRouting: "hint" as const };
+        const preference = { providerInstanceId: codexInstanceId, model: codexModel };
+        expect(String(yield* invoke(routingTool, {}).pipe(Effect.flip))).toContain("not found");
+        yield* settings.updateSettings({ modelRouting: { enabled: true, light: [preference] } });
+        const suggestion = { ...preference, reason: "Narrow scope" };
+        const advice = yield* invoke("t3_suggest_model", suggestion, enabled);
+        expect(advice.structuredContent).toMatchObject({ modelSuggestion: suggestion });
+        const limited = { ...enabled, runtimeModeCeiling: "approval-required" as const };
+        const adviceOnly = yield* invoke("t3_suggest_model", suggestion, limited);
+        expect(adviceOnly.structuredContent).toMatchObject({ modelSuggestion: suggestion });
+        const blocked = yield* invoke(routingTool, { rules: "Denied" }, limited).pipe(Effect.flip);
+        expect(String(blocked)).toContain("not found");
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make("command:mcp-replay-parent:restrict-routing"),
+          threadId: parentThreadId,
+          runtimeMode: "approval-required",
         });
+        const restricted = yield* invoke(routingTool, { rules: "Denied" }, enabled);
+        expect(restricted.isError).toBe(true);
+        expect(JSON.stringify(restricted.content)).toContain("capability_denied");
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          commandId: CommandId.make("command:mcp-replay-parent:restore-routing"),
+          threadId: parentThreadId,
+          runtimeMode: "full-access",
+        });
+        expect(
+          String(
+            yield* invoke("t3_suggest_model", suggestion, {
+              ...enabled,
+              modelRouting: "quiet",
+            }).pipe(Effect.flip),
+          ),
+        ).toContain("not found");
+        expect((yield* settings.getSettings).modelRouting).toEqual({
+          enabled: true,
+          light: [preference],
+        });
+        const saved = yield* invoke(
+          routingTool,
+          { tier: "general", prefer: [preference] },
+          enabled,
+        );
+        expect(saved.structuredContent).toMatchObject({
+          light: [preference],
+          general: [preference],
+        });
+        const invalid = yield* invoke(
+          routingTool,
+          {
+            tier: "heavy",
+            prefer: [{ ...preference, effort: "unknown" }],
+            rules: "Invalid change",
+          },
+          enabled,
+        );
+        expect(invalid.isError).toBe(true);
+        expect((yield* settings.getSettings).modelRouting).toEqual(saved.structuredContent);
+        const denied = yield* invoke(
+          routingTool,
+          { rules: "Denied" },
+          {
+            ...enabled,
+            thread: undefined,
+            client: { sessionId: "reader", label: "Reader", access: "read-only" },
+          },
+        ).pipe(Effect.flip);
+        expect(String(denied)).toContain("not found");
+        expect((yield* invoke(routingTool, {}, enabled)).structuredContent).toEqual(
+          saved.structuredContent,
+        );
+        const routed = yield* decodeCapabilities(
+          (yield* invoke("orchestrator_capabilities", {}, enabled)).structuredContent,
+        );
+        expect(routed.routingPolicy?.general[0]?.target).toEqual(preference);
+        const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
+        const delegatedCall = yield* invoke(
+          "delegate_task",
+          {
+            task: delegatedPrompt,
+            target: routed.routingPolicy?.general[0]?.target,
+            mode: "async",
+            clientRequestId: "delegate-codex-replay-1",
+          },
+          enabled,
+        );
         const delegatedStart = yield* decodeDelegateTaskResult(
           delegatedCall.structuredContent,
         ).pipe(Effect.orDie);
         expect(delegatedStart.childRunId).not.toBeNull();
+        yield* invoke(routingTool, { enabled: false }, enabled);
+        expect((yield* settings.getSettings).modelRouting).toEqual({
+          enabled: false,
+          light: [preference],
+          general: [preference],
+        });
+        expect(
+          (yield* invoke("orchestrator_capabilities", {})).structuredContent,
+        ).not.toHaveProperty("routingPolicy");
         yield* orchestrator
           .streamStoredEventsFrom({
             threadId: parentThreadId,

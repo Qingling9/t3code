@@ -1269,11 +1269,12 @@ describe("HTML renders in the timeline", () => {
     const send = (
       status: OrchestrationV2TurnItem["status"],
       output?: unknown,
+      toolName = "mcp__t3-code__send_to_user",
     ): OrchestrationV2TurnItem => ({
       ...base("render", 2),
       status,
       type: "dynamic_tool",
-      toolName: "mcp__t3-code__send_to_user",
+      toolName,
       input: { message: sentMessage },
       ...(output === undefined ? {} : { output }),
     });
@@ -1285,6 +1286,8 @@ describe("HTML renders in the timeline", () => {
     });
     expect(rowsFor(entries, false)).toEqual(["message", "turn-fold", "sent-message", "message"]);
     expect(turn(send("running")).some((entry) => entry.kind === "sent-message")).toBe(false);
+    const advice = send("completed", { sentMessage }, "mcp__t3-code__t3_suggest_model");
+    expect(turn(advice).some((entry) => entry.kind === "sent-message")).toBe(false);
   });
 
   it("hosts a captured MCP app after its tool row, from any provider's tool", () => {

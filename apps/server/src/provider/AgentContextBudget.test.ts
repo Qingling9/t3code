@@ -312,13 +312,14 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");
 
-const claudeSystemAppend = () => {
+const claudeSystemAppend = (modelRouting?: "hint" | "quiet") => {
   const { systemPrompt } = makeClaudeQueryOptions({
     modelSelection: {
       instanceId: ProviderInstanceId.make(CLAUDE_PROVIDER),
       model: "claude-opus-5-5",
     },
     nativeThreadId: "context-budget",
+    modelRouting,
     resume: false,
     cwd: null,
     mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/mcp" } },
@@ -326,17 +327,30 @@ const claudeSystemAppend = () => {
   return typeof systemPrompt === "object" && "append" in systemPrompt ? systemPrompt.append : "";
 };
 
-const codexAdditionalContext = () =>
+const codexAdditionalContext = (modelRouting?: "hint" | "quiet") =>
   Object.values(
     buildCodexAdditionalContext(
       { model: "gpt-6.1-sol", modelName: "GPT-6.1 Sol", reasoningEffort: "high" },
-      { browser: true, device: true },
+      { browser: true, device: true, modelRouting },
     ),
   )
     .map((entry) => entry.value)
     .join("");
 
 it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
+  it("keeps the routing prompt within the original Codex and Claude budgets", () => {
+    for (const build of [codexAdditionalContext, claudeSystemAppend]) {
+      const original = build();
+      expect(original).not.toContain("routingPolicy");
+      for (const mode of ["hint", "quiet"] as const) {
+        const prompt = build(mode);
+        expect(prompt).toContain("routingPolicy");
+        expect(prompt.includes("clear mismatch")).toBe(mode === "hint");
+        expect(utf8Bytes(prompt)).toBeLessThanOrEqual(utf8Bytes(original));
+      }
+    }
+  });
+
   // Claude Code loads these tools up front instead of behind ToolSearch, outside this budget.
   it.effect(
     "only t3_background_wait, request_secret, and send_to_user ask Claude Code to load them up front",

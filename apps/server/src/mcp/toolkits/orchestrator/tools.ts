@@ -1,4 +1,7 @@
 import {
+  ModelRouting,
+  ModelRoutingUpdate,
+  ModelSuggestion,
   OrchestratorMcpCapabilitiesInput,
   OrchestratorMcpCapabilitiesResult,
   OrchestrationV2StopWorkflowInput,
@@ -46,6 +49,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
+import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
@@ -90,6 +94,34 @@ const OrchestratorCapabilitiesTool = Tool.make("orchestrator_capabilities", {
   .annotate(Tool.Readonly, true)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true);
+
+const ModelSuggestionTool = Tool.make("t3_suggest_model", {
+  description:
+    "Suggest an available model or effort for this chat once. Give a short reason. No settings change or pause.",
+  parameters: ModelSuggestion,
+  success: Schema.Struct({ modelSuggestion: ModelSuggestion, sentMessage: Schema.String }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Suggest a model or effort")
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.modelSuggestionsEnabled);
+
+const ModelRoutingTool = Tool.make("t3_model_routing_update", {
+  description:
+    "Read with {}. Only on user request, set dispatch preferences here. Order prefer in general or override one tier ([] resets). Use catalog ids, * for a numeric version. Omit effort for automatic. Report changes.",
+  parameters: ModelRoutingUpdate,
+  success: ModelRouting,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies: [...dependencies, ThreadCommandExecutor.ThreadCommandExecutor],
+})
+  .annotate(Tool.Title, "Model routing preferences")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.modelRoutingEnabled);
 
 const DelegateTaskTool = Tool.make("delegate_task", {
   description:
@@ -398,6 +430,8 @@ const EnvironmentUnlinkTool = Tool.make("t3_environment_unlink", {
 
 export const OrchestratorToolkit = Toolkit.make(
   OrchestratorCapabilitiesTool,
+  ModelRoutingTool,
+  ModelSuggestionTool,
   DelegateTaskTool,
   TaskStatusTool,
   TaskCancelTool,

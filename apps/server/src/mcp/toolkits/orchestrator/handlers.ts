@@ -2,6 +2,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts";
 import { OrchestratorToolkit } from "./tools.ts";
 import * as Effect from "effect/Effect";
 
+import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../../../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
@@ -32,6 +33,27 @@ const handlers = {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
       return yield* service.capabilities(scope, input);
+    }),
+  ),
+  t3_suggest_model: McpToolAccess.actsAsCaller((input) =>
+    Effect.succeed({
+      modelSuggestion: input,
+      sentMessage: [input.model, input.effort, input.reason].filter(Boolean).join(" · "),
+    }),
+  ),
+  t3_model_routing_update: McpToolAccess.writesEnvironment((input, check) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        // Check the current turn and its permissions again after taking the thread lock.
+        yield* check;
+        return yield* service.updateModelRouting(scope, input);
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
     }),
   ),
   delegate_task: McpToolAccess.actsAsCaller((input) =>

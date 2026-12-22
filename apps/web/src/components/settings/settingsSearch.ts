@@ -371,6 +371,14 @@ const SETTINGS_SEARCH_ITEMS = [
     environmentOnly: true,
   },
   {
+    id: "model-routing",
+    title: msg("Model routing"),
+    to: "/settings/threads",
+    scope: "environment-defaults",
+    searchTerms: [msg("subagents model priority reasoning effort")],
+    environmentOnly: true,
+  },
+  {
     id: "default-permissions",
     title: msg("Permissions"),
     to: "/settings/threads",

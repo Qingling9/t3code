@@ -2347,7 +2347,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
       },
     ];
 
-    const capabilitiesWith = (search?: string, providers = catalog) =>
+    const capabilitiesWith = (
+      search?: string,
+      providers = catalog,
+      settings?: TestServerSettingsInput,
+    ) =>
       Effect.gen(function* () {
         const service = yield* OrchestratorMcpService.OrchestratorMcpService;
         return yield* service.capabilities(scope, search === undefined ? {} : { search });
@@ -2362,6 +2366,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               providerModelPreferences: {
                 [opencodeInstanceId]: { hiddenModels: ["oc/m02"], modelOrder: ["oc/m12"] },
               },
+              ...settings,
             },
             providers,
             adapterInstanceIds: [codexInstanceId, opencodeInstanceId],
@@ -2376,6 +2381,92 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           }),
         ),
       );
+
+    it.effect(
+      "routes across the full visible catalog, never substituting a mode or prompt option",
+      () =>
+        Effect.gen(function* () {
+          assert.isUndefined((yield* capabilitiesWith()).routingPolicy);
+          const provider = catalog[1]!;
+          const available = {
+            ...provider,
+            models: [
+              ...provider.models,
+              model("oc/m99-preview"),
+              model("oc/m13", {
+                capabilities: {
+                  optionDescriptors: [
+                    {
+                      type: "select",
+                      role: "mode",
+                      id: "effort",
+                      label: "Mode",
+                      options: [{ id: "high", label: "Unsupervised" }],
+                    },
+                    {
+                      type: "select",
+                      role: "reasoning",
+                      id: "think",
+                      label: "Thinking",
+                      options: [
+                        { id: "high", label: "High" },
+                        { id: "extra", label: "Extra" },
+                        { id: "long", label: "Long", description: "Ongoing work" },
+                      ],
+                    },
+                  ],
+                },
+              }),
+            ],
+          };
+          const oc = { providerInstanceId: opencodeInstanceId, model: "oc/m*" };
+          const codex = { providerInstanceId: codexInstanceId, model: "gpt-6" };
+          const settings = {
+            providerInstances: {
+              [opencodeInstanceId]: { driver: ProviderDriverKind.make("opencode"), enabled: true },
+            },
+            modelRouting: {
+              enabled: true,
+              general: [oc, codex],
+              light: [{ ...oc, model: "oc/m02" }, codex],
+              standard: [{ ...codex, effort: "high" }],
+              heavy: [oc, codex],
+            },
+          };
+          const routed = yield* capabilitiesWith("sol", [catalog[0]!, available], settings);
+          const gpt = { target: codex, effort: { id: "effort", levels: { low: "Fast." } } };
+          const other = {
+            target: { ...oc, model: "oc/m13" },
+            effort: { id: "think", levels: { high: "High", extra: "Extra", long: "Ongoing work" } },
+          };
+          assert.deepEqual(routed.routingPolicy?.general, [other, gpt]);
+          assert.deepEqual(routed.routingPolicy?.light, [gpt]);
+          assert.deepEqual(routed.routingPolicy?.standard, []);
+          assert.deepEqual(routed.routingPolicy?.heavy, [other, gpt]);
+          const fixed = yield* capabilitiesWith(undefined, [catalog[0]!, available], {
+            ...settings,
+            modelRouting: {
+              enabled: true,
+              flexible: false,
+              general: [{ ...oc, effort: "long" }, codex],
+            },
+          });
+          assert.deepEqual(fixed.routingPolicy?.general, [
+            { target: { ...other.target, options: { think: "long" } } },
+          ]);
+          assert.isUndefined(fixed.routingPolicy?.heavy);
+          const signedOut = { ...available, auth: { status: "unauthenticated" as const } };
+          const fallback = yield* capabilitiesWith(undefined, [catalog[0]!, signedOut], settings);
+          assert.deepEqual(fallback.routingPolicy?.heavy, [gpt]);
+          const disabled = yield* capabilitiesWith(undefined, [catalog[0]!, available], {
+            ...settings,
+            projectSettingsOverrides: {
+              [projectId]: { providerInstances: { [opencodeInstanceId]: { enabled: false } } },
+            },
+          });
+          assert.deepEqual(disabled.routingPolicy?.heavy, [gpt]);
+        }),
+    );
 
     const listing = (capabilities: OrchestratorMcpCapabilitiesResult) =>
       capabilities.providers.map((provider) => ({
@@ -4146,6 +4237,27 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const override = [{ id: "reasoningEffort", value: "max" }] as const;
         const cases = [
           {
+            name: "a routed target dispatches the actual Antigravity option without parent options",
+            settings: {
+              providerInstances: {
+                [antigravityId]: { driver: ProviderDriverKind.make("antigravity"), enabled: true },
+              },
+              modelRouting: {
+                enabled: true,
+                heavy: [
+                  { providerInstanceId: peerId, model: "retired" },
+                  { providerInstanceId: antigravityId, model: "gemini-*-neon" },
+                ],
+              },
+            },
+            routed: true,
+            expected: {
+              instanceId: antigravityId,
+              model: "gemini-4-neon",
+              options: [{ id: "thought_level", value: "high" }],
+            },
+          },
+          {
             name: "partial override",
             target: { options: override },
             expected: { ...inherited, options: [...override, inherited.options[1]] },
@@ -4361,7 +4473,16 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             assert.deepEqual(capabilities.inheritedOptions, inherited.options);
             yield* service.delegateTask(scope, {
               task: "Review the change.",
-              target: yield* decodeTarget(testCase.target),
+              target: yield* decodeTarget(
+                "routed" in testCase
+                  ? {
+                      ...capabilities.routingPolicy?.heavy?.[0]?.target,
+                      options: {
+                        [capabilities.routingPolicy?.heavy?.[0]?.effort?.id ?? "missing"]: "high",
+                      },
+                    }
+                  : testCase.target,
+              ),
               mode: "async",
               clientRequestId: testCase.name,
             });

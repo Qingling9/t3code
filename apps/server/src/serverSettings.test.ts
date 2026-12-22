@@ -156,9 +156,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
             [provider]: { hiddenModels: ["astra"], modelOrder: ["sol"] },
           },
         };
+        const modelRouting = {
+          enabled: true,
+          light: [{ providerInstanceId: provider, model: "sol" }],
+          heavy: [{ providerInstanceId: provider, model: "astra-*", effort: "high" }],
+        };
         const changes = yield* service.subscribeChanges;
-        yield* service.updateSettings(patch);
+        yield* service.updateSettings({ ...patch, modelRouting });
         const received = Option.getOrThrow(yield* Stream.runHead(changes));
+        assert.deepEqual(received.modelRouting, modelRouting);
         assert.deepEqual(received.favorites, patch.favorites);
         assert.deepEqual(received.providerModelPreferences, patch.providerModelPreferences);
         const saved = yield* decodeServerSettingsJson(
@@ -166,6 +172,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         );
         assert.deepEqual(saved.favorites, patch.favorites);
         assert.deepEqual(saved.providerModelPreferences, patch.providerModelPreferences);
+        assert.deepEqual(saved.modelRouting, modelRouting);
+        yield* service.updateSettings({ modelRouting: { enabled: false, light: [] } });
         const hidden = yield* service.updateSettings({
           setModelsHidden: [{ provider, model: "sol", hidden: true }],
         });
@@ -190,6 +198,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         const migrated = yield* service.updateSettings({ migrateModelPreferences: patch });
         assert.deepEqual(migrated.favorites, []);
         assert.deepEqual(migrated.providerModelPreferences, {});
+        assert.deepEqual(migrated.modelRouting, { ...modelRouting, enabled: false, light: [] });
       }),
     ).pipe(Effect.provide(layerServerSettings())),
   );

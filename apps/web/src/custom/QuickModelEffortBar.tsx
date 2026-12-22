@@ -349,18 +349,19 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
             item.instanceId === props.selectedInstanceId &&
             item.option.slug === props.selectedModel;
           const isDisabled = props.disabled || Boolean(item.disabledReason);
+          const shortcutLabel = item.disabledReason
+            ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: item.disabledReason }}）`
+            : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
           return (
             <SharedTooltipTrigger
               key={`${item.instanceId}:${item.option.slug}`}
-              label={
-                item.disabledReason
-                  ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: item.disabledReason }}）`
-                  : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`
-              }
+              label={shortcutLabel}
               render={<span className="inline-flex max-w-full" />}
             >
               <button
                 type="button"
+                aria-label={shortcutLabel}
+                aria-pressed={isActive}
                 disabled={isDisabled}
                 onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
                 className={cn(

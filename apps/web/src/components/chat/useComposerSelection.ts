@@ -135,7 +135,11 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const onProviderModelSelect = (
     instanceId: ProviderInstanceId,
     model: string,
-    options?: { focusComposer?: boolean },
+    options?: {
+      focusComposer?: boolean;
+      exact?: boolean;
+      suggestedEffort?: { id: string; value: string } | undefined;
+    },
   ) => {
     if (!activeThread) return;
     cancelHeldComposerSend(composerTargetKey(composerDraftTarget));
@@ -181,6 +185,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           activeThread.modelSelection.model === model,
       },
     );
+    if (options?.exact && resolvedModel !== model) return;
     const storedDraft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draft = draftModelSelectionApplies(storedDraft, threadHasStarted(activeThread))
       ? storedDraft
@@ -193,7 +198,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
     if (
       !resolvedModel ||
-      (instanceId === shownInstanceId &&
+      (!options?.suggestedEffort &&
+        instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
@@ -218,8 +224,16 @@ export function useComposerSelection(input: ComposerSelectionInput) {
             )
           ? threadSelection.options
           : undefined;
+    const effort = options?.suggestedEffort;
+    const baseOptions =
+      effort && shownSelection.instanceId === instanceId && shownSelection.model === resolvedModel
+        ? shownSelection.options
+        : pickOptions;
+    const nextOptions = effort
+      ? [...(baseOptions ?? []).filter((option) => option.id !== effort.id), effort]
+      : pickOptions;
     const nextModelSelection = normalizeSelectionOptions(
-      createModelSelection(instanceId, resolvedModel, pickOptions),
+      createModelSelection(instanceId, resolvedModel, nextOptions),
       entry?.driver,
       entry?.models.find((candidate) => candidate.slug === resolvedModel)?.capabilities,
     );
@@ -246,7 +260,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       explicit: true,
       replaceOptions: true,
     });
-    setStickyComposerModelSelection(nextModelSelection);
+    if (!options?.exact) setStickyComposerModelSelection(nextModelSelection);
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };

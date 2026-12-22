@@ -1,3 +1,4 @@
+import { ModelEffortLabel } from "../../custom/ModelEffortLabel";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -404,16 +405,23 @@ function RemoteSubagentRow(props: {
           />
         }
         meta={
-          preview ? (
-            <span
-              className={cn(
-                "min-w-0 flex-1 truncate",
-                row.status === "failed" ? "text-destructive/90" : "text-muted-foreground/85",
-              )}
-            >
-              {preview}
-            </span>
-          ) : null
+          <>
+            <ModelEffortLabel
+              selection={childShell?.modelSelection ?? subagent.modelSelection}
+              model={subagent.model}
+              executed={subagent.executedModel}
+            />
+            {preview ? (
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  row.status === "failed" ? "text-destructive/90" : "text-muted-foreground/85",
+                )}
+              >
+                {preview}
+              </span>
+            ) : null}
+          </>
         }
         updatedAt={!row.active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
         triggerProps={opener ? trigger(opener.open, { panel: opener.mode === "linked" }) : null}
@@ -571,16 +579,27 @@ function SubagentRowItem(props: {
                   </span>
                 }
                 meta={
-                  detail ? (
-                    <span
-                      className={cn(
-                        "min-w-0 flex-1 truncate",
-                        memberFailed ? "text-destructive/90" : "text-muted-foreground/85",
-                      )}
-                    >
-                      {detail}
-                    </span>
-                  ) : null
+                  <>
+                    <ModelEffortLabel
+                      model={member.model}
+                      selection={
+                        providerInstanceId
+                          ? workflowMemberModelSelection(member, providerInstanceId)
+                          : undefined
+                      }
+                      provider={provider}
+                    />
+                    {detail ? (
+                      <span
+                        className={cn(
+                          "min-w-0 flex-1 truncate",
+                          memberFailed ? "text-destructive/90" : "text-muted-foreground/85",
+                        )}
+                      >
+                        {detail}
+                      </span>
+                    ) : null}
+                  </>
                 }
                 triggerProps={openTrigger(memberThreadId)}
                 tooltip={
@@ -665,27 +684,31 @@ function SubagentRowItem(props: {
           />
         }
         meta={
-          modelLabel || branchLabel || preview ? (
-            <>
-              {modelLabel ? <span className="shrink-0">{modelLabel}</span> : null}
-              {branchLabel ? (
-                <span className="inline-flex min-w-0 max-w-28 shrink-0 items-center gap-0.5 font-mono">
-                  <GitBranchIcon aria-hidden className="size-2.5 shrink-0" />
-                  <MiddleTruncate value={branchLabel} showTitle={false} />
-                </span>
-              ) : null}
-              {preview ? (
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 truncate",
-                    failed ? "text-destructive/90" : "text-muted-foreground/85",
-                  )}
-                >
-                  {modelLabel || branchLabel ? `· ${preview}` : preview}
-                </span>
-              ) : null}
-            </>
-          ) : null
+          <>
+            <ModelEffortLabel
+              selection={childSelection ?? childShell?.modelSelection ?? subagent?.modelSelection}
+              model={metadata.modelSlug}
+              label={modelLabel}
+              executed={subagent?.executedModel}
+              provider={provider}
+            />
+            {branchLabel ? (
+              <span className="inline-flex min-w-0 max-w-28 shrink-0 items-center gap-0.5 font-mono">
+                <GitBranchIcon aria-hidden className="size-2.5 shrink-0" />
+                <MiddleTruncate value={branchLabel} showTitle={false} />
+              </span>
+            ) : null}
+            {preview ? (
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  failed ? "text-destructive/90" : "text-muted-foreground/85",
+                )}
+              >
+                {modelLabel || branchLabel ? `· ${preview}` : preview}
+              </span>
+            ) : null}
+          </>
         }
         updatedAt={!active && row.updatedAt ? DateTime.formatIso(row.updatedAt) : null}
         triggerProps={openTrigger(childThreadId)}

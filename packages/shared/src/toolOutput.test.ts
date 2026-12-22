@@ -29,6 +29,26 @@ describe("compactDynamicToolOutput", () => {
     }
   });
 
+  it("keeps structured model suggestions through both compactions without accepting invalid targets", () => {
+    const modelSuggestion = {
+      providerInstanceId: "writer",
+      model: "demo",
+      effort: "high",
+      reason: "Check the design.",
+    };
+    const stored = compactDynamicToolOutput({
+      structuredContent: { modelSuggestion, internal: "omit" },
+    });
+    expect(compactDynamicToolOutput(stored)).toEqual({ modelSuggestion });
+    const item = {
+      toolName: "t3_suggest_model",
+      output: { modelSuggestion, sentMessage: "Suggested high" },
+    };
+    expect(sentMessageFromToolItem(item)).toBe("Suggested high");
+    expect(sentMessageFromToolItem({ ...item, toolName: "execute" })).toBe("Suggested high");
+    expect(compactDynamicToolOutput({ modelSuggestion: { model: "demo" } })).toBeUndefined();
+  });
+
   it("keeps a send_to_user message up to its limit, even in 3-byte characters", () => {
     const longest = "界".repeat(SEND_TO_USER_MAX_LENGTH);
     for (const sentMessage of ["Draft:\n\n> Hi Sam,", longest]) {

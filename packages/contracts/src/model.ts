@@ -2,7 +2,49 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import { ForwardCompatibleArray, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { ProviderDriverKind } from "./providerInstance.ts";
+import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
+
+export const REASONING_EFFORT_OPTION_IDS: ReadonlyArray<string> = [
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "reasoning_effort",
+  "thinking_level",
+  "thought_level",
+  "thinking",
+];
+
+export const MODEL_ROUTING_TIERS = ["light", "standard", "heavy"] as const;
+export type ModelRoutingTier = (typeof MODEL_ROUTING_TIERS)[number];
+export const MODEL_ROUTING_LIMIT = 6;
+export const MODEL_ROUTING_RULES_LIMIT = 240;
+export const ModelRoutingCandidate = Schema.Struct({
+  providerInstanceId: ProviderInstanceId,
+  model: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  effort: Schema.optionalKey(TrimmedNonEmptyString.check(Schema.isMaxLength(80))),
+});
+export type ModelRoutingCandidate = typeof ModelRoutingCandidate.Type;
+export const ModelSuggestion = Schema.Struct({
+  ...ModelRoutingCandidate.fields,
+  reason: TrimmedNonEmptyString.check(Schema.isMaxLength(180)),
+});
+export type ModelSuggestion = typeof ModelSuggestion.Type;
+export const ModelRoutingPreferences = Schema.Array(ModelRoutingCandidate).check(
+  Schema.isMaxLength(MODEL_ROUTING_LIMIT),
+);
+export const ModelRouting = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  mismatchHint: Schema.optionalKey(Schema.Boolean),
+  flexible: Schema.optionalKey(Schema.Boolean),
+  checkHours: Schema.optionalKey(Schema.Literals([0, 6, 10, 24])),
+  general: Schema.optionalKey(ModelRoutingPreferences),
+  rules: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MODEL_ROUTING_RULES_LIMIT))),
+  light: Schema.optionalKey(ModelRoutingPreferences),
+  standard: Schema.optionalKey(ModelRoutingPreferences),
+  heavy: Schema.optionalKey(ModelRoutingPreferences),
+});
+export type ModelRouting = typeof ModelRouting.Type;
 
 export const ProviderOptionDescriptorType = Schema.Literals(["select", "boolean"]);
 export type ProviderOptionDescriptorType = typeof ProviderOptionDescriptorType.Type;

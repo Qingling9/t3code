@@ -110,6 +110,7 @@
       "types": "./src/model.ts",
       "import": "./src/model.ts"
     },
+    "./modelRouting": "./src/modelRouting.ts",
     "./advertisedEndpoint": {
       "types": "./src/advertisedEndpoint.ts",
       "import": "./src/advertisedEndpoint.ts"

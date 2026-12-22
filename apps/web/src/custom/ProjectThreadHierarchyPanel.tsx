@@ -40,6 +40,7 @@ import { cn } from "../lib/utils";
 import { environmentPresentations } from "../state/presentation";
 import { environmentThreadShells, environmentThreadDetails } from "../state/threads";
 import { buildThreadRouteParams } from "../threadRoutes";
+import { ModelEffortLabel } from "./ModelEffortLabel";
 import { formatCustomMachineLabel } from "./DeviceCustomization";
 import {
   buildHierarchyForest,
@@ -82,11 +83,6 @@ const RELATION_META: Record<RelationKind, { readonly label: string; readonly cla
       className: "bg-success/15 text-success-foreground",
     },
   };
-
-function shortModelLabel(model: string | null | undefined): string {
-  if (!model) return "";
-  return model.replace(/^claude-/, "").replace(/^gemini-/, "g-");
-}
 
 const TASK_STATUS = {
   running: msg("运行中"),
@@ -132,7 +128,6 @@ export function TaskLeaf({
   const m = useMessages();
   const remote = task.remoteChild;
   const title = remote?.title || task.title || gt`子任务`;
-  const model = shortModelLabel(task.executedModel ?? task.modelSelection?.model ?? task.model);
   return (
     <Branch>
       <div className="rounded-lg border border-dashed border-border px-2 py-1.5 text-xs">
@@ -152,7 +147,11 @@ export function TaskLeaf({
             {remote ? gt`跨机委派` : gt`子代理`}
           </span>
           {remote && <span>{formatCustomMachineLabel(remote.label)}</span>}
-          {model && <span className="max-w-28 truncate">{model}</span>}
+          <ModelEffortLabel
+            selection={task.modelSelection}
+            model={task.model}
+            executed={task.executedModel}
+          />
           <span>{gt`记录 · ${{ status: m(TASK_STATUS[orchestrationV2SubagentDisplayStatus(task)]) }}`}</span>
           {remote ? (
             <Link
@@ -224,7 +223,6 @@ function HierarchyNodeRow({
   const machineName = formatCustomMachineLabel(
     envLabels.get(thread.environmentId) ?? thread.environmentId,
   );
-  const modelText = shortModelLabel(thread.modelSelection?.model);
 
   return (
     <Branch>
@@ -303,7 +301,11 @@ function HierarchyNodeRow({
               {m(badge.label)}
             </span>
             <span className="max-w-24 truncate">{machineName}</span>
-            {modelText && <span className="max-w-28 truncate">{modelText}</span>}
+            <ModelEffortLabel
+              selection={thread.modelSelection ?? node.task?.modelSelection}
+              model={node.task?.model}
+              executed={node.task?.executedModel}
+            />
             {request ? (
               <ThreadRequestBadge request={request} label={threadRequestLabel(gt, request)} />
             ) : (

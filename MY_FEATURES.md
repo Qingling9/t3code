@@ -135,3 +135,13 @@
 - 任务栏按仍需处理的会话数计数，同一会话及其子代理合并计一次，超过 99 显示「99+」。打开窗口不清零，在其他设备处理后也会同步减少。侧栏和层级图标出「待回复」「待审批」。
 - 原来选用其他通知方式的设备保留原选择。原来没有开启通知的 Windows 版 QH 默认使用新模式。可以随时选「关闭」，本机记住选择。设置保存在本设备，不给官方 T3 添加新的设置值。
 - 实现见 `apps/web/src/components/ThreadNotificationCoordinator.tsx`、`ThreadRequestBadge.tsx`、`apps/web/src/custom/qhPendingNotifications.ts`、`apps/desktop/src/electron/WindowsNotificationState.ts` 与 `apps/desktop/src/ipc/methods/notificationBadge.ts`。
+
+## 11. 设置 → 会话 → 新会话 → 自动选模
+
+- 默认关闭。电脑端和网页版选中一个环境后可开启。连接同一主机的设备共用偏好，不同主机各自保存。关掉后保留列表，重新开启即可恢复。手动新建会话仍走原有默认设置。
+- 只要排好「偏好模型」即可。上下箭头调整顺序，留空沿用当前模型。默认让助手根据任务难度、工作量、持续时间、并行需要和出错代价，从该模型实际支持的档位里选择推理强度。也可以单独固定强度。关闭灵活选择后，只给助手提供排在最前的可用候选。
+- 「高级设置」可以为轻量、常规或复杂任务单独排序，留空继续使用通用偏好。每个列表最多六项。隐藏、未登录、项目禁用或不支持指定强度的候选会跳过。你明确指定的模型和强度优先，无法使用时要求助手说明。默认使用具体版本，勾选跟随后才在同一账号下匹配数字版本，如 `gemini-*-flash`。
+- 助手新建对话或派发任务时，聊天框上方显示本轮可获得的模型和强度，多任务可展开。对话与 Agent 层级图、子任务列表也各自标记。缺少强度记录时显示「强度未报告」。当前会话明显不合适时，助手可以发一张建议卡，点「下一轮使用」才会改选择。可以保持当前、在当前窗口对该会话静音，或在设置关闭提醒。
+- 默认连接时约每 10 小时检查一次可用模型，也可以选择 6 小时、24 小时或关闭。每个客户端按环境和账号记录首次可用目录，首次静默，以后发现新增模型会在侧栏提示。点击后可设为首选、加为备选、替换或忽略。暂时不处理会保留提示。结果取决于接入账号能看到的模型，无需额外调用聊天模型。
+- 开启后，在有环境写权限的对话中可以说「把第二个偏好模型调到第一位，其他不变」。助手通过 `t3_model_routing_update` 读写偏好。补充偏好最多 240 字，仅随派发查询返回。普通聊天不附加模型表。启动时固定工具或指令的客户端可能需要重开会话。
+- 设置入口见 `apps/web/src/custom/ModelRoutingSettings.tsx`，模型匹配见 `packages/shared/src/modelRouting.ts` 和 `apps/server/src/mcp/OrchestratorMcpService.ts`。各适配器共用 `packages/provider-core/src/server/orchestrationInstructions.ts`。行为评估用例在 `evals/mcp-tool-use/cases/model-routing.ndjson`。

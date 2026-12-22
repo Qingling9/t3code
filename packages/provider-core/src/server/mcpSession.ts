@@ -22,6 +22,7 @@ export const CODEX_DIRECT_ONLY_T3_TOOL_SET: ReadonlySet<string> = new Set(
 );
 
 export type McpToolExposureMode = "deferred" | "deferred-proxy";
+export type ModelRoutingMode = "quiet" | "hint";
 
 export function parseMcpToolExposureMode(
   value: string | undefined,
@@ -56,6 +57,7 @@ export const EMPTY_MCP_PROVIDER_SESSION_TOOLS: McpProviderSessionTools = {
 };
 
 export interface McpProviderSessionConfig {
+  readonly modelRouting?: ModelRoutingMode | undefined;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly subagent?: boolean;

@@ -18,6 +18,7 @@ import {
   type OrchestrationV2RunStatus,
 } from "@t3tools/contracts";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
+import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
@@ -803,7 +804,11 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       item.type === "dynamic_tool" && item.status === "completed"
         ? sentMessageFromToolItem(item)
         : undefined;
-    if (sentMessage !== undefined) {
+    if (
+      sentMessage !== undefined &&
+      item.type === "dynamic_tool" &&
+      resolveT3McpToolId(item.toolName) !== "t3_suggest_model"
+    ) {
       entries.push({
         id: item.id,
         kind: "sent-message",

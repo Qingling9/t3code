@@ -1,4 +1,10 @@
 import {
+  dispatchNotices,
+  LaunchedModelNotice,
+  ModelDispatchNotice,
+  ModelSuggestionCard,
+} from "../custom/ModelDispatchNotice";
+import {
   composerRequiresModifier,
   composerShortcutEmpty,
 } from "@t3tools/client-runtime/composer-shortcut-context";
@@ -1837,6 +1843,12 @@ export default function ChatView(props: ChatViewProps) {
     threadError,
   });
   const optimisticCompactionMessage = optimisticUserMessages.at(-1);
+  const routingRun = serverConfig?.settings.modelRouting?.enabled ? activeLatestRun?.runId : null;
+  const { launchedIds, suggestion } = dispatchNotices(
+    serverVisibleTurnItems,
+    routingRun,
+    serverConfig?.settings.modelRouting?.mismatchHint !== false,
+  );
   const latestServerUserItem = serverVisibleTurnItems.findLast(
     (row) => row.item.type === "user_message",
   )?.item;
@@ -4455,6 +4467,31 @@ export default function ChatView(props: ChatViewProps) {
                     }
                   >
                     <ChildThreadApprovals threadRef={activeThreadRef} />
+                    {routingRun && projectedSubagents.length > 0 ? (
+                      <ModelDispatchNotice
+                        tasks={projectedSubagents.filter((task) => task.runId === routingRun)}
+                        providers={providerStatuses}
+                      />
+                    ) : null}
+                    {launchedIds.length > 0 ? (
+                      <LaunchedModelNotice
+                        ids={launchedIds}
+                        environmentId={environmentId}
+                        providers={providerStatuses}
+                      />
+                    ) : null}
+                    {routingRun && suggestion && activeThreadKey && !multipleModelSelections ? (
+                      <ModelSuggestionCard
+                        key={routingRun}
+                        suggestion={suggestion}
+                        providers={providerStatuses}
+                        current={pendingHandoffSelection}
+                        threadKey={activeThreadKey}
+                        runId={routingRun}
+                        disabledReason={getModelDisabledReason}
+                        onSelect={onProviderModelSelectStable}
+                      />
+                    ) : null}
                     <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host

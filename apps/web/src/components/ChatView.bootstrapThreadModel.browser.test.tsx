@@ -63,7 +63,12 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
     setup: { canAuthenticate: true, canInstall: true },
   });
 
-  await expect.element(page.getByRole("button", { name: /Opus 4\.6/ })).toBeVisible();
+  const picker = page.getByRole("button", { name: "Claude Opus 4.6", exact: true });
+  await expect.element(picker).toBeVisible();
+  await expect.element(picker).toHaveAttribute("data-chat-provider-model-picker", "true");
+  await expect
+    .element(page.getByRole("button", { name: /Opus 4\.6/, pressed: true }))
+    .toBeVisible();
   await expect
     .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
     .not.toBeInTheDocument();
