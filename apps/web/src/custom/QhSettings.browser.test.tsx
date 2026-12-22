@@ -2,12 +2,14 @@ import "~/index.css";
 import { EnvironmentId, type DesktopUpdateState } from "@t3tools/contracts";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../test/render";
 import type { UpdateEverythingMachine } from "../components/sidebar/updateEverything.logic";
 import type { ServerUpdateOutcome, ServerUpdateTarget } from "../components/ServerUpdateAction";
 import { QhSettingsView } from "./QhSettings";
 import { QhOfficialNotice, refreshOfficialRelease } from "./QhOfficialNotice";
+import { SharedTooltipProvider } from "../components/ui/shared-tooltip";
+import { QhVersionLabel } from "./CustomBuildStamp";
 
 function isolatedReleases() {
   const keys = ["qh.officialRelease.v1", "qh.dismissedOfficialRelease", "qh.notifyOfficialRelease"];
@@ -23,6 +25,56 @@ function isolatedReleases() {
     },
   };
 }
+
+it("shows the product version by default and the T3 baseline on hover or right-click", async () => {
+  using _cache = isolatedReleases();
+  localStorage.setItem(
+    "qh.officialRelease.v1",
+    JSON.stringify({ tag: "v0.1.18", checkedAt: 1_780_000_000_000, failedAt: 0 }),
+  );
+  await using screen = await render(
+    <SharedTooltipProvider>
+      <QhVersionLabel version="1.0.1-qh.22" sidebar />
+    </SharedTooltipProvider>,
+  );
+  const stamp = screen.getByRole("button", { name: "青凌 Harness 1.0.1" });
+  await expect.element(stamp).toBeVisible();
+  expect(stamp.element().textContent).toBe("青凌 Harness 1.0.1");
+  await userEvent.hover(stamp);
+  await expect.element(page.getByText("v0.1.17", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("v0.1.18", { exact: true })).toBeVisible();
+  const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+  await act(async () => {
+    stamp.element().dispatchEvent(menu);
+  });
+  expect(menu.defaultPrevented).toBe(true);
+  const popup = page.getByRole("dialog", { name: "青凌 Harness 1.0.1" });
+  await expect.element(popup).toBeVisible();
+  expect(popup.element().textContent).toContain("v0.1.17");
+  expect(popup.element().textContent).toContain("v0.1.18");
+  expect(popup.element().textContent).toContain("Different from the T3 base");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(popup).not.toBeInTheDocument();
+});
+
+it("reports failed checks even when the last known T3 version matched, retaining copy behavior", async () => {
+  using _cache = isolatedReleases();
+  localStorage.setItem(
+    "qh.officialRelease.v1",
+    JSON.stringify({
+      tag: "v0.1.17",
+      checkedAt: 1_780_000_000_000 - 2000,
+      failedAt: 1_780_000_000_000,
+    }),
+  );
+  const copy = vi.fn();
+  await using screen = await render(<QhVersionLabel version="1.0.1-qh.22" onCopy={copy} />);
+  const button = screen.getByRole("button");
+  await userEvent.hover(button);
+  await expect.element(page.getByText(/Latest check failed/)).toBeVisible();
+  await userEvent.click(button);
+  expect(copy).toHaveBeenCalledOnce();
+});
 
 function setup(status: DesktopUpdateState["status"] = "available") {
   const latest = "1.0.0-qh.21";
@@ -163,7 +215,7 @@ describe("QH alignment controls", () => {
   it("can bring a remote host up to date without restarting a current local client", async () => {
     const state = setup("up-to-date");
     await using screen = await render(<state.Page />);
-    await expect.element(screen.getByText(/青凌harness\s+QH 1\.0$/)).toBeVisible();
+    await expect.element(screen.getByText("青凌 Harness 1.0.0", { exact: true })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "一键对齐" }));
     await vi.waitFor(() => expect(state.remote).toHaveBeenCalledOnce());
     expect(state.download).not.toHaveBeenCalled();

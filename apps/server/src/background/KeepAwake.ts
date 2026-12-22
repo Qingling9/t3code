@@ -11,7 +11,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { OrchestrationV2DomainEvent } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent, ServerSettings } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
@@ -19,7 +19,11 @@ import * as OrchestrationEventStore from "../persistence/OrchestrationEventStore
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
 import { forkParked } from "../serverActivation.ts";
 import * as Settings from "../serverSettings.ts";
-import { holdWindowsSleepInhibitorNative } from "./windowsKeepAwake.ts";
+import {
+  ES_CONTINUOUS_SYSTEM_AND_DISPLAY_REQUIRED,
+  ES_CONTINUOUS_SYSTEM_REQUIRED,
+  holdWindowsSleepInhibitorNative,
+} from "./windowsKeepAwake.ts";
 
 // Bridges gaps between back-to-back runs, so a long-idle machine does not sleep mid-queue.
 const RELEASE_GRACE = Duration.seconds(60);
@@ -39,8 +43,11 @@ const workEvents: ReadonlySet<OrchestrationV2DomainEvent["type"]> = new Set([
   "thread.deleted",
 ]);
 
-// ES_CONTINUOUS | ES_SYSTEM_REQUIRED, held by the calling thread until the script ends.
-const WINDOWS_HOLD_SCRIPT = `$t = Add-Type -Name Power -Namespace T3 -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; [void]$t::SetThreadExecutionState([uint32]2147483649); [Console]::Out.WriteLine()`;
+// Use the same flags in the fallback. A failed call must not report a successful hold.
+export function windowsHoldScript(display: boolean) {
+  const flags = display ? ES_CONTINUOUS_SYSTEM_AND_DISPLAY_REQUIRED : ES_CONTINUOUS_SYSTEM_REQUIRED;
+  return `$ErrorActionPreference = 'Stop'; $t = Add-Type -Name Power -Namespace T3 -PassThru -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint f);'; if ($t::SetThreadExecutionState([uint32]${flags}) -eq 0) { throw 'Windows rejected the power request' }; [Console]::Out.WriteLine()`;
+}
 
 /**
  * Each command writes a line to stdout once it holds its inhibitor, holds it until it exits, and
@@ -51,6 +58,7 @@ function inhibitorCommand(
   serverPid: number,
   isWsl: boolean,
   env: NodeJS.ProcessEnv,
+  display: boolean,
 ):
   | {
       readonly command: string;
@@ -67,7 +75,7 @@ function inhibitorCommand(
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        `${WINDOWS_HOLD_SCRIPT}; [void][Console]::In.ReadToEnd()`,
+        `${windowsHoldScript(false)}; [void][Console]::In.ReadToEnd()`,
       ],
       stdin: "pipe",
     };
@@ -104,7 +112,7 @@ function inhibitorCommand(
           "-NoProfile",
           "-NonInteractive",
           "-Command",
-          `${WINDOWS_HOLD_SCRIPT}; Wait-Process -Id ${serverPid}`,
+          `${windowsHoldScript(display)}; Wait-Process -Id ${serverPid}`,
         ],
         stdin: "ignore",
       };
@@ -131,6 +139,45 @@ export const holdWhileWanted = <E, R>(
     Stream.switchMap((on) => (on ? Stream.fromEffect(hold) : Stream.empty)),
     Stream.runDrain,
   );
+
+type Activity = "agents" | "checks" | "idle";
+type WakeMode = "off" | "system" | "display";
+
+export function wakePreference(
+  platform: NodeJS.Platform,
+  settings: Pick<ServerSettings, "keepAwakeWhileAgentsWork" | "keepDisplayAwakeWhileAgentsWork">,
+): WakeMode {
+  if (!settings.keepAwakeWhileAgentsWork) return "off";
+  return platform === "win32" && settings.keepDisplayAwakeWhileAgentsWork ? "display" : "system";
+}
+
+// Delay only an idle transition. Settings changes, including switching off,
+// take effect immediately. A passive PR check does not need a lit display.
+export const holdForLocalWork = <E, R, E2, R2>(
+  active: Stream.Stream<Activity, E, R>,
+  settings: Stream.Stream<WakeMode, E2, R2>,
+  hold: (display: boolean) => Effect.Effect<void>,
+  grace: Duration.Input = RELEASE_GRACE,
+) => {
+  const work = active.pipe(
+    Stream.changes,
+    Stream.switchMap((state) =>
+      state === "idle"
+        ? Stream.fromEffect(Effect.as(Effect.sleep(grace), state))
+        : Stream.succeed(state),
+    ),
+  );
+  return Stream.zipLatestWith(settings, work, (mode, state): WakeMode => {
+    if (mode === "off" || state === "idle") return "off";
+    return state === "agents" ? mode : "system";
+  }).pipe(
+    Stream.changes,
+    Stream.switchMap((mode) =>
+      mode === "off" ? Stream.empty : Stream.fromEffect(hold(mode === "display")),
+    ),
+    Stream.runDrain,
+  );
+};
 
 // Reads, the event subscription and the inhibitor retry until they succeed; the cap keeps a
 // host without an inhibitor (e.g. no logind) from retrying and warning constantly.
@@ -186,10 +233,10 @@ const pendingBackgroundWork = (sql: SqlClient.SqlClient) => sql`
 // request watch with checks running (or unanswered after a push). One waiting on a person must not
 // hold: it can stay open for days. Payload filters match their partial indexes; json_each throws on
 // a payload that is not JSON, which would stop run detection too.
-export const hasActiveWork = Effect.gen(function* () {
+export const readWorkActivity = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const rows = yield* sql<{ readonly active: number }>`
-    SELECT (
+  const rows = yield* sql<{ readonly activity: Activity }>`
+    SELECT CASE WHEN
       EXISTS (
         SELECT 1 FROM orchestration_v2_projection_runs
           INDEXED BY orchestration_v2_projection_runs_recovery_idx
@@ -198,7 +245,8 @@ export const hasActiveWork = Effect.gen(function* () {
           AND status IN ('preparing', 'starting', 'running')
       )
       OR ${pendingBackgroundWork(sql)}
-      OR EXISTS (
+      THEN 'agents'
+      WHEN EXISTS (
         SELECT 1 FROM orchestration_v2_projection_threads AS thread
           INDEXED BY orchestration_v2_projection_threads_pull_requests_idx
         WHERE thread.deleted_at IS NULL
@@ -216,9 +264,10 @@ export const hasActiveWork = Effect.gen(function* () {
               AND IFNULL(json_extract(link.value, '$.watch.checksPending'), 1) = 1
           )
       )
-    ) AS active
+      THEN 'checks' ELSE 'idle'
+    END AS activity
   `.pipe(NodeSqliteClient.readOnly);
-  return rows[0]?.active === 1;
+  return rows[0]?.activity ?? "idle";
 });
 
 /**
@@ -240,8 +289,8 @@ export const hasProviderWork = Effect.gen(function* () {
 });
 
 /** Whether this server has active work, read again on every event that can change it. */
-export const activeWork = Effect.fn("KeepAwake.activeWork")(function* (
-  check: typeof hasActiveWork,
+export const activeWork = Effect.fn("KeepAwake.activeWork")(function* <A, E>(
+  check: Effect.Effect<A, E, SqlClient.SqlClient>,
 ) {
   const events = yield* OrchestrationEventStore.OrchestrationEventStore;
   const sql = yield* SqlClient.SqlClient;
@@ -283,31 +332,35 @@ export const layer = Layer.effectDiscard(
         Effect.map((release) => release.toLowerCase().includes("microsoft")),
         Effect.orElseSucceed(() => false),
       ));
-    const command = inhibitorCommand(platform, process.pid, isWsl, yield* HostProcess.Environment);
+    const env = yield* HostProcess.Environment;
+    const command = inhibitorCommand(platform, process.pid, isWsl, env, false);
     if (command === undefined) return;
     const settings = yield* Settings.ServerSettingsService;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const active = yield* activeWork(hasActiveWork);
+    const active = yield* activeWork(readWorkActivity);
     const enabled = Stream.unwrap(
       Effect.gen(function* () {
         const changes = yield* settings.subscribeChanges;
         const current = yield* settings.getSettings.pipe(
-          Effect.map((value) => value.keepAwakeWhileAgentsWork),
-          Effect.orElseSucceed(() => true),
+          Effect.map((value) => wakePreference(platform, value)),
+          Effect.orElseSucceed(() => "system" as const),
         );
         return Stream.concat(
           Stream.succeed(current),
-          Stream.map(changes, (value) => value.keepAwakeWhileAgentsWork),
+          Stream.map(changes, (value) => wakePreference(platform, value)),
         );
       }),
     );
 
-    const holdSubprocess = Effect.gen(function* () {
+    const holdSubprocess = Effect.fn("KeepAwake.holdSubprocess")(function* (display: boolean) {
+      const fallback = display
+        ? (inhibitorCommand(platform, process.pid, isWsl, env, true) ?? command)
+        : command;
       const child = yield* spawner.spawn(
-        ChildProcess.make(command.command, command.args, {
+        ChildProcess.make(fallback.command, fallback.args, {
           detached: false,
           shell: false,
-          stdin: command.stdin,
+          stdin: fallback.stdin,
           stdout: "pipe",
           stderr: "pipe",
         }),
@@ -326,7 +379,10 @@ export const layer = Layer.effectDiscard(
         Stream.runForEach(() =>
           Ref.set(held, true).pipe(
             Effect.andThen(
-              Effect.logInfo("keep-awake holding sleep inhibitor", { pid: Number(child.pid) }),
+              Effect.logInfo("keep-awake holding sleep inhibitor", {
+                pid: Number(child.pid),
+                display,
+              }),
             ),
           ),
         ),
@@ -337,24 +393,21 @@ export const layer = Layer.effectDiscard(
         exitCode: Number(exitCode),
         stderr: (yield* Fiber.join(stderr)).trim(),
       });
-    }).pipe(Effect.scoped);
-    const holdOnce = Effect.gen(function* () {
+    }, Effect.scoped);
+    const holdOnce = Effect.fn("KeepAwake.holdOnce")(function* (display: boolean) {
       if (platform === "win32") {
         // Holds until interrupted on success; returns false when FFI is unavailable or rejected.
-        yield* holdWindowsSleepInhibitorNative();
+        yield* holdWindowsSleepInhibitorNative(display);
       }
-      return yield* holdSubprocess;
+      return yield* holdSubprocess(display);
     });
-    const hold = holdOnce.pipe(
-      retryWithBackoff("keep-awake sleep inhibitor stopped"),
-      Effect.ignore,
-    );
+    const hold = (display: boolean) =>
+      holdOnce(display).pipe(retryWithBackoff("keep-awake sleep inhibitor stopped"), Effect.ignore);
 
     yield* forkParked(
-      holdWhileWanted(
-        Stream.zipLatestWith(enabled, active, (on, busy) => on && busy),
-        hold,
-      ).pipe(Effect.catchCause((cause) => Effect.logWarning("keep-awake stopped", { cause }))),
+      holdForLocalWork(active, enabled, hold).pipe(
+        Effect.catchCause((cause) => Effect.logWarning("keep-awake stopped", { cause })),
+      ),
     );
   }),
 );

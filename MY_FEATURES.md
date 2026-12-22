@@ -159,3 +159,15 @@
 - 在桌面端，普通文档默认交给系统关联的应用，普通网页按系统浏览器偏好打开。右键可选侧栏或在资源管理器中定位文件。写成 `file:///` 的本机文件链接也按路径处理。普通网页地址没有本机文件位置。
 - 本机文件优先定位原件。只能通过当前环境下载的远程文件和附件会标明「副本」，每次放入独立的本机临时文件夹。修改副本不会回写原件。超过 256 MiB 的文件请用下载。脚本、程序、快捷方式等不直接执行，副本会加上 `.download` 后缀。
 - 文件入口见 `apps/web/src/fileContextMenu.ts`、`apps/web/src/components/ChatMarkdown.tsx` 和 `apps/web/src/components/files/attachmentFileMenu.ts`。副本通过当前环境授权的文件接口读取，文件名校验及系统打开见 `packages/shared/src/fileLinks.ts` 与 `apps/desktop/src/electron/ElectronShell.ts`。
+
+## 14. 本机任务防休眠与常亮
+
+- Windows 版 QH 的「设置 → 维护 → 后台活动」有两个开关。开启「智能体工作时保持唤醒」后，可单独选择「智能体工作时保持屏幕常亮」。两项默认开启，原来已关闭保持唤醒的环境仍按原设置。选中多个不同版本的环境时，可先选一台支持此功能的电脑再调整。
+- 由运行任务的环境申请电源保护。在别处查看该任务不会点亮本机。任务结束约一分钟后释放请求，系统按原来的电源策略处理。单纯等待用户回复不会持续占用，后台检查拉取请求不要求亮屏。手动睡眠、合盖和安全锁屏设置保持不变。
+- 活动检测和 Windows 电源请求见 `apps/server/src/background/KeepAwake.ts`、`windowsKeepAwake.ts`。设置按环境能力显示，兼容旧版及官方 T3。
+
+## 15. 版本号与官方同步状态
+
+- 侧栏和青凌设置显示 QH 产品版本。悬停查看，右键停留，按 Esc 收起。弹层列出 T3 基础版本、上次成功查到的官方稳定版和检查时间。离线检查失败时保留上次结果并提示失败。
+- 「关于」里的版本仍可点击复制完整构建号。更新通道沿用 `-qh.N` 构建标识。官方版本检查独立于 QH 安装更新，不自动合并官方代码。
+- 入口见 `apps/web/src/custom/CustomBuildStamp.tsx` 和 `QhOfficialNotice.tsx`。

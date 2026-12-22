@@ -6,8 +6,7 @@ export function t3VersionForComparison(version: string) {
   return version.replace(/[-+].*$/, "");
 }
 
-export function qhProductName(version: string) {
-  const match = /^([1-9]\d*)\.(\d+)\.(\d+)-qh\.[1-9]\d*$/.exec(version);
-  if (!match) return undefined;
-  return `QH ${match[1]}.${match[2]}${match[3] === "0" ? "" : "." + match[3]}`;
+export function qhProductVersion(version: string) {
+  const normalized = version.replace(/^v/, "");
+  return /^([1-9]\d*\.\d+\.\d+)-qh\.[1-9]\d*$/.exec(normalized)?.[1] ?? normalized;
 }

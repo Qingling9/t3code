@@ -483,6 +483,15 @@ export function useSettingsRestore(onRestored?: () => void) {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
 
+  const scopeHosts = useOptionalSettingsScope()?.connectedEnvironments;
+  const resetDisplayAwake =
+    settings.keepDisplayAwakeWhileAgentsWork === false &&
+    !!scopeHosts?.length &&
+    scopeHosts.every(
+      (host) =>
+        host.serverConfig?.environment.capabilities.keepDisplayAwakeWhileAgentsWork === true,
+    );
+
   const isTextGenerationModelDirty = !Equal.equals(
     settings.textGenerationModelSelection ?? null,
     DEFAULT_UNIFIED_SETTINGS.textGenerationModelSelection ?? null,
@@ -626,6 +635,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.keepAwakeWhileAgentsWork !== DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork
       ? [gt`Keep awake while agents work`]
       : []),
+    ...(resetDisplayAwake ? [gt`Keep the screen on while agents work`] : []),
     ...(settings.defaultThreadEnvMode !== DEFAULT_UNIFIED_SETTINGS.defaultThreadEnvMode
       ? [gt`New thread mode`]
       : []),
@@ -759,6 +769,12 @@ export function useSettingsRestore(onRestored?: () => void) {
       continueThreadsAfterServerUpdate: DEFAULT_UNIFIED_SETTINGS.continueThreadsAfterServerUpdate,
       backgroundActivity: DEFAULT_UNIFIED_SETTINGS.backgroundActivity,
       keepAwakeWhileAgentsWork: DEFAULT_UNIFIED_SETTINGS.keepAwakeWhileAgentsWork,
+      ...(resetDisplayAwake
+        ? {
+            keepDisplayAwakeWhileAgentsWork:
+              DEFAULT_UNIFIED_SETTINGS.keepDisplayAwakeWhileAgentsWork,
+          }
+        : {}),
       backgroundActivityProfile: DEFAULT_UNIFIED_SETTINGS.backgroundActivityProfile,
       automaticGitFetchInterval: DEFAULT_UNIFIED_SETTINGS.automaticGitFetchInterval,
       providerHealthRefreshInterval: DEFAULT_UNIFIED_SETTINGS.providerHealthRefreshInterval,
@@ -2482,6 +2498,11 @@ export function MaintenanceSettingsPanel() {
   const environmentId = environment?.environmentId ?? null;
   const isEnvironmentScope = scope.environmentIds.length === 1 && environmentId !== null;
   const hasServerTargets = connectedEnvironments.length > 0;
+  const displayHosts = connectedEnvironments.filter(
+    (host) => host.serverConfig?.environment.capabilities.keepDisplayAwakeWhileAgentsWork === true,
+  );
+  const allSupportDisplay = displayHosts.length === connectedEnvironments.length;
+  const sleepMixed = useScopedSettingsMixed(["keepAwakeWhileAgentsWork"]);
 
   return (
     <SettingsPageContainer>
@@ -2585,6 +2606,44 @@ export function MaintenanceSettingsPanel() {
             />
           }
         />
+        {displayHosts.length > 0 ? (
+          <SettingsRow
+            serverScoped
+            settingKeys={["keepDisplayAwakeWhileAgentsWork"]}
+            title={gt`Keep the screen on while agents work`}
+            description={
+              !allSupportDisplay || sleepMixed
+                ? gt`Select one Windows QH environment to adjust its display.`
+                : gt`Requires “Keep awake while agents work”. Only the computer running the task stays lit. The usual timeout resumes one minute after work ends. Manual sleep and lid settings still apply.`
+            }
+            resetAction={
+              allSupportDisplay && !settings.keepDisplayAwakeWhileAgentsWork ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset screen wake setting to default`}
+                  onClick={() =>
+                    updateSettings({
+                      keepDisplayAwakeWhileAgentsWork:
+                        DEFAULT_UNIFIED_SETTINGS.keepDisplayAwakeWhileAgentsWork,
+                    })
+                  }
+                />
+              ) : null
+            }
+            control={
+              <ScopedSwitch
+                settingKeys={["keepDisplayAwakeWhileAgentsWork"]}
+                checked={settings.keepDisplayAwakeWhileAgentsWork}
+                disabled={!allSupportDisplay || sleepMixed || !settings.keepAwakeWhileAgentsWork}
+                onCheckedChange={(checked) => {
+                  if (allSupportDisplay && !sleepMixed && settings.keepAwakeWhileAgentsWork) {
+                    updateSettings({ keepDisplayAwakeWhileAgentsWork: Boolean(checked) });
+                  }
+                }}
+                aria-label={gt`Keep the screen on while agents work`}
+              />
+            }
+          />
+        ) : null}
       </SettingsSection>
 
       <StorageCleanupSections />

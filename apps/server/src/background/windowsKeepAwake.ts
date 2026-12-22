@@ -8,7 +8,10 @@ const KERNEL32 = "t3-keep-awake-kernel32";
 
 export const ES_CONTINUOUS = 0x80000000;
 const ES_SYSTEM_REQUIRED = 0x00000001;
+const ES_DISPLAY_REQUIRED = 0x00000002;
 export const ES_CONTINUOUS_SYSTEM_REQUIRED = (ES_CONTINUOUS | ES_SYSTEM_REQUIRED) >>> 0;
+export const ES_CONTINUOUS_SYSTEM_AND_DISPLAY_REQUIRED =
+  (ES_CONTINUOUS_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) >>> 0;
 
 // A single-executable server resolves packages on disk only through `require`.
 const requireForFfi = NodeModule.createRequire(import.meta.url);
@@ -46,19 +49,25 @@ const setThreadExecutionState = (loaded: typeof import("ffi-rs"), flags: number)
 
 /**
  * Holds a Windows sleep inhibitor on the current OS thread via `kernel32.dll!SetThreadExecutionState`
- * until the fiber is interrupted, then clears `ES_SYSTEM_REQUIRED` in its finalizer.
+ * until the fiber is interrupted. System and display are owned together so one
+ * request cannot accidentally clear the other on the same OS thread.
  * Returns `false` if unavailable or rejected by Win32 so the caller can fall back to PowerShell.
  */
 export const holdWindowsSleepInhibitorNative = Effect.fn(
   "background.holdWindowsSleepInhibitorNative",
-)(function* (): Effect.fn.Return<boolean> {
+)(function* (display = false): Effect.fn.Return<boolean> {
   if ((yield* HostProcess.Platform) !== "win32") return false;
   const binding = yield* NativeBinding;
   if (binding === null) return false;
   return yield* Effect.scoped(
     Effect.gen(function* () {
       const acquired = yield* Effect.acquireRelease(
-        Effect.sync(() => setThreadExecutionState(binding, ES_CONTINUOUS_SYSTEM_REQUIRED)),
+        Effect.sync(() =>
+          setThreadExecutionState(
+            binding,
+            display ? ES_CONTINUOUS_SYSTEM_AND_DISPLAY_REQUIRED : ES_CONTINUOUS_SYSTEM_REQUIRED,
+          ),
+        ),
         (ok) =>
           ok
             ? Effect.sync(() => {
@@ -67,7 +76,7 @@ export const holdWindowsSleepInhibitorNative = Effect.fn(
             : Effect.void,
       );
       if (!acquired) return false;
-      yield* Effect.logInfo("keep-awake holding sleep inhibitor", { mode: "native" });
+      yield* Effect.logInfo("keep-awake holding sleep inhibitor", { mode: "native", display });
       return yield* Effect.never;
     }),
   );

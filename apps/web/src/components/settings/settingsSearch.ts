@@ -1032,7 +1032,10 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Keep awake while agents work"),
     to: "/settings/maintenance",
     scope: "environment-defaults",
-    searchTerms: [msg("caffeinate sleep prevent stay awake power laptop lid inhibit")],
+    searchTerms: [
+      msg("caffeinate sleep prevent stay awake power laptop lid inhibit"),
+      msg("Keep the screen on while agents work"),
+    ],
   },
   {
     id: "background-activity",

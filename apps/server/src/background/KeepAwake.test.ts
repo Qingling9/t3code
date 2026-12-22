@@ -47,6 +47,92 @@ describe("KeepAwake.holdWhileWanted", () => {
   );
 });
 
+describe("KeepAwake.holdForLocalWork", () => {
+  it("requires a Windows host and both permissions to hold the display", () => {
+    const both = { keepAwakeWhileAgentsWork: true, keepDisplayAwakeWhileAgentsWork: true };
+    expect(KeepAwake.wakePreference("win32", both)).toBe("display");
+    expect(KeepAwake.wakePreference("win32", { ...both, keepAwakeWhileAgentsWork: false })).toBe(
+      "off",
+    );
+    expect(
+      KeepAwake.wakePreference("win32", { ...both, keepDisplayAwakeWhileAgentsWork: false }),
+    ).toBe("system");
+    for (const os of ["darwin", "linux"] as const) {
+      expect(KeepAwake.wakePreference(os, both)).toBe("system");
+    }
+    expect(KeepAwake.windowsHoldScript(true)).toContain("[uint32]2147483651");
+    expect(KeepAwake.windowsHoldScript(false)).toContain("[uint32]2147483649");
+  });
+
+  it.effect(
+    "only lights the active host for actual work and releases immediately on manual off",
+    () =>
+      Effect.gen(function* () {
+        const work = yield* Queue.unbounded<"agents" | "checks" | "idle">();
+        const mode = yield* Queue.unbounded<"display" | "system" | "off">();
+        const changes = yield* Queue.unbounded<string>();
+        const hold = (display: boolean) =>
+          Effect.acquireRelease(Queue.offer(changes, display ? "display" : "system"), () =>
+            Queue.offer(changes, "released"),
+          ).pipe(Effect.andThen(Effect.never), Effect.scoped);
+        const fiber = yield* KeepAwake.holdForLocalWork(
+          Stream.fromQueue(work),
+          Stream.fromQueue(mode),
+          hold,
+        ).pipe(Effect.forkScoped);
+        yield* Queue.offer(mode, "display");
+        yield* Queue.offer(work, "idle");
+        yield* TestClock.adjust("70 seconds");
+        expect(yield* Queue.size(changes)).toBe(0);
+        yield* Queue.offer(work, "checks");
+        expect(yield* Queue.take(changes)).toBe("system");
+        yield* Queue.offer(work, "agents");
+        expect(yield* Queue.take(changes)).toBe("released");
+        expect(yield* Queue.take(changes)).toBe("display");
+        yield* Queue.offer(mode, "system");
+        expect(yield* Queue.take(changes)).toBe("released");
+        expect(yield* Queue.take(changes)).toBe("system");
+        yield* Queue.offer(mode, "off");
+        expect(yield* Queue.take(changes)).toBe("released");
+        yield* Queue.offer(mode, "display");
+        expect(yield* Queue.take(changes)).toBe("display");
+        yield* Fiber.interrupt(fiber);
+        expect(yield* Queue.take(changes)).toBe("released");
+        expect(yield* Queue.size(changes)).toBe(0);
+      }),
+  );
+
+  it.effect("keeps one hold across a gap shorter than the grace and releases after it", () =>
+    Effect.gen(function* () {
+      const wanted = yield* Queue.unbounded<"agents" | "idle">();
+      const transitions = yield* Queue.unbounded<"held" | "released">();
+      const hold = Effect.acquireRelease(Queue.offer(transitions, "held"), () =>
+        Queue.offer(transitions, "released"),
+      ).pipe(Effect.andThen(Effect.never), Effect.scoped);
+      yield* KeepAwake.holdForLocalWork(
+        Stream.fromQueue(wanted),
+        Stream.succeed("system" as const),
+        () => hold,
+        "60 seconds",
+      ).pipe(Effect.forkScoped);
+
+      yield* Queue.offer(wanted, "agents");
+      expect(yield* Queue.take(transitions)).toBe("held");
+
+      yield* Queue.offer(wanted, "idle");
+      yield* TestClock.adjust("30 seconds");
+      yield* Queue.offer(wanted, "agents");
+      yield* TestClock.adjust("120 seconds");
+      expect(yield* Queue.size(transitions)).toBe(0);
+
+      yield* Queue.offer(wanted, "idle");
+      yield* TestClock.adjust("120 seconds");
+      expect(yield* Queue.take(transitions)).toBe("released");
+      expect(yield* Queue.size(transitions)).toBe(0);
+    }),
+  );
+});
+
 describe("holdWindowsSleepInhibitorNative", () => {
   const binding = (calls: Array<number>, result: (flags: number) => number) =>
     ({
@@ -56,6 +142,27 @@ describe("holdWindowsSleepInhibitorNative", () => {
         return result(paramsValue[0]!);
       },
     }) as unknown as typeof FfiRs;
+
+  it.effect("requests system and display in one call, then clears both", () =>
+    Effect.gen(function* () {
+      const calls: Array<number> = [];
+      const started = yield* Deferred.make<void>();
+      const fiber = yield* holdWindowsSleepInhibitorNative(true).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(
+          NativeBinding,
+          binding(calls, () => {
+            Deferred.doneUnsafe(started, Effect.void);
+            return ES_CONTINUOUS;
+          }),
+        ),
+        Effect.forkScoped,
+      );
+      yield* Deferred.await(started);
+      yield* Fiber.interrupt(fiber);
+      expect(calls).toEqual([0x80000003, 0x80000000]);
+    }),
+  );
 
   it.effect(
     "holds until interrupted, then clears it; a rejected hold falls back without clearing",
@@ -134,14 +241,14 @@ it.effect(
         created_at, updated_at, payload_json
       ) VALUES ('not-json', 'project-1', 'not-json', 'codex', 'full-access', 'default',
         ${at}, ${at}, 'not json')`;
-      expect(yield* KeepAwake.hasActiveWork).toBe(false);
+      expect(yield* KeepAwake.readWorkActivity).toBe("idle");
 
       yield* insertThread("checks-unread", {});
-      expect(yield* KeepAwake.hasActiveWork).toBe(true);
+      expect(yield* KeepAwake.readWorkActivity).toBe("checks");
       yield* sql`DELETE FROM orchestration_v2_projection_threads WHERE thread_id = 'checks-unread'`;
 
       yield* insertThread("checks-running", { checksPending: true });
-      expect(yield* KeepAwake.hasActiveWork).toBe(true);
+      expect(yield* KeepAwake.readWorkActivity).toBe("checks");
       // A watched pull request runs no provider CLI, so it does not hold back provider updates.
       expect(yield* KeepAwake.hasProviderWork).toBe(false);
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
@@ -166,14 +273,14 @@ it.effect("a provider thread with background tasks still running keeps the machi
     yield* insertProviderThread("dev-server", [
       { kind: "command", taskId: "task-0", command: "vp run dev" },
     ]);
-    expect(yield* KeepAwake.hasActiveWork).toBe(false);
+    expect(yield* KeepAwake.readWorkActivity).toBe("idle");
 
     yield* insertProviderThread("awaited-command", [
       { kind: "command", taskId: "task-2", command: "sleep 240", awaited: true },
     ]);
-    expect(yield* KeepAwake.hasActiveWork).toBe(true);
+    expect(yield* KeepAwake.readWorkActivity).toBe("agents");
     yield* sql`DELETE FROM orchestration_v2_projection_provider_threads WHERE provider_thread_id = 'awaited-command'`;
-    expect(yield* KeepAwake.hasActiveWork).toBe(false);
+    expect(yield* KeepAwake.readWorkActivity).toBe("idle");
 
     // A deleted thread's tasks are never cleared, since restart recovery skips deleted threads.
     yield* sql`INSERT INTO orchestration_v2_projection_threads (
@@ -184,7 +291,7 @@ it.effect("a provider thread with background tasks still running keeps the machi
     yield* insertProviderThread("deleted-owner", [
       { kind: "subagent", taskId: "task-3", itemId: "item-3", runId: "run-3" },
     ]);
-    expect(yield* KeepAwake.hasActiveWork).toBe(false);
+    expect(yield* KeepAwake.readWorkActivity).toBe("idle");
 
     // The turn has ended (no run), but a Claude background subagent is still running.
     yield* insertProviderThread("background-agent", [
@@ -196,7 +303,7 @@ it.effect("a provider thread with background tasks still running keeps the machi
         description: "Background agent",
       },
     ]);
-    expect(yield* KeepAwake.hasActiveWork).toBe(true);
+    expect(yield* KeepAwake.readWorkActivity).toBe("agents");
     expect(yield* KeepAwake.hasProviderWork).toBe(true);
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );
@@ -217,14 +324,14 @@ it.effect("only preparing, starting, and running runs keep the machine awake", (
     yield* insertRun("run-completed", 1, "completed");
     yield* insertRun("run-queued", 2, "queued");
     yield* insertRun("run-waiting", 3, "waiting");
-    expect(yield* KeepAwake.hasActiveWork).toBe(false);
+    expect(yield* KeepAwake.readWorkActivity).toBe("idle");
 
     for (const [index, status] of (["preparing", "starting", "running"] as const).entries()) {
       const id = `run-${status}`;
       yield* insertRun(id, 4 + index, status);
-      expect(yield* KeepAwake.hasActiveWork).toBe(true);
+      expect(yield* KeepAwake.readWorkActivity).toBe("agents");
       yield* sql`DELETE FROM orchestration_v2_projection_runs WHERE run_id = ${id}`;
-      expect(yield* KeepAwake.hasActiveWork).toBe(false);
+      expect(yield* KeepAwake.readWorkActivity).toBe("idle");
     }
   }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
 );

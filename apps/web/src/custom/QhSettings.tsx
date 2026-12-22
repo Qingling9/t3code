@@ -17,7 +17,8 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
 import { qhTargets } from "./qhAlignment";
 import { refreshOfficialRelease, useOfficialRelease } from "./QhOfficialNotice";
-import { qhProductName } from "./qhVersion";
+import { qhProductVersion } from "./qhVersion";
+import { QhVersionLabel } from "./CustomBuildStamp";
 import { QhDiffSummary } from "./QhDiffSummary";
 import { QhFileSearch } from "./QhFileSearch";
 import { QhLatestComparison } from "./QhLatestComparison";
@@ -291,13 +292,13 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="select-text font-medium">
-                {gt`青凌harness`}　{qhProductName(current) ?? current}
+                <QhVersionLabel version={current} />
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
                 {update?.checkedAt
                   ? gt`上次检查 ` + new Date(update.checkedAt).toLocaleString()
                   : gt`尚未检查`}
-                {ready ? gt` · 目标 ` + target : ""}
+                {ready ? gt` · 目标 ` + qhProductVersion(target) : ""}
               </div>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -359,7 +360,9 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
                   {machine.hostedByThisApp ? gt` · 本机` : ""}
                 </span>
                 {machine.connected && !machine.turnedOff && <QhTunnelStatus machine={machine} />}
-                <code className="select-text text-xs">{machine.connected ? version : ""}</code>
+                <code className="select-text text-xs">
+                  {machine.connected ? qhProductVersion(version) : ""}
+                </code>
                 <span className="text-xs text-muted-foreground">{status}</span>
               </div>
             );
