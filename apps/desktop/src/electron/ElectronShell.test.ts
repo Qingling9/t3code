@@ -1,15 +1,21 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as FileSystem from "effect/FileSystem";
 import { beforeEach, vi } from "vite-plus/test";
 
-const { openExternalMock, writeTextMock } = vi.hoisted(() => ({
+const { openExternalMock, writeTextMock, openPathMock, revealMock } = vi.hoisted(() => ({
   openExternalMock: vi.fn(),
+  openPathMock: vi.fn<(_: string) => Promise<string>>(),
+  revealMock: vi.fn<(_: string) => void>(),
   writeTextMock: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
   shell: {
     openExternal: openExternalMock,
+    openPath: openPathMock,
+    showItemInFolder: revealMock,
   },
   clipboard: {
     writeText: writeTextMock,
@@ -19,6 +25,39 @@ vi.mock("electron", () => ({
 import * as ElectronShell from "./ElectronShell.ts";
 
 describe("ElectronShell", () => {
+  it.effect(
+    "opens downloaded bytes in isolated folders, never overwrites an original and only reveals executable attachments",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const data = new TextEncoder().encode("draft");
+        const show = (name: string, action: "open" | "reveal") =>
+          ElectronShell.presentDocumentCopy({ data, name, action }, "win32").pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              makeTempDirectory: (options) => fs.makeTempDirectory({ ...options, directory }),
+            }),
+          );
+        openPathMock.mockResolvedValue("");
+        assert.equal(yield* show("../report.txt", "open"), "failed");
+        assert.equal(yield* show("报告.txt", "open"), "opened");
+        const first = openPathMock.mock.calls[0]![0];
+        assert.equal(yield* fs.readFileString(first), "draft");
+        assert.include(yield* fs.readFileString(first + ":Zone.Identifier"), "ZoneId=3");
+        yield* fs.writeFileString(first, "personal edit");
+        assert.equal(yield* show("报告.txt", "reveal"), "revealed");
+        const second = revealMock.mock.calls[0]![0];
+        assert.notEqual(first, second);
+        assert.equal(yield* fs.readFileString(second), "draft");
+        assert.equal(yield* fs.readFileString(first), "personal edit");
+        assert.equal(yield* show("test.cmd", "open"), "revealed");
+        assert.isTrue(revealMock.mock.calls[1]![0].endsWith("test.cmd.download"));
+        assert.equal(openPathMock.mock.calls.length, 1);
+        openPathMock.mockResolvedValue("No associated app");
+        assert.equal(yield* show("no-handler.txt", "open"), "revealed");
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
   beforeEach(() => {
     openExternalMock.mockReset();
     writeTextMock.mockReset();

@@ -1,4 +1,5 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
+import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { Spinner } from "~/components/ui/spinner";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { ArrowLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -85,6 +86,7 @@ function BreadcrumbMenuContent(props: {
   readonly workspaceMutationId: string | null;
 }) {
   const messages = useMessages();
+  const files = useWorkspaceFileActions(props.environmentId, props.cwd);
   const entriesQuery = useProjectEntriesQuery(
     props.environmentId,
     props.cwd,
@@ -158,7 +160,7 @@ function BreadcrumbMenuContent(props: {
             value={props.currentFilePath}
             onValueChange={(path) => {
               props.onOpenChange(false);
-              props.onOpenFile(path);
+              files.open(path, () => props.onOpenFile(path));
             }}
           >
             {children.map((entry) => {
@@ -196,6 +198,12 @@ function BreadcrumbMenuContent(props: {
                   key={entry.path}
                   value={entry.path}
                   closeOnClick
+                  onContextMenu={(event) =>
+                    files.menu(event, entry.path, () => {
+                      props.onOpenChange(false);
+                      props.onOpenFile(entry.path);
+                    })
+                  }
                   aria-current={isCurrentFile ? "page" : undefined}
                 >
                   <span className="flex min-w-0 items-center gap-2">{row}</span>

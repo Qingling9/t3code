@@ -679,6 +679,66 @@ it("cancels a sent video's pending download when its preview closes", async () =
   }
 });
 
+it("reveals a sent attachment through a fresh authorized download, without opening it", async () => {
+  const data = new TextEncoder().encode("notes");
+  const url = URL.createObjectURL(new Blob([data], { type: "text/plain" }));
+  const readMedia = vi.fn().mockResolvedValue({ status: 200, data });
+  const presentDocumentCopy = vi.fn().mockResolvedValue("revealed");
+  using _bridge = stubGlobal("desktopBridge", { readMedia, presentDocumentCopy });
+  refresh
+    .mockReset()
+    .mockResolvedValueOnce(url)
+    .mockResolvedValue("https://example.invalid/new-asset");
+  try {
+    await using screen = await render(
+      <AttachmentFilePreview
+        name="笔记.txt"
+        mimeType="text/plain"
+        sizeBytes={data.length}
+        asset={{ environmentId: EnvironmentId.make("test"), attachmentId: "notes" }}
+      />,
+    );
+    const action = screen.getByRole("button", { name: "Show a copy in File Explorer" });
+    await expect.element(action).toBeVisible();
+    expect(presentDocumentCopy).not.toHaveBeenCalled();
+    await action.click();
+    await vi.waitFor(() =>
+      expect(presentDocumentCopy).toHaveBeenCalledWith({
+        name: "笔记.txt",
+        data,
+        action: "reveal",
+      }),
+    );
+    expect(readMedia).toHaveBeenCalledExactlyOnceWith("https://example.invalid/new-asset");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+});
+
+it("reveals a draft blob without making an environment request", async () => {
+  const file = new File(["draft"], "草稿.txt", { type: "text/plain" });
+  const presentDocumentCopy = vi.fn().mockResolvedValue("revealed");
+  using _bridge = stubGlobal("desktopBridge", { presentDocumentCopy });
+  refresh.mockReset();
+  await using screen = await render(
+    <AttachmentFilePreview
+      name={file.name}
+      mimeType={file.type}
+      sizeBytes={file.size}
+      file={file}
+    />,
+  );
+  await screen.getByRole("button", { name: "Show a copy in File Explorer" }).click();
+  await vi.waitFor(() =>
+    expect(presentDocumentCopy).toHaveBeenCalledWith({
+      name: file.name,
+      data: new TextEncoder().encode("draft"),
+      action: "reveal",
+    }),
+  );
+  expect(refresh).not.toHaveBeenCalled();
+});
+
 it("keeps an attachment URL when the parent passes a fresh asset object for the same attachment", async () => {
   const url = URL.createObjectURL(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
   refresh.mockReset().mockResolvedValue(url);

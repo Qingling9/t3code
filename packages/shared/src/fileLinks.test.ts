@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   buildFileLinkParentSuffixByPath,
+  canOpenDocumentByDefault,
+  documentCopyName,
   fileLinkLabel,
   fileLinkLabelParts,
   parseFileUrlHref,
@@ -8,6 +10,52 @@ import {
   resolveMarkdownLinkPath,
   resolvePathLinkTarget,
 } from "./fileLinks.ts";
+
+describe("opening documents in the system application", () => {
+  it("accepts ordinary documents without interpreting script, network or alternate stream targets", () => {
+    for (const path of [
+      "D:\\科研 资料\\病例 1.DOCX",
+      "/repo/隧道 & 状态.html",
+      "index.tsx",
+      "diagram.PNG",
+      "case.pdf",
+    ]) {
+      expect(canOpenDocumentByDefault(path)).toBe(true);
+    }
+    for (const path of [
+      "setup.exe",
+      "open.url",
+      "report.pdf.lnk",
+      "test.js",
+      "note.cmd",
+      "file.ps1",
+      "malware.hta",
+      "\\\\server\\test.txt",
+      "file.doc:payload.txt",
+      "abc\u202e.pdf",
+    ]) {
+      expect(canOpenDocumentByDefault(path)).toBe(false);
+    }
+  });
+  it("names a fresh copy without accepting a path, device or runnable extension", () => {
+    expect(documentCopyName("报告 1.pdf")).toBe("报告 1.pdf");
+    expect(documentCopyName("report.pdf.exe")).toBe("report.pdf.exe.download");
+    for (const name of [
+      "",
+      ".",
+      "..",
+      "../report.pdf",
+      "c:\\doc.docx",
+      "doc.pdf:Zone.Identifier",
+      "NUL.txt",
+      "lpt1.txt",
+      "con .txt",
+      "report.pdf.",
+    ]) {
+      expect(documentCopyName(name)).toBeNull();
+    }
+  });
+});
 
 describe("buildFileLinkParentSuffixByPath", () => {
   it.each([

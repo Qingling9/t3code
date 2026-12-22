@@ -1,7 +1,7 @@
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
+import { canOpenDocumentByDefault, resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
@@ -112,7 +112,7 @@ import {
 import { ExpandedImageDialog } from "./chat/ExpandedImageDialog";
 import { markdownImageGallery } from "./chat/markdownImageGallery";
 import { type MediaActionSource } from "./media/MediaActions";
-import { useFileDownload } from "./files/useFileDownload";
+import { supportsDocumentCopies, useFileDownload } from "./files/useFileDownload";
 import { resolveProtocolRelativeMediaUrl } from "./media/mediaContent";
 import {
   revealInFileExplorerLabelForKind,
@@ -120,6 +120,7 @@ import {
 } from "./preview/fileExplorerLabel";
 import {
   resolveExternalWebLinkHost,
+  resolveExternalWebLinkHref,
   showExternalLinkContextMenu,
 } from "./chat/externalLinkContextMenu";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -951,7 +952,7 @@ function useChatMarkdownState(
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, {
     reportFailure: false,
   });
-  const revealFileInFileManager = (filePath: string) => {
+  const openInFileManager = (filePath: string, reveal: boolean) => {
     if (environmentId === null) {
       return Promise.resolve(
         AsyncResult.failure<void, PreferredEditorEnvironmentRequiredError>(
@@ -968,7 +969,12 @@ function useChatMarkdownState(
     }
     return openInEditor({
       environmentId,
-      input: { cwd: filePath, editor: "file-manager", reveal: true },
+      input: {
+        cwd: filePath,
+        editor: "file-manager",
+        position: {},
+        ...(reveal || !canOpenDocumentByDefault(filePath) ? { reveal: true } : {}),
+      },
     });
   };
   const handleCopy = (event: ReactClipboardEvent<HTMLElement>) => {
@@ -1286,7 +1292,21 @@ function useChatMarkdownState(
       ) !== null;
     const panelPath =
       fileLinkMeta.workspaceRelativePath ??
-      (!canPreviewMedia && isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
+      (isHostPath(fileLinkMeta.filePath) ? fileLinkMeta.filePath : null);
+    const copyFile =
+      downloadFile &&
+      cwd &&
+      !isAppBundle &&
+      supportsDocumentCopies() &&
+      remoteOpen.isResolved &&
+      remoteOpen.state.mode !== "local-exec"
+        ? (action: "open" | "reveal") =>
+            downloadFile(
+              cwd,
+              resolveHostPath().then(({ absolutePath }) => absolutePath),
+              action,
+            )
+        : undefined;
 
     return (
       <MarkdownFileLink
@@ -1315,6 +1335,12 @@ function useChatMarkdownState(
         copyMarkdown={copyMarkdown}
         theme={resolvedTheme}
         threadRef={threadRef}
+        onOpenDefault={
+          canUseShellActions && !isAppBundle && availableEditors.includes("file-manager")
+            ? async () => openInFileManager((await resolveHostPath()).absolutePath, false)
+            : undefined
+        }
+        onCopyFile={copyFile}
         onOpen={
           canOpenApp
             ? async () =>
@@ -1345,7 +1371,7 @@ function useChatMarkdownState(
         openInEditorMenuLabel={canOpenApp ? gt`Open app` : preferredEditorMenuLabel}
         onReveal={
           canUseShellActions && revealInFileManagerLabel !== undefined
-            ? async () => revealFileInFileManager((await resolveHostPath()).absolutePath)
+            ? async () => openInFileManager((await resolveHostPath()).absolutePath, true)
             : undefined
         }
         revealLabel={revealInFileManagerLabel}
@@ -1795,6 +1821,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (
               href &&
               faviconHost !== null &&
+              (!isElectron || linkTargetPreference === "app") &&
               mediaKindFromPath(href) !== null &&
               mediaKindFromPath(href) !== "audio" &&
               !event.defaultPrevented &&
@@ -1830,6 +1857,15 @@ const CHAT_MARKDOWN_COMPONENTS = {
                 canOpenInApp: canOpenInPreview,
               }) !== "app"
             ) {
+              // On desktop route ordinary links and linked media through the same default
+              // browser path. This also keeps a second tab from opening in the app.
+              const externalUrl = isElectron ? resolveExternalWebLinkHref(href) : null;
+              if (externalUrl) {
+                event.preventDefault();
+                event.stopPropagation();
+                void openExternalLink(externalUrl);
+                return;
+              }
               // Open desktop Alt-clicks before Chromium downloads them so link routers can read the held key.
               // Editor links also go over IPC: the desktop popup handler only passes web links.
               // Localhost links too, on every client: the environment's loopback may be another machine's.

@@ -40,11 +40,21 @@ const pathSearch = {
 
 vi.mock("./useDirectoryEntries", () => ({ useDirectoryEntries: () => directory }));
 vi.mock("~/state/queries", () => ({ useProjectPathSearch: () => pathSearch }));
+const openDefault = vi.fn(() => true);
+let offersDefault = false;
 vi.mock("~/fileContextMenu", () => ({
-  useFileContextMenu: () => ({ buildItems: () => [], activate: () => Promise.resolve() }),
+  useFileContextMenu: () => ({
+    buildItems: () => [],
+    activate: () => Promise.resolve(),
+    canOpenDefault: () => offersDefault,
+    openDefault,
+  }),
 }));
 const downloadFile = vi.fn();
-vi.mock("./useFileDownload", () => ({ useFileDownload: () => downloadFile }));
+vi.mock("./useFileDownload", () => ({
+  useFileDownload: () => downloadFile,
+  supportsDocumentCopies: () => false,
+}));
 vi.mock("~/hooks/useWorkspaceMutationRefresh", () => ({ useWorkspaceMutationRefresh: () => {} }));
 
 function findTreeRow(path: string): HTMLElement | null {
@@ -66,6 +76,49 @@ function withDirectoryListing(listing: readonly ProjectEntry[]): Disposable {
 }
 
 describe("FileBrowserPanel", () => {
+  it("hands a desktop file to its handler once on double-click and never for a right click", async () => {
+    const onOpenFile = vi.fn();
+    const environmentId = EnvironmentId.make("env-files");
+    offersDefault = true;
+    try {
+      await using _screen = await render(
+        <FileBrowserPanel
+          environmentId={environmentId}
+          cwd="/repo"
+          projectName="repo"
+          selectedPath={null}
+          selectedPathRevealId={0}
+          onOpenFile={onOpenFile}
+          workspaceMutationId={null}
+        />,
+      );
+      await vi.waitFor(() => expect(findTreeRow("README.md")).not.toBeNull());
+      const row = findTreeRow("README.md")!;
+      const click = (button: number, detail: number) =>
+        row.dispatchEvent(
+          new MouseEvent("click", {
+            button,
+            detail,
+            bubbles: true,
+            composed: true,
+            cancelable: true,
+          }),
+        );
+      click(2, 1);
+      expect(openDefault).not.toHaveBeenCalled();
+      click(0, 1);
+      click(0, 2);
+      expect(openDefault).toHaveBeenCalledExactlyOnceWith({
+        environmentId,
+        filePath: "README.md",
+        workspaceRoot: "/repo",
+      });
+      expect(onOpenFile).not.toHaveBeenCalled();
+    } finally {
+      offersDefault = false;
+      openDefault.mockClear();
+    }
+  });
   it("dragging a file row carries a composer mention without opening it, and dragend releases it", async () => {
     const onOpenFile = vi.fn();
     await using _screen = await render(

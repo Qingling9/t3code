@@ -1109,6 +1109,13 @@ export const DesktopMediaReadSchema = Schema.Struct({
 });
 export type DesktopMediaRead = typeof DesktopMediaReadSchema.Type;
 
+export const DesktopDocumentCopySchema = Schema.Struct({
+  name: Schema.String,
+  data: Schema.Uint8Array,
+  action: Schema.Literals(["open", "reveal"]),
+});
+export type DesktopDocumentCopy = typeof DesktopDocumentCopySchema.Type;
+
 /** `value` is the resolved locale from `prepare` and the transcript from `transcribe`. */
 export const DesktopAppleSpeechResultSchema = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(true), value: Schema.String }),
@@ -1245,6 +1252,8 @@ export interface DesktopBridge {
   cancelProviderAuthCallback: (authorizationUrl: string) => Promise<void>;
   startFileDrag: (input: { environmentId: EnvironmentId; path: string }) => Promise<boolean>;
   openExternal: (url: string) => Promise<boolean>;
+  /** A viewer-side copy of an authenticated asset. Never accepts a host path or URL. */
+  presentDocumentCopy?: (input: DesktopDocumentCopy) => Promise<"opened" | "revealed" | "failed">;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
   /** Writes a PNG from the main process; the renderer's clipboard rejects writes while the window is unfocused. */

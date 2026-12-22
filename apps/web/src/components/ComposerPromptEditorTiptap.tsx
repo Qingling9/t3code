@@ -436,6 +436,7 @@ function ComposerMentionNodeView({ node }: NodeViewProps) {
       dir="ltr"
       render={<button type="button" />}
       onClick={() => actions.openMention(path)}
+      onContextMenu={(event) => actions.mentionMenu?.(event, path)}
       aria-label={gt`Preview ${{ path }}`}
       contentEditable={false}
       spellCheck={false}

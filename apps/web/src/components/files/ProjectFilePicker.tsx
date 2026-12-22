@@ -8,6 +8,7 @@ import { useActiveProjectTarget, type ActiveProjectTarget } from "~/hooks/useAct
 import { useDelayedStatus } from "~/hooks/useDelayedStatus";
 import { useTheme } from "~/hooks/useTheme";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { PierreEntryIcon } from "../chat/PierreEntryIcon";
@@ -89,6 +90,8 @@ function EmptyProjectFilePicker() {
 
 function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveProjectTarget }) {
   const { target } = props;
+  const files = useWorkspaceFileActions(target.environmentId, target.cwd);
+  const preview = (path: string) => useRightPanelStore.getState().openFile(target.threadRef, path);
   const gt = useGT();
   const messages = useMessages();
   const [query, setQuery] = useState("");
@@ -124,9 +127,12 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
       />
     ),
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
-    run: async () => {
-      useRightPanelStore.getState().openFile(target.threadRef, match.path);
-    },
+    run: async () => files.open(match.path, () => preview(match.path)),
+    onContextMenu: (event) =>
+      files.menu(event, match.path, () => {
+        props.setOpen(false);
+        preview(match.path);
+      }),
   }));
 
   const hasPendingKeptRows = result.isPending && items.length > 0;

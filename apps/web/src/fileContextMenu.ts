@@ -9,6 +9,8 @@ import {
 } from "@t3tools/contracts";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
+import { canOpenDocumentByDefault } from "@t3tools/shared/fileLinks";
+import { supportsDocumentCopies, useFileDownload } from "./components/files/useFileDownload";
 import { joinDiffFilePath, resolveDiffPathForWorkspace } from "./diffFileActions";
 import {
   revealInFileExplorerLabelForKind,
@@ -28,10 +30,13 @@ import { useAtomCommand } from "./state/use-atom-command";
 import { toastManager } from "./components/ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import { msg, useMessages } from "gt-react";
+import type { MouseEvent as ReactMouseEvent } from "react";
 
 import type { MessageResolver } from "./i18n/messages";
 
 export type FileContextMenuAction =
+  | "open-copy"
+  | "reveal-copy"
   | "reveal-in-folder"
   | "open"
   /** Submenu parent; never the activated id. */
@@ -110,7 +115,10 @@ function buildFileContextMenuItems(input: {
   return items;
 }
 
-export function useFileContextMenu(environmentId: EnvironmentId | null) {
+export function useFileContextMenu(
+  environmentId: EnvironmentId | null,
+  download: ReturnType<typeof useFileDownload> = null,
+) {
   const openInEditor = useAtomCommand(shellEnvironment.openInEditor, { reportFailure: false });
   const configAtom = serverEnvironment.configValueAtom(environmentId);
   const resolve = useMessages();
@@ -145,6 +153,52 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     editorIds: availableEditors,
   };
   const editorIcons = useEditorMenuIcons(availableEditors);
+  const canCopy = (target: FileContextMenuTarget) =>
+    mode !== null &&
+    mode !== "local-exec" &&
+    download !== null &&
+    !!target.workspaceRoot &&
+    !target.isDirectory &&
+    target.environmentId === environmentId;
+  const canOpenDefault = (target: FileContextMenuTarget) => {
+    const path = resolveFileContextMenuAbsolutePath(target);
+    return (
+      path !== null &&
+      target.environmentId === environmentId &&
+      (canCopy(target) ||
+        (capabilities.canOpenDefault &&
+          (target.isDirectory ||
+            canOpenDocumentByDefault(path) ||
+            capabilities.revealLabel !== undefined)))
+    );
+  };
+  const buildItems = (
+    target: FileContextMenuTarget,
+  ): readonly ContextMenuItem<FileContextMenuAction>[] => {
+    const path = resolveFileContextMenuAbsolutePath(target);
+    if (!path || target.environmentId !== environmentId) return [];
+    const items = buildFileContextMenuItems({
+      hasAbsolutePath: true,
+      capabilities:
+        target.isDirectory || canOpenDocumentByDefault(path)
+          ? capabilities
+          : { ...capabilities, canOpenDefault: false },
+      editorIcons,
+      resolve,
+    });
+    if (!canCopy(target)) return items;
+    return [
+      ...(canOpenDocumentByDefault(path)
+        ? [{ id: "open-copy" as const, label: resolve(msg("Open a local copy")) }]
+        : []),
+      {
+        id: "reveal-copy",
+        label: resolve(msg("Show a copy in File Explorer")),
+        icon: "folder-tree",
+      },
+      ...items,
+    ];
+  };
 
   const editorFailureTitle = (editor: EditorId) =>
     resolve(msg`Could not open in ${{ editor: EDITOR_LABEL_BY_ID.get(editor) ?? editor }}`);
@@ -154,14 +208,26 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     target: FileContextMenuTarget,
   ): Promise<void> => {
     const absolutePath = resolveFileContextMenuAbsolutePath(target);
-    if (absolutePath === null || environmentId === null) return;
+    if (absolutePath === null || environmentId === null || target.environmentId !== environmentId)
+      return;
+    if (action === "open-copy" || action === "reveal-copy") {
+      if (canCopy(target) && target.workspaceRoot) {
+        download?.(target.workspaceRoot, absolutePath, action === "open-copy" ? "open" : "reveal");
+      }
+      return;
+    }
 
     const reveal = action === "reveal-in-folder";
     const editor =
       action === "open" || reveal
         ? ("file-manager" as const)
         : (action.slice("editor:".length) as EditorId);
-    if (action === "open" && !capabilities.canOpenDefault) return;
+    if (
+      action === "open" &&
+      (!capabilities.canOpenDefault ||
+        (!target.isDirectory && !canOpenDocumentByDefault(absolutePath)))
+    )
+      return;
     if (reveal && capabilities.revealLabel === undefined) return;
     if (action !== "open" && !reveal && !capabilities.editorIds.includes(editor)) return;
 
@@ -198,32 +264,43 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
     });
   };
 
+  const openDefault = (target: FileContextMenuTarget): boolean => {
+    const path = resolveFileContextMenuAbsolutePath(target);
+    if (!path || !canOpenDefault(target)) return false;
+    const open = target.isDirectory || canOpenDocumentByDefault(path);
+    const action = canCopy(target)
+      ? open
+        ? "open-copy"
+        : "reveal-copy"
+      : open
+        ? "open"
+        : "reveal-in-folder";
+    void activate(action, target);
+    return true;
+  };
+
   const show = async (
     target: FileContextMenuTarget,
     position?: { x: number; y: number },
     source?: ContextMenuSource,
+    onSidebar?: (() => void) | undefined,
   ): Promise<void> => {
     const api = readLocalApi();
-    const items = buildFileContextMenuItems({
-      hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
-      capabilities,
-      editorIcons,
-      resolve,
-    });
+    const items = [
+      ...(onSidebar ? [{ id: "open-in-sidebar", label: resolve(msg("Open in sidebar")) }] : []),
+      ...buildItems(target),
+    ];
     if (items.length === 0 || api === undefined) return;
     const clicked = await api.contextMenu.show(items, position, source);
     if (clicked === null) return;
+    if (clicked === "open-in-sidebar") return onSidebar?.();
     await activate(clicked as FileContextMenuAction, target);
   };
 
   return {
-    buildItems: (target: FileContextMenuTarget) =>
-      buildFileContextMenuItems({
-        hasAbsolutePath: resolveFileContextMenuAbsolutePath(target) !== null,
-        capabilities,
-        editorIcons,
-        resolve,
-      }),
+    buildItems,
+    canOpenDefault,
+    openDefault,
     capabilities,
     activate,
     show,
@@ -231,15 +308,37 @@ export function useFileContextMenu(environmentId: EnvironmentId | null) {
 }
 
 export function useFileContextMenuHandler(environmentId: EnvironmentId | null) {
-  const contextMenu = useFileContextMenu(environmentId);
-  return (
+  const download = useFileDownload(environmentId);
+  const contextMenu = useFileContextMenu(environmentId, supportsDocumentCopies() ? download : null);
+  const onFileContextMenu = (
     target: FileContextMenuTarget,
     event?: Pick<MouseEvent, "type" | "button" | "detail" | "clientX" | "clientY">,
+    onSidebar?: () => void,
   ) => {
     void contextMenu.show(
       target,
       event ? { x: event.clientX, y: event.clientY } : undefined,
       event ? contextMenuSourceOf(event) : undefined,
+      onSidebar,
     );
+  };
+  return { onFileContextMenu, openDefault: contextMenu.openDefault };
+}
+
+export function useWorkspaceFileActions(
+  environmentId: EnvironmentId | null,
+  workspaceRoot: string | undefined,
+) {
+  const { openDefault, onFileContextMenu } = useFileContextMenuHandler(environmentId);
+  const target = (filePath: string) => ({ environmentId, filePath, workspaceRoot });
+  return {
+    open(filePath: string, fallback: () => void) {
+      if (!openDefault(target(filePath))) fallback();
+    },
+    menu(event: ReactMouseEvent, filePath: string, onSidebar: () => void) {
+      event.preventDefault();
+      event.stopPropagation();
+      onFileContextMenu(target(filePath), event, onSidebar);
+    },
   };
 }

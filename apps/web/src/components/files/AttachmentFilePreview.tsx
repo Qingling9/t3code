@@ -46,6 +46,7 @@ import { toastManager } from "~/components/ui/toast";
 import { namedClipboardTarget, useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useClientSettings } from "~/hooks/useSettings";
 import { useFileContextMenu } from "~/fileContextMenu";
+import { presentAssetCopy, presentDocumentBytes, supportsDocumentCopies } from "./useFileDownload";
 import { cn } from "~/lib/utils";
 
 import type { AttachPreviewFile } from "../media/mediaContent";
@@ -177,8 +178,8 @@ export function AttachmentFilePreview(props: {
   const fileContextMenu = useFileContextMenu(props.asset?.environmentId ?? null);
   // Files read from the host can be shown in its file manager when that host is this machine.
   const hostPath = props.asset && "resource" in props.asset ? props.asset.resource.path : undefined;
-  const revealLabel = hostPath ? fileContextMenu.capabilities.revealLabel : undefined;
-  const reveal = () => {
+  const originalLabel = hostPath ? fileContextMenu.capabilities.revealLabel : undefined;
+  const revealOriginal = () => {
     if (!hostPath || !props.asset) return;
     // The resolver needs a root to accept an absolute path, so split off the parent folder.
     // A backslash separates folders only in Windows paths; on POSIX it is part of a name.
@@ -189,7 +190,7 @@ export function AttachmentFilePreview(props: {
     void fileContextMenu.activate("reveal-in-folder", {
       environmentId: props.asset.environmentId,
       filePath: hostPath.slice(separator + 1),
-      workspaceRoot: hostPath.slice(0, separator) || hostPath.slice(0, separator + 1),
+      workspaceRoot: hostPath.slice(0, separator + 1),
     });
   };
   const { copyToClipboard, isCopied } = useCopyToClipboard({
@@ -225,6 +226,7 @@ export function AttachmentFilePreview(props: {
   );
   const prepareDownload = useAssetUrlRefresh(props.asset?.environmentId ?? null, downloadResource);
   const [saving, setSaving] = useState(false);
+  const [revealing, setRevealing] = useState(false);
   const [attaching, setAttaching] = useState(false);
   const [localUrl, setLocalUrl] = useState<{ file: Blob; url: string } | null>(null);
   const [remoteUrl, setRemoteUrl] = useState<string | null>(null);
@@ -357,6 +359,41 @@ export function AttachmentFilePreview(props: {
     const response = await fetch(target);
     if (!response.ok) throw new Error(gt`The file could not be loaded. Try again.`);
     return response.blob();
+  };
+
+  const revealLabel =
+    originalLabel ??
+    (url && supportsDocumentCopies() ? gt`Show a copy in File Explorer` : undefined);
+  const reveal = () => {
+    if (originalLabel) return revealOriginal();
+    if (!revealLabel || revealing) return;
+    setRevealing(true);
+    void settlePromise(async () => {
+      if (props.file) {
+        if (props.file.size > 256 * 1024 * 1024) {
+          throw new Error(gt`This file is too large for a temporary copy. Use Download instead.`);
+        }
+        await presentDocumentBytes(
+          props.name,
+          new Uint8Array(await props.file.arrayBuffer()),
+          "reveal",
+        );
+        return;
+      }
+      const target = await prepareDownload();
+      if (!target) throw new Error(gt`Reconnect to the environment and try again.`);
+      await presentAssetCopy(target, props.name, "reveal");
+    }).then((result) => {
+      setRevealing(false);
+      if (!AsyncResult.isSuccess(result)) {
+        toastManager.add({
+          type: "error",
+          title: gt`Unable to open file`,
+          description:
+            thrownErrorMessage(Cause.squash(result.cause), messages) ?? gt`Please try again.`,
+        });
+      }
+    });
   };
 
   const save = () => {
@@ -527,7 +564,7 @@ export function AttachmentFilePreview(props: {
         )}
       </p>
       {revealLabel ? (
-        <Button variant="outline" size="sm" className="mt-3" onClick={reveal}>
+        <Button variant="outline" size="sm" className="mt-3" disabled={revealing} onClick={reveal}>
           <FolderOpenIcon />
           {revealLabel}
         </Button>
@@ -616,7 +653,7 @@ export function AttachmentFilePreview(props: {
         </FileSurfaceAction>
       ) : null}
       {revealLabel && !embedded ? (
-        <FileSurfaceAction label={revealLabel} onPress={reveal}>
+        <FileSurfaceAction label={revealLabel} disabled={revealing} onPress={reveal}>
           <FolderOpenIcon className="size-3.5" />
         </FileSurfaceAction>
       ) : null}

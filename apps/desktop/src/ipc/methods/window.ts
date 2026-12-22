@@ -5,6 +5,7 @@ import {
   DatabaseMigrationProgress,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  DesktopDocumentCopySchema,
   DesktopThemeSchema,
   EDITORS,
   EditorId,
@@ -455,6 +456,17 @@ export const openExternal = DesktopIpc.makeIpcMethod({
 });
 
 const READ_MEDIA_MAX_BYTES = 256 * 1024 * 1024;
+
+export const presentDocumentCopy = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.PRESENT_DOCUMENT_COPY_CHANNEL,
+  payload: DesktopDocumentCopySchema,
+  result: Schema.Literals(["opened", "revealed", "failed"]),
+  handler: Effect.fn("desktop.ipc.window.presentDocumentCopy")(function* (input) {
+    if (input.data.byteLength > READ_MEDIA_MAX_BYTES) return "failed" as const;
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    return yield* ElectronShell.presentDocumentCopy(input, environment.platform);
+  }),
+});
 
 // No URL field: media URLs can carry signed query tokens.
 class MediaReadError extends Schema.TaggedError<MediaReadError>()("MediaReadError", {

@@ -8,8 +8,10 @@ export interface ComposerContextActions {
   expandImage: (imageId: string) => void;
   expandVideo: (fileId: string) => void;
   openFile: (fileId: string) => void;
+  fileMenu?: (event: MouseEvent<HTMLElement>, fileId: string) => void;
   retryFileUpload?: (fileId: string) => void;
   openMention: (path: string) => void;
+  mentionMenu?: (event: MouseEvent<HTMLElement>, path: string) => void;
   openPullRequest: (event: MouseEvent<HTMLElement>, url: string) => void;
 }
 

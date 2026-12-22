@@ -153,3 +153,9 @@
 - 问题卡片内填写当前题的答案，切题后仍保留。选择选项时可恢复原先填写的内容。原消息草稿留在卡片下方，仍可编辑。点「带入草稿」只复制文字，原草稿和附件均保留。
 - 对支持反馈的审批，反馈留在对应卡片，只有点「拒绝并回复」才发送。授权按钮不发送反馈。子任务遵循同样规则。
 - 入口见 `apps/web/src/components/chat/ChatComposer.tsx`、`ComposerPendingApprovalActions.tsx`、`usePendingThreadRequests.ts`，独立编辑器见 `apps/web/src/custom/ReplyDraft.tsx`。
+
+## 13. 默认应用、侧栏与文件位置
+
+- 在桌面端，普通文档默认交给系统关联的应用，普通网页按系统浏览器偏好打开。右键可选侧栏或在资源管理器中定位文件。写成 `file:///` 的本机文件链接也按路径处理。普通网页地址没有本机文件位置。
+- 本机文件优先定位原件。只能通过当前环境下载的远程文件和附件会标明「副本」，每次放入独立的本机临时文件夹。修改副本不会回写原件。超过 256 MiB 的文件请用下载。脚本、程序、快捷方式等不直接执行，副本会加上 `.download` 后缀。
+- 文件入口见 `apps/web/src/fileContextMenu.ts`、`apps/web/src/components/ChatMarkdown.tsx` 和 `apps/web/src/components/files/attachmentFileMenu.ts`。副本通过当前环境授权的文件接口读取，文件名校验及系统打开见 `packages/shared/src/fileLinks.ts` 与 `apps/desktop/src/electron/ElectronShell.ts`。

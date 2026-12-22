@@ -8,6 +8,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type MouseEvent } from "re
 
 import { isElectron } from "~/env";
 import { type FileContextMenuAction, useFileContextMenu } from "../../fileContextMenu";
+import { supportsDocumentCopies, useFileDownload } from "../files/useFileDownload";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { readLocalApi } from "../../localApi";
 import { writeTextToClipboard } from "../../hooks/useCopyToClipboard";
@@ -151,7 +152,11 @@ export function WorkflowsPage() {
       ? null
       : serverEnvironment.workflowDefinition({ environmentId: fileEnvironmentId, input: {} }),
   );
-  const fileMenu = useFileContextMenu(fileEnvironmentId);
+  const download = useFileDownload(fileEnvironmentId);
+  const fileMenu = useFileContextMenu(
+    fileEnvironmentId,
+    supportsDocumentCopies() ? download : null,
+  );
   /** What a right click on the open file's name offers: its path, and the editors on that machine. */
   const showFileMenu = (event: MouseEvent) => {
     const api = readLocalApi();

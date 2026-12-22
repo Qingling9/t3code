@@ -41,7 +41,6 @@ import type {
   ComposerContextId,
   ResponseContextRecord,
   ChatAttachment as ContractChatAttachment,
-  ChatFileAttachment,
   EnvironmentId,
   ModelSelection,
   ProjectId,
@@ -271,6 +270,7 @@ import {
   ComposerAttachButton,
   ComposerAttachInput,
   ComposerAttachmentFileList,
+  useDraftFileActions,
   ComposerAttachmentMediaRow,
   ComposerFilePreviewDialog,
   ComposerQueuedAttachmentRow,
@@ -284,6 +284,8 @@ import {
 import { ComposerFooterPrimaryActions } from "./ComposerFooterControls";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
 import { ReplyDraft } from "../../custom/ReplyDraft";
+import type { AttachmentOpener } from "../files/attachmentFileMenu";
+import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { appendDraftToReply, IncludeDraftButton } from "../../custom/IncludeDraftButton";
 import { resolveComposerMenuActiveItemId } from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
@@ -647,7 +649,7 @@ export interface ChatComposerProps {
   scheduleComposerFocus: () => void;
   setThreadError: (threadId: ThreadId | null, error: string | null) => void;
   onExpandImage: (preview: ExpandedImagePreview) => void;
-  onFileOpen: (attachment: ChatFileAttachment) => void;
+  onFileOpen: AttachmentOpener;
 }
 
 const LazyComposerAddProviderDialog = lazy(() =>
@@ -986,6 +988,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   const openPrLink = useOpenPrLink(routeThreadRef);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
+  const draftFileActions = useDraftFileActions(environmentId, setPreviewFileId, onFileOpen);
   const previewFile = composerFiles.find((file) => file.id === previewFileId);
   const expandComposerImage = (imageId: string) => {
     const preview =
@@ -1003,19 +1006,27 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     if (preview) onExpandImage(preview);
   };
+  const workspaceFiles = useWorkspaceFileActions(environmentId, gitCwd ?? undefined);
+  const previewMention = (path: string) =>
+    useRightPanelStore.getState().openFile(routeThreadRef, path);
   const composerContextActionsBase = {
     environmentId,
     cwd: gitCwd ?? undefined,
     projectId: activeProjectId ?? undefined,
     openFile: (fileId: string) => {
-      if (composerFiles.some((file) => file.id === fileId)) {
-        setPreviewFileId(fileId);
+      const current = composerFiles.find((file) => file.id === fileId);
+      if (current) {
+        draftFileActions(current).open();
         return;
       }
       const queuedFile = activeEditingQueuedAttachments?.find(
         ({ attachment }) => isQueuedFileAttachment(attachment) && attachment.id === fileId,
       )?.attachment;
       if (queuedFile && isQueuedFileAttachment(queuedFile)) onFileOpen(queuedFile);
+    },
+    fileMenu: (event: React.MouseEvent<HTMLElement>, fileId: string) => {
+      const current = composerFiles.find((file) => file.id === fileId);
+      if (current) draftFileActions(current).menu(event);
     },
     // Without it a failed file's name keeps opening its preview, as it did before the retry.
     ...(canOperateThread
@@ -1031,7 +1042,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           },
         }
       : {}),
-    openMention: (path: string) => useRightPanelStore.getState().openFile(routeThreadRef, path),
+    openMention: (path: string) => workspaceFiles.open(path, () => previewMention(path)),
+    mentionMenu: (event: React.MouseEvent<HTMLElement>, path: string) =>
+      workspaceFiles.menu(event, path, () => previewMention(path)),
     expandVideo: (fileId: string) => {
       const file = composerFiles.find((candidate) => candidate.id === fileId);
       if (file && isVideoAttachment(file)) {
@@ -4803,6 +4816,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         attachmentDraftTarget={attachmentDraftTarget}
         canOperateThread={canOperateThread}
         onPreviewFile={setPreviewFileId}
+        onUploadedFile={onFileOpen}
         onRemoveFile={removeComposerFileFromDraft}
       />
     ) : null;

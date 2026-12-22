@@ -336,6 +336,7 @@ function FileContextChip(props: {
             ? gt`Preview video attachment, ${{ name: displayName }}, ${{ size }}`
             : gt`File attachment, ${{ name: displayName }}, ${{ size }}`
       }
+      onContextMenu={(event) => actions.fileMenu?.(event, record.id)}
       onOpen={
         retry
           ? () => retry(props.record.id)

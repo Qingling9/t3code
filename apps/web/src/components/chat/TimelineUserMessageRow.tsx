@@ -5,6 +5,7 @@ import { filePreviewKind } from "@t3tools/shared/filePreview";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { part, plural, T, useGT, useMessages, Var } from "gt-react";
+import { sentAttachmentMenu } from "../files/attachmentFileMenu";
 import { findRevealRef } from "./markdownFindContext";
 import {
   type EnvironmentId,
@@ -236,6 +237,7 @@ function UserFileCard({
             type="button"
             aria-label={gt`Preview ${{ label }}`}
             onClick={() => ctx.onFileOpen(file)}
+            onContextMenu={sentAttachmentMenu(m, ctx, file)}
             className="group/file focus-visible:ring-ring/70 flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-left focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
           >
             {identity}
@@ -918,7 +920,12 @@ function UserTimelineRow({
             ) ?? null)
           : null;
     return (
-      <span data-thread-find-ignore>
+      <span
+        data-thread-find-ignore
+        onContextMenu={
+          attachment?.type === "file" ? sentAttachmentMenu(m, ctx, attachment) : undefined
+        }
+      >
         <UserMessageContextReferenceChip
           reference={reference}
           record={record}
@@ -1293,6 +1300,7 @@ function UserTimelineRow({
                             type="button"
                             aria-label={gt`Preview ${{ label }}`}
                             onClick={() => ctx.onFileOpen(file)}
+                            onContextMenu={sentAttachmentMenu(m, ctx, file)}
                             className="focus-visible:ring-ring/70 flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md py-1 text-left text-sm hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:outline-none"
                           >
                             {fileIdentity}

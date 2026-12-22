@@ -7,6 +7,7 @@ import { documentChipKindForFileName } from "~/pierre-icons";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { readThreadShell } from "~/state/entities";
 import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
@@ -143,6 +144,10 @@ function UserMessageMentionChip(props: {
   const nativeDrag = useNativeFileDrag(ctx.activeThreadEnvironmentId, () =>
     resolvePathLinkTarget(props.record.path, ctx.workspaceRoot ?? ""),
   );
+  const files = useWorkspaceFileActions(ctx.activeThreadEnvironmentId, ctx.workspaceRoot);
+  const preview = () => {
+    if (ctx.threadRef) useRightPanelStore.getState().openFile(ctx.threadRef, props.record.path);
+  };
   return (
     <SharedTooltipTrigger
       render={
@@ -152,10 +157,8 @@ function UserMessageMentionChip(props: {
           render={<button type="button" />}
           aria-label={gt`Preview ${{ name: props.record.path }}`}
           data-markdown-copy={props.copyMarkdown}
-          onClick={() => {
-            if (ctx.threadRef)
-              useRightPanelStore.getState().openFile(ctx.threadRef, props.record.path);
-          }}
+          onClick={() => files.open(props.record.path, preview)}
+          onContextMenu={(event) => files.menu(event, props.record.path, preview)}
         >
           <WorkspaceEntryIcon
             path={props.record.path}

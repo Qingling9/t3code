@@ -9,6 +9,7 @@ import { useActiveProjectTarget, type ActiveProjectTarget } from "~/hooks/useAct
 import { useRenderedAppearance, useTheme } from "~/hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { useProjectContentSearch } from "~/state/queries";
 import {
   contentSearchFileCount,
@@ -143,12 +144,16 @@ function OpenContentSearchDialog(props: {
     return () => observer.disconnect();
   };
 
-  const openMatch = (match: ProjectContentMatch) => {
+  const files = useWorkspaceFileActions(target.environmentId, target.cwd);
+  const openMatch = (match: ProjectContentMatch, sidebar = false) => {
     if (!canOpenMatches || !readEnvironmentScope(target.environmentId, AuthFilesystemReadScope)) {
       return;
     }
     props.onOpenChange(false);
-    useRightPanelStore.getState().openFile(target.threadRef, match.path, match.lineNumber);
+    const preview = () =>
+      useRightPanelStore.getState().openFile(target.threadRef, match.path, match.lineNumber);
+    if (sidebar) preview();
+    else files.open(match.path, preview);
   };
   const fileCount = contentSearchFileCount(matches);
   const showSearchStatus =
@@ -299,6 +304,9 @@ function OpenContentSearchDialog(props: {
                       setSelectedIndex(resultIndex);
                     }}
                     onClick={() => openMatch(match)}
+                    onContextMenu={(event) =>
+                      files.menu(event, match.path, () => openMatch(match, true))
+                    }
                   >
                     <span
                       className="shrink-0 text-right tabular-nums text-muted-foreground/70"

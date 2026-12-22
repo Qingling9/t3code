@@ -3,12 +3,16 @@ import {
   isLocalEditorFileUrl,
   REMOTE_CAPABLE_EDITOR_IDS,
   remoteSchemeForEditor,
+  type DesktopDocumentCopy,
   type SystemSettingsPane,
 } from "@t3tools/contracts";
+import { documentCopyName } from "@t3tools/shared/fileLinks";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
 import * as Electron from "electron";
 
@@ -114,3 +118,37 @@ export const make = ElectronShell.of({
 });
 
 export const layer = Layer.succeed(ElectronShell, make);
+
+/**
+ * Only the trusted app window can request a copy. A unique private temp folder
+ * keeps the remote host from naming (or replacing) an existing local file.
+ * Never open scripts or shortcuts. Preserve Windows download protections.
+ */
+export const presentDocumentCopy = Effect.fn("ElectronShell.presentDocumentCopy")(function* (
+  input: DesktopDocumentCopy,
+  platform: NodeJS.Platform,
+) {
+  const filename = documentCopyName(input.name);
+  if (!filename) return "failed" as const;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* Effect.gen(function* () {
+    const directory = yield* fs.makeTempDirectory({ prefix: "QH-" });
+    const destination = path.join(directory, filename);
+    yield* fs.writeFile(destination, input.data, { flag: "wx", mode: 0o600 });
+    if (platform === "win32") {
+      yield* fs.writeFileString(destination + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+    }
+    if (input.action === "open" && filename === input.name) {
+      const opened = yield* Effect.promise(() =>
+        Electron.shell.openPath(destination).then(
+          (error) => !error,
+          () => false,
+        ),
+      );
+      if (opened) return "opened" as const;
+    }
+    yield* make.showItemInFolder(destination);
+    return "revealed" as const;
+  }).pipe(Effect.orElseSucceed(() => "failed" as const));
+});

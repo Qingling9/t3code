@@ -9,6 +9,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import { canOpenDocumentByDefault } from "@t3tools/shared/fileLinks";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT, useMessages } from "gt-react";
 import { FolderIcon } from "lucide-react";
@@ -50,6 +51,8 @@ interface MarkdownFileLinkProps {
   theme: "light" | "dark";
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  onOpenDefault?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
+  onCopyFile?: ((action: "open" | "reveal") => void) | undefined;
   onOpenInPanel: (panelPath: string, line: number | undefined) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
@@ -82,6 +85,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   theme,
   threadRef,
   onOpen,
+  onOpenDefault,
+  onCopyFile,
   onOpenInPanel,
   resolveOpenInDiff,
   openInEditorMenuLabel,
@@ -98,13 +103,15 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const gt = useGT();
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
-  const handleOpenInEditor = () => {
-    if (!onOpen) {
+  const canUseDefault = isDirectory || canOpenDocumentByDefault(iconPath);
+  const copyFile = isDirectory ? undefined : onCopyFile;
+  const handleOpenInEditor = (open = onOpen) => {
+    if (!open) {
       return;
     }
     void (async () => {
       try {
-        const result = await onOpen();
+        const result = await open();
         if (result._tag === "Success" || isAtomCommandInterrupted(result)) {
           return;
         }
@@ -269,6 +276,20 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       const openInDiff = resolveOpenInDiff?.() ?? null;
       const clicked = await api.contextMenu.show(
         [
+          ...(canUseDefault && (onOpenDefault || copyFile)
+            ? ([
+                {
+                  id: "system-open",
+                  label: copyFile ? gt`Open a local copy` : gt`Open with default app`,
+                },
+              ] as const)
+            : []),
+          ...(canOpenInPanel && !isDirectory
+            ? ([{ id: "open-in-sidebar", label: gt`Open in sidebar` }] as const)
+            : []),
+          ...(copyFile
+            ? ([{ id: "reveal-copy", label: gt`Show a copy in File Explorer` }] as const)
+            : []),
           ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
           ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
           ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
@@ -287,6 +308,19 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
         source,
       );
 
+      if (clicked === "system-open" && canUseDefault) {
+        if (copyFile) copyFile("open");
+        else if (onOpenDefault) handleOpenInEditor(onOpenDefault);
+        return;
+      }
+      if (clicked === "open-in-sidebar") {
+        handleOpenInFilePreview();
+        return;
+      }
+      if (clicked === "reveal-copy") {
+        copyFile?.("reveal");
+        return;
+      }
       if (clicked === "preview-media") {
         onOpenMedia?.();
         return;
@@ -344,12 +378,15 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const canOpenInEditor = onOpen !== undefined;
   const canOpenInBrowser = onOpenInBrowser !== undefined;
   const canOpenInPanel = threadRef !== undefined && Boolean(panelPath);
-  const hasPrimaryAction = hasMarkdownFilePrimaryAction({
-    canOpenInEditor,
-    canOpenInBrowser,
-    canOpenInPanel,
-    canOpenMedia: onOpenMedia !== undefined,
-  });
+  const hasPrimaryAction =
+    !!onOpenDefault ||
+    !!copyFile ||
+    hasMarkdownFilePrimaryAction({
+      canOpenInEditor,
+      canOpenInBrowser,
+      canOpenInPanel,
+      canOpenMedia: onOpenMedia !== undefined,
+    });
   const useBrowserPrimaryAction = shouldUseMarkdownFileBrowserPrimaryAction({
     canOpenInEditor,
     canOpenInBrowser,
@@ -361,6 +398,18 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     event.stopPropagation();
     if (onOpen && shouldOpenMarkdownFileLinkInEditor(event)) {
       handleOpenInEditor();
+      return;
+    }
+    if (copyFile) {
+      copyFile(canUseDefault ? "open" : "reveal");
+      return;
+    }
+    if (onOpenDefault && canUseDefault) {
+      handleOpenInEditor(onOpenDefault);
+      return;
+    }
+    if (onOpenDefault && onReveal) {
+      handleRevealInFileManager();
       return;
     }
     if (useBrowserPrimaryAction) {
@@ -481,6 +530,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.threadRef === next.threadRef &&
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
+    previous.onOpenDefault === next.onOpenDefault &&
+    previous.onCopyFile === next.onCopyFile &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&

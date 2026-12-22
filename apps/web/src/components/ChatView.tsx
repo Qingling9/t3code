@@ -266,6 +266,8 @@ import { effectiveShortcutsForCommand, shortcutLabelForCommand } from "../keybin
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
 import { toastManager } from "./ui/toast";
+import { presentAssetCopy, supportsDocumentCopies } from "./files/useFileDownload";
+import type { AttachmentOpener } from "./files/attachmentFileMenu";
 import { projectScriptIdFromCommand } from "~/projectScripts";
 import { newMessageId } from "~/lib/utils";
 import {
@@ -1930,7 +1932,10 @@ export default function ChatView(props: ChatViewProps) {
   const sendQueuesBehindSetup =
     isServerThread && (activeRunPreparing || activeActivityRun?.status === "starting");
   const [setupQueueSendThreadKey, setSetupQueueSendThreadKey] = useState<string | null>(null);
-  const downloadFileAttachment = async (attachment: ChatFileAttachment) => {
+  const fetchFileAttachment = async (
+    attachment: ChatFileAttachment,
+    action: "download" | "open" | "reveal",
+  ) => {
     const connection = readPreparedConnection(environmentId);
     if (!connection) {
       toastManager.add({ type: "error", title: gt`The environment is not connected.` });
@@ -1944,6 +1949,10 @@ export default function ChatView(props: ChatViewProps) {
         httpBaseUrl: connection.httpBaseUrl,
         createAssetUrl: createAttachmentAssetUrl,
       });
+      if (action !== "download") {
+        await presentAssetCopy(url, attachment.name, action);
+        return;
+      }
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = attachment.name;
@@ -1951,13 +1960,23 @@ export default function ChatView(props: ChatViewProps) {
     } catch (error) {
       toastManager.add({
         type: "error",
-        title: gt`Could not download ${{ name: attachment.name }}`,
+        title:
+          action === "download"
+            ? gt`Could not download ${{ name: attachment.name }}`
+            : gt`Unable to open file`,
         description: thrownErrorMessage(error, messages) ?? gt`The attachment is unavailable.`,
       });
     }
   };
-  const downloadFileAttachmentStable = useStableCallback(downloadFileAttachment);
-  const openFileAttachment = (attachment: ChatFileAttachment) => {
+  const downloadFileAttachmentStable = useStableCallback((attachment: ChatFileAttachment) =>
+    fetchFileAttachment(attachment, "download"),
+  );
+  const openFileAttachment: AttachmentOpener = (attachment, action = "open") => {
+    if (attachment.downloadable === false) return;
+    if (action !== "sidebar" && supportsDocumentCopies()) {
+      void fetchFileAttachment(attachment, action);
+      return;
+    }
     if (activeThreadRef) {
       useRightPanelStore.getState().openAttachment(activeThreadRef, attachment);
       return;

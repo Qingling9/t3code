@@ -39,7 +39,7 @@ import {
   THREAD_JUMP_KEYBINDING_COMMANDS,
 } from "@t3tools/contracts";
 import { filterFilesystemBrowseEntries } from "@t3tools/client-runtime/state/filesystem";
-import { type ReactNode } from "react";
+import { type MouseEvent, type ReactNode } from "react";
 import { mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { formatRelativeTimeLabel } from "../timestampFormat";
@@ -248,6 +248,7 @@ export interface CommandPaletteItem {
 
 export interface CommandPaletteActionItem extends CommandPaletteItem {
   readonly kind: "action";
+  readonly onContextMenu?: (event: MouseEvent<HTMLElement>) => void;
   readonly keepOpen?: boolean;
   readonly run: () => Promise<void>;
   /** A pin toggle on the row, also reached with the pin shortcut while the row is highlighted. */

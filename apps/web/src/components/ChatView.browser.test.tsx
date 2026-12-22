@@ -7,6 +7,7 @@ import {
 import {
   NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  ProviderSessionId,
   RuntimeRequestId,
   TurnItemId,
   ThreadId,
@@ -1281,9 +1282,9 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   expect(focusedKeys).toEqual([]);
 });
 
-it("keeps each answer independent from the editable message and copies its text only on request", async () => {
-  const seed = threadWithHistory("reply-fields", 1);
-  const requestId = RuntimeRequestId.make("isolated-answers");
+function pendingReplyThread(kind: "command" | "user_input") {
+  const seed = threadWithHistory(kind + "-fields", 1);
+  const requestId = RuntimeRequestId.make(kind + "-request");
   const nodeId = NodeId.make("question-node");
   const when = seed.items[0]!.updatedAt;
   const thread: FakeThread = {
@@ -1294,9 +1295,16 @@ it("keeps each answer independent from the editable message and copies its text 
         nodeId,
         providerTurnId: null,
         nativeRequestRef: null,
-        kind: "user_input",
+        kind,
         status: "pending",
-        responseCapability: { type: "message" },
+        responseCapability:
+          kind === "command"
+            ? {
+                type: "live",
+                providerSessionId: ProviderSessionId.make("feedback-session"),
+                supportsFeedback: true,
+              }
+            : { type: "message" },
         createdAt: when,
         resolvedAt: null,
       },
@@ -1318,27 +1326,36 @@ it("keeps each answer independent from the editable message and copies its text 
         startedAt: when,
         completedAt: when,
         updatedAt: when,
-        type: "user_input_request",
         requestId,
-        questions: [
-          {
-            id: "scope",
-            header: "Scope",
-            question: "Where should I start?",
-            options: [{ label: "Project", description: "All modules" }],
-            multiSelect: false,
-          },
-          {
-            id: "notes",
-            header: "Notes",
-            question: "Any additional instructions?",
-            options: [],
-            multiSelect: false,
-          },
-        ],
+        ...(kind === "command"
+          ? { type: "approval_request" as const, requestKind: kind, prompt: "Run compiler?" }
+          : {
+              type: "user_input_request" as const,
+              questions: [
+                {
+                  id: "scope",
+                  header: "Scope",
+                  question: "Where should I start?",
+                  options: [{ label: "Project", description: "All modules" }],
+                  multiSelect: false,
+                },
+                {
+                  id: "notes",
+                  header: "Notes",
+                  question: "Any additional instructions?",
+                  options: [],
+                  multiSelect: false,
+                },
+              ],
+            }),
       },
     ],
   };
+  return { thread, requestId };
+}
+
+it("keeps each answer independent from the editable message and copies its text only on request", async () => {
+  const { thread, requestId } = pendingReplyThread("user_input");
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -1406,4 +1423,46 @@ it("keeps each answer independent from the editable message and copies its text 
   );
   expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
   expect(draft()).toBe("Keep this draft");
+});
+
+it("keeps approval input in its own card, including when pressing Enter in the message draft", async () => {
+  const { thread, requestId } = pendingReplyThread("command");
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const target = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(target)?.prompt;
+  useComposerDraftStore.getState().setPrompt(target, "Keep this");
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const field = page.getByRole("textbox", { name: "Approval feedback" });
+  await expect.element(field).toBeVisible();
+  await field.fill("Please narrow the scope");
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toHaveTextContent("Keep this");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{End}{Enter}");
+  await expect.element(field).toHaveValue("Please narrow the scope");
+  expect(
+    dispatchedCommands().some(
+      (c) => c.type === "runtime-request.respond" || c.type === "message.dispatch",
+    ),
+  ).toBe(false);
+  await page.getByRole("button", { name: "Decline with feedback" }).click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((c) => c.type === "runtime-request.respond")).toEqual([
+      expect.objectContaining({
+        requestId,
+        decision: "decline",
+        feedback: "Please narrow the scope",
+      }),
+    ]),
+  );
+  expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
+  expect(draft()?.trim()).toBe("Keep this");
 });

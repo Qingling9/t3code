@@ -195,6 +195,7 @@ export function FileChip(props: {
   error?: boolean;
   unresolved?: boolean;
   onOpen?: (() => void) | undefined;
+  onContextMenu?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
 }) {
   const state = props.unresolved
     ? ("unresolved" as const)
@@ -228,6 +229,7 @@ export function FileChip(props: {
           <ContextChip
             render={<button type="button" disabled={props.disabled} />}
             onClick={props.onOpen}
+            onContextMenu={props.onContextMenu}
             {...attributes}
           >
             {content}

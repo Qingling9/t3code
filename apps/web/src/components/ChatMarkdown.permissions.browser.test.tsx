@@ -104,7 +104,10 @@ vi.mock(import("../hooks/useFileMetadata"), async (original) => ({
       ? null
       : { kind: path.includes("src") ? "directory" : "file" }) as never,
 }));
-vi.mock(import("./files/useFileDownload"), () => ({ useFileDownload: () => state.download }));
+vi.mock(import("./files/useFileDownload"), () => ({
+  useFileDownload: () => state.download,
+  supportsDocumentCopies: () => false,
+}));
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 // Desktop can forward this environment's ports: it runs on another machine.
 vi.mock(import("../state/portForwards"), async (original) => ({
@@ -223,15 +226,96 @@ async function setAllowed(allowed: boolean) {
   });
 }
 
+it("opens the document with the default app, with sidebar and reveal still available", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown("[Readme](docs/readme.md#L12)");
+  await act(async () => screen.anchor().click());
+  await vi.waitFor(() =>
+    expect(state.openEditor).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: { cwd: "/work/docs/readme.md", editor: "file-manager", position: {} },
+    }),
+  );
+  expect(state.openFile).not.toHaveBeenCalled();
+  state.choose.mockResolvedValue("open-in-sidebar");
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/readme.md", 12),
+  );
+  state.choose.mockResolvedValue("reveal");
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(state.openEditor).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: { cwd: "/work/docs/readme.md", editor: "file-manager", position: {}, reveal: true },
+    }),
+  );
+});
+
+it.each(["https://example.com/guide?q=1#help", "https://example.com/photo.png"])(
+  "opens %s once in the system browser without treating a web address as a file",
+  async (href) => {
+    using _setup = setup();
+    await using screen = await renderMarkdown(`[Link](${href})`);
+    await act(async () => screen.anchor().click());
+    await vi.waitFor(() => expect(state.openExternal).toHaveBeenCalledExactlyOnceWith(href));
+    expect(state.openEditor).not.toHaveBeenCalled();
+    expect(state.openFile).not.toHaveBeenCalled();
+    await screen.openContextMenu();
+    expect(offeredActions()).toContain("open-external");
+    expect(offeredActions()).not.toContain("reveal");
+  },
+);
+
+it("locates encoded Windows file URLs without the line number, including local HTML pages", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown(
+    "[Report](file:///D:/Work%20Items/%E6%8A%A5%E5%91%8A.html#L23)",
+  );
+  state.choose.mockResolvedValue("reveal");
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(state.openEditor).toHaveBeenCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        cwd: expect.stringMatching(/^D:[\\/]Work Items[\\/]报告\.html$/),
+        editor: "file-manager",
+        position: {},
+        reveal: true,
+      },
+    }),
+  );
+  await act(async () => screen.anchor().click());
+  await vi.waitFor(() =>
+    expect(state.openEditor).toHaveBeenLastCalledWith({
+      environmentId: threadRef.environmentId,
+      input: {
+        cwd: expect.stringMatching(/^D:[\\/]Work Items[\\/]报告\.html$/),
+        editor: "file-manager",
+        position: {},
+      },
+    }),
+  );
+  expect(state.openExternal).not.toHaveBeenCalled();
+});
+
 it("removes host actions after revocation while keeping file preview and copying", async () => {
   using _setup = setup();
   await using screen = await renderMarkdown("[Readme](docs/readme.md)");
   await screen.openContextMenu();
-  expect(offeredActions()).toEqual(["open", "reveal", "download", "copy-relative", "copy-full"]);
+  expect(offeredActions()).toEqual([
+    "system-open",
+    "open-in-sidebar",
+    "open",
+    "reveal",
+    "download",
+    "copy-relative",
+    "copy-full",
+  ]);
   await setAllowed(false);
   state.choose.mockResolvedValue("download");
   await screen.openContextMenu();
-  expect(offeredActions()).toEqual(["download", "copy-relative", "copy-full"]);
+  expect(offeredActions()).toEqual(["open-in-sidebar", "download", "copy-relative", "copy-full"]);
   expect(state.download).toHaveBeenCalledWith("/work", expect.any(Promise));
   await expect(state.download.mock.lastCall![1]).resolves.toBe("/work/docs/readme.md");
   state.choose.mockResolvedValue("copy-full");

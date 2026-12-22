@@ -352,7 +352,9 @@ export default function DiffPanel({
     serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
     (config) => config?.availableEditors,
   );
-  const onFileContextMenu = useFileContextMenuHandler(activeThread?.environmentId ?? null);
+  const { onFileContextMenu, openDefault } = useFileContextMenuHandler(
+    activeThread?.environmentId ?? null,
+  );
   const openInPreferredEditor = useOpenInPreferredEditor(
     activeThread?.environmentId ?? null,
     availableEditors ?? [],
@@ -1200,8 +1202,19 @@ export default function DiffPanel({
       </div>
     ) : null;
   };
-  const openDiffFile = (filePath: string) => {
+  const openDiffFile = (filePath: string, sidebar = false) => {
     const repositoryFile = repositoryFileTarget(filePath);
+    if (
+      !sidebar &&
+      openDefault({
+        environmentId: activeThread?.environmentId ?? null,
+        filePath:
+          repositoryFile === null ? filePath : (repositoryFile.threadPath ?? repositoryFile.path),
+        workspaceRoot: repositoryFile?.threadPath === null ? repositoryFile.cwd : activeCwd,
+        repositoryRoot: repositoryFile ? undefined : diffPathRepositoryRoot,
+      })
+    )
+      return;
     openDiffFilePrimaryAction({
       // The file viewer reads below the thread's folder; a repository outside it opens in the editor.
       threadRef: repositoryFile?.threadPath === null ? null : panelThreadRef,
@@ -2034,6 +2047,9 @@ export default function DiffPanel({
                             workspaceRoot: repositoryFile.cwd,
                           },
                       event,
+                      panelThreadRef && repositoryFile?.threadPath !== null
+                        ? () => openDiffFile(filePath, true)
+                        : undefined,
                     );
                   }}
                 >

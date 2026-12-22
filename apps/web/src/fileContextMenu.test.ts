@@ -44,6 +44,50 @@ const BASE_TARGET = {
 };
 
 describe("useFileContextMenu", () => {
+  it("uses authenticated copies on other machines and never executes a remote path locally", async () => {
+    state.remoteOpen = { state: { mode: "remote-unavailable" }, isResolved: true };
+    state.openInEditor.mockClear();
+    const copy = vi.fn();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId, copy);
+    expect(menu.buildItems(BASE_TARGET).map((item) => item.id)).toEqual([
+      "open-copy",
+      "reveal-copy",
+    ]);
+    expect(menu.openDefault(BASE_TARGET)).toBe(true);
+    expect(copy).toHaveBeenCalledWith(
+      "/workspace/project",
+      "/workspace/project/src/index.ts",
+      "open",
+    );
+    await menu.activate("reveal-copy", BASE_TARGET);
+    expect(copy).toHaveBeenLastCalledWith(
+      "/workspace/project",
+      "/workspace/project/src/index.ts",
+      "reveal",
+    );
+    expect(menu.openDefault({ ...BASE_TARGET, environmentId: EnvironmentId.make("wrong") })).toBe(
+      false,
+    );
+    expect(menu.openDefault({ ...BASE_TARGET, filePath: "src", isDirectory: true })).toBe(false);
+    expect(copy).toHaveBeenCalledTimes(2);
+    expect(state.openInEditor).not.toHaveBeenCalled();
+  });
+
+  it("reveals an executable instead of invoking its default verb", () => {
+    state.remoteOpen = { state: { mode: "local-exec" }, isResolved: true };
+    state.openInEditor.mockClear();
+    const menu = useFileContextMenu(BASE_TARGET.environmentId);
+    expect(menu.openDefault({ ...BASE_TARGET, filePath: "run.cmd" })).toBe(true);
+    expect(state.openInEditor).toHaveBeenCalledExactlyOnceWith({
+      environmentId: BASE_TARGET.environmentId,
+      input: {
+        cwd: "/workspace/project/run.cmd",
+        editor: "file-manager",
+        position: {},
+        reveal: true,
+      },
+    });
+  });
   it.each<[string, RemoteOpenResolution]>([
     ["remote-unavailable", { state: { mode: "remote-unavailable" }, isResolved: true }],
     ["unresolved", { state: { mode: "local-exec" }, isResolved: false }],

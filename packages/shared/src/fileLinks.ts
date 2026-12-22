@@ -10,6 +10,41 @@ import {
 
 const POSITION_SUFFIX_CAPTURE_PATTERN = /:(\d+)(?::(\d+)|-(\d+))?$/;
 
+// The default OS verb for a script or shortcut can be "run". Only hand ordinary
+// documents to that verb. Everything else can still be located or opened explicitly.
+const documentExtensions = new Set(
+  (
+    "txt md markdown mdx rst log ini cfg conf toml json jsonc jsonl yaml yml xml tex csv tsv " +
+    "html htm css pdf rtf doc docx xls xlsx ppt pptx odt ods odp epub " +
+    "ico png jpg jpeg gif apng webp bmp tif tiff avif heic heif svg psd " +
+    "avi mp4 m4v mov webm mkv wav mp3 m4a aac flac ogg srt vtt " +
+    "c h cc cpp hpp cs java kt rs go swift ts tsx jsx vue svelte sql diff patch " +
+    "zip rar 7z tar gz bz2 xz"
+  ).split(" "),
+);
+
+export function canOpenDocumentByDefault(path: string): boolean {
+  if (isNetworkPath(path) || /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/u.test(path)) return false;
+  const pathWithoutDrive = path.replace(/^[a-z]:[\\/]/i, "");
+  if (pathWithoutDrive.includes(":") || /[. ]$/.test(pathWithoutDrive)) return false;
+  const extension = /\.([a-z0-9]+)$/i.exec(fileBasename(path))?.[1];
+  return !!extension && documentExtensions.has(extension.toLowerCase());
+}
+
+/** A copy never accepts a destination path or a Windows device name from a renderer. */
+export function documentCopyName(name: string): string | null {
+  if (
+    !name ||
+    name.length > 190 ||
+    name !== name.trim() ||
+    name.endsWith(".") ||
+    /[\\/:*?"<>|\u0000-\u001f\u202a-\u202e\u2066-\u2069]/u.test(name) ||
+    /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/i.test(name)
+  )
+    return null;
+  return canOpenDocumentByDefault(name) ? name : name + ".download";
+}
+
 // GitHub's selection anchors may carry columns on both ends: `#L12C5-L14C2`.
 const POSITION_HASH_PATTERN = /^#L(\d+)(?:C(\d+))?(?:-L?(\d+)(?:C\d+)?)?$/i;
 

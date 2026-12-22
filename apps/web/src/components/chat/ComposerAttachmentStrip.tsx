@@ -44,6 +44,13 @@ import { cn } from "~/lib/utils";
 import { getRestingComposerImagePreviewCounts } from "../composerFooterLayout";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { AttachmentFilePreview } from "../files/AttachmentFilePreview";
+import { attachmentFileMenu, type AttachmentOpener } from "../files/attachmentFileMenu";
+import { presentDocumentBytes, supportsDocumentCopies } from "../files/useFileDownload";
+import { useFileContextMenu } from "~/fileContextMenu";
+import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
+import { useAtomValue } from "@effect/atom-react";
+import { resolveLocalFilePath } from "./folderDrop";
+import { toastManager } from "../ui/toast";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
 import { AttachmentImage } from "../media/AttachmentImage";
 import { Button } from "../ui/button";
@@ -502,6 +509,77 @@ export function ComposerAttachmentMediaRow({
   );
 }
 
+export function useDraftFileActions(
+  environmentId: EnvironmentId,
+  onPreviewFile: (id: string) => void,
+  onUploadedFile?: AttachmentOpener,
+) {
+  const gt = useGT();
+  const messages = useMessages();
+  const localHost = useAtomValue(primaryEnvironmentIdAtom);
+  const localMenu = useFileContextMenu(localHost);
+  const localTarget = (file: ComposerFileAttachment) => {
+    if (!localHost || !file.file || !supportsDocumentCopies()) return null;
+    const path = resolveLocalFilePath(file.file, window.desktopBridge?.getPathForFile);
+    if (!path) return null;
+    const index = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+    if (index < 0) return null;
+    const target = {
+      environmentId: localHost,
+      filePath: path.slice(index + 1),
+      workspaceRoot: path.slice(0, index + 1),
+    };
+    return localMenu.canOpenDefault(target) ? target : null;
+  };
+
+  return (file: ComposerFileAttachment) => {
+    const needsReattach = composerFileNeedsReattach(file);
+    const original = localTarget(file);
+    const uploaded =
+      file.uploadedAttachmentId && file.uploadEnvironmentId === environmentId && onUploadedFile
+        ? { ...file, id: file.uploadedAttachmentId }
+        : null;
+    const open = (action: "open" | "reveal" | "sidebar") => {
+      if (needsReattach) return;
+      if (action !== "sidebar" && original) {
+        if (action === "reveal") void localMenu.activate("reveal-in-folder", original);
+        else localMenu.openDefault(original);
+        return;
+      }
+      if (supportsDocumentCopies() && uploaded && onUploadedFile) {
+        onUploadedFile(uploaded, action);
+        return;
+      }
+      if (
+        supportsDocumentCopies() &&
+        action !== "sidebar" &&
+        file.file &&
+        file.file.size <= 256 * 1024 * 1024
+      ) {
+        void file.file
+          .arrayBuffer()
+          .then((bytes) => presentDocumentBytes(file.name, new Uint8Array(bytes), action))
+          .catch(() => toastManager.add({ type: "error", title: gt`Unable to open file` }));
+        return;
+      }
+      onPreviewFile(file.id);
+    };
+
+    return {
+      open: () => open("open"),
+      menu: (event: React.MouseEvent) => {
+        if (!needsReattach)
+          attachmentFileMenu(event, messages, {
+            localOriginal: !!original,
+            previewOnly: !uploaded,
+            sidebar: () => open("sidebar"),
+            reveal: () => open("reveal"),
+          });
+      },
+    };
+  };
+}
+
 /** Non-media file attachments, listed under the media row. */
 export function ComposerAttachmentFileList({
   files,
@@ -513,6 +591,7 @@ export function ComposerAttachmentFileList({
   attachmentDraftTarget,
   canOperateThread,
   onPreviewFile,
+  onUploadedFile,
   onRemoveFile,
 }: {
   readonly files: ReadonlyArray<ComposerFileAttachment>;
@@ -524,11 +603,13 @@ export function ComposerAttachmentFileList({
   readonly attachmentDraftTarget: ScopedThreadRef | DraftId;
   readonly canOperateThread: boolean;
   readonly onPreviewFile: (fileId: string) => void;
+  readonly onUploadedFile?: AttachmentOpener;
   readonly onRemoveFile: (fileId: string) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const locale = useFormattingLocale();
+  const draftFile = useDraftFileActions(environmentId, onPreviewFile, onUploadedFile);
   const uploadsByImageId = useAttachmentUploadStore((state) => state.uploadsByImageId);
   return (
     <div className="mb-3 flex flex-col gap-1">
@@ -539,6 +620,7 @@ export function ComposerAttachmentFileList({
         const upload = fileCanUpload ? uploadsByImageId[file.id] : undefined;
         const needsReattach = composerFileNeedsReattach(file);
         const canReattachFile = fileStagingLimit !== null && file.sizeBytes <= fileStagingLimit;
+        const actions = draftFile(file);
         return (
           <div
             key={file.id}
@@ -550,7 +632,8 @@ export function ComposerAttachmentFileList({
               disabled={needsReattach}
               dir={textDirection(file.name)}
               className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:outline-2"
-              onClick={() => onPreviewFile(file.id)}
+              onClick={actions.open}
+              onContextMenu={actions.menu}
             >
               {file.name}
             </button>

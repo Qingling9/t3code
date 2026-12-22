@@ -47,7 +47,7 @@ import {
 import { buildFileTreePathUpdates, shouldRebuildFileTree } from "./fileTreePathReconciliation";
 import { loadFileAncestors } from "./loadFileAncestors";
 import { useDirectoryEntries } from "./useDirectoryEntries";
-import { useFileDownload } from "./useFileDownload";
+import { supportsDocumentCopies, useFileDownload } from "./useFileDownload";
 import { useProjectPathSearch } from "~/state/queries";
 import type { FileTabMode } from "~/rightPanelStore";
 import { isMacPlatform } from "~/lib/utils";
@@ -191,8 +191,15 @@ export default function FileBrowserPanel({
   const messages = useMessages();
   const { resolvedTheme } = useTheme();
   const composerRef = useComposerHandleContext();
-  const fileContextMenu = useFileContextMenu(environmentId);
   const downloadFile = useFileDownload(environmentId);
+  const fileContextMenu = useFileContextMenu(
+    environmentId,
+    supportsDocumentCopies() ? downloadFile : null,
+  );
+  const fileTargetFor = (filePath: string) => ({ environmentId, filePath, workspaceRoot: cwd });
+  const usesDefaultApp = useStableCallback((filePath: string) =>
+    fileContextMenu.canOpenDefault(fileTargetFor(filePath)),
+  );
   const {
     entries: directoryEntries,
     load,
@@ -261,7 +268,7 @@ export default function FileBrowserPanel({
       void settlePromise(async () => {
         const clicked = await api.contextMenu.show(
           [
-            ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in new tab` }] : []),
+            ...(isFile ? [{ id: "open-in-new-tab", label: gt`Open in sidebar` }] : []),
             ...(canOpenPreview ? [{ id: "open-preview", label: gt`Open preview` }] : []),
             ...fileMenuItems,
             ...(downloadFile && item.kind !== "directory"
@@ -362,7 +369,9 @@ export default function FileBrowserPanel({
       const selectedPath = selectedPaths.at(-1)?.replace(/\/$/, "");
       if (selectedPath && entryKindsRef.current.get(selectedPath) === "file") {
         treeSelectionPathRef.current = selectedPath;
-        onOpenFile(panelPath(selectedPath), "preview");
+        // Selection can also come from a restore, a right click or arrow-key navigation.
+        // Only an actual activation may hand a file to a different application.
+        if (!usesDefaultApp(selectedPath)) onOpenFile(panelPath(selectedPath), "preview");
       }
     },
     paths: [],
@@ -746,6 +755,27 @@ export default function FileBrowserPanel({
           model={model}
           aria-label={gt`${{ projectName }} files`}
           className="min-h-0 flex-1 overflow-hidden"
+          onKeyDownCapture={(event) => {
+            if (
+              event.key !== "Enter" ||
+              event.repeat ||
+              event.altKey ||
+              event.ctrlKey ||
+              event.shiftKey ||
+              event.metaKey
+            )
+              return;
+            const selected = model.getSelectedPaths();
+            const path = selected.length === 1 ? selected[0] : undefined;
+            if (
+              path &&
+              entryKindsRef.current.get(path) === "file" &&
+              fileContextMenu.openDefault(fileTargetFor(path))
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+            }
+          }}
           onClickCapture={(event) => {
             if (
               event.defaultPrevented ||
@@ -756,6 +786,21 @@ export default function FileBrowserPanel({
               event.altKey ||
               dragMention.isDragInProgress()
             ) {
+              return;
+            }
+            const row = event.nativeEvent
+              .composedPath()
+              .find(
+                (node): node is HTMLElement =>
+                  node instanceof HTMLElement && node.hasAttribute("data-item-path"),
+              );
+            const clicked = row?.getAttribute("data-item-path");
+            if (
+              clicked &&
+              entryKindsRef.current.get(clicked) === "file" &&
+              usesDefaultApp(clicked)
+            ) {
+              if (event.detail < 2) fileContextMenu.openDefault(fileTargetFor(clicked));
               return;
             }
             // Pierre emits no change for its sole selected row; read before the click to avoid double opens.
