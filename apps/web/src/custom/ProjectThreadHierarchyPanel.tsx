@@ -26,6 +26,12 @@ import {
 import { msg, useGT, useMessages } from "gt-react";
 import { memo, useState, type ReactNode } from "react";
 
+import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
+import {
+  requestBackground,
+  threadRequestLabel,
+  ThreadRequestBadge,
+} from "../components/ThreadRequestBadge";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useOpenThreadFamily } from "../components/ThreadRouteView";
 import { useArchivedThreadSnapshots } from "../lib/archivedThreadsState";
@@ -193,8 +199,8 @@ function HierarchyNodeRow({
   const childCount = children.length + node.tasks.length;
   const isCurrent = thread.id === activeThreadId && thread.environmentId === activeEnvironmentId;
   const isRunning = threadRuntimeIsActive(thread.runtime) || thread.remoteWorking === true;
-  const isWaiting = thread.hasPendingApprovals || thread.hasPendingUserInput;
   const isArchived = thread.archivedAt !== null;
+  const request = isArchived ? null : resolveThreadRequest(thread);
   const [seen, setSeen] = useState(false);
   // Official shells omit idle subagents. Load a family once its root scrolls into view.
   const root = thread.lineage.rootThreadId === thread.id || externalParentLabel !== null;
@@ -248,7 +254,11 @@ function HierarchyNodeRow({
             <span
               className={cn(
                 "size-2 rounded-full",
-                isWaiting ? "bg-warning" : isRunning ? "bg-success" : "bg-muted-foreground/50",
+                request
+                  ? requestBackground[request]
+                  : isRunning
+                    ? "bg-success"
+                    : "bg-muted-foreground/50",
               )}
             />
           </span>
@@ -294,14 +304,13 @@ function HierarchyNodeRow({
             </span>
             <span className="max-w-24 truncate">{machineName}</span>
             {modelText && <span className="max-w-28 truncate">{modelText}</span>}
-            <span
-              className={cn(
-                "font-medium",
-                isWaiting ? "text-warning-foreground" : isRunning && "text-success-foreground",
-              )}
-            >
-              {isArchived ? gt`已归档` : isWaiting ? gt`待确认` : isRunning ? gt`运行中` : gt`空闲`}
-            </span>
+            {request ? (
+              <ThreadRequestBadge request={request} label={threadRequestLabel(gt, request)} />
+            ) : (
+              <span className={cn("font-medium", isRunning && "text-success-foreground")}>
+                {isArchived ? gt`已归档` : isRunning ? gt`运行中` : gt`空闲`}
+              </span>
+            )}
           </span>
           {externalParentLabel && (
             <span className="w-full wrap-anywhere text-3xs text-muted-foreground">

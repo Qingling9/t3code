@@ -1,24 +1,24 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import type { ClientSettings } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
+import type { QhNotificationMode } from "./custom/qhPendingNotifications";
 
 import completionUrl from "./assets/notification-completion.mp3";
 import inputUrl from "./assets/notification-input.mp3";
 
-type NotificationMode = ClientSettings["notificationMode"];
 export const NOTIFICATION_MODE_LABELS = {
   off: msg({ context: "notification setting, no notifications or sound" })`Off`,
+  pending: msg("Only approvals and replies"),
   notifications: msg("Notifications only"),
   sound: msg("Sound only"),
   "notifications-and-sound": msg("Notifications with sound"),
-} satisfies Record<NotificationMode, string | Msg>;
+} satisfies Record<QhNotificationMode, string | Msg>;
 
-export function hasNotificationSound(mode: NotificationMode) {
+export function hasNotificationSound(mode: QhNotificationMode) {
   return mode === "sound" || mode === "notifications-and-sound";
 }
 
-export function hasDesktopNotifications(mode: NotificationMode) {
-  return mode === "notifications" || mode === "notifications-and-sound";
+export function hasDesktopNotifications(mode: QhNotificationMode) {
+  return mode === "pending" || mode === "notifications" || mode === "notifications-and-sound";
 }
 
 const TAG_HASH_OFFSET_BASIS = 0xcbf29ce484222325n;
@@ -47,15 +47,15 @@ export function setNotificationBadge(count: number) {
     canvas.width = canvas.height = 64;
     const context = canvas.getContext("2d");
     if (context) {
-      context.fillStyle = "#e5484d";
+      context.fillStyle = "#c92138";
       context.beginPath();
-      context.arc(32, 32, 28, 0, Math.PI * 2);
+      context.arc(32, 32, 30, 0, Math.PI * 2);
       context.fill();
       context.fillStyle = "white";
-      context.font = `600 ${count > 9 ? 30 : 40}px "Segoe UI", sans-serif`;
+      context.font = `700 ${count > 99 ? 26 : count > 9 ? 37 : 44}px "Segoe UI", sans-serif`;
       context.textAlign = "center";
       context.textBaseline = "middle";
-      context.fillText(count > 9 ? "9+" : String(count), 32, 34);
+      context.fillText(count > 99 ? "99+" : String(count), 32, 34, 52);
       image = canvas.toDataURL("image/png");
     }
   }

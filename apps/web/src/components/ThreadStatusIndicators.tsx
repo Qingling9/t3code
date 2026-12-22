@@ -1,3 +1,4 @@
+import { ThreadRequestBadge } from "./ThreadRequestBadge";
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import {
   scopeProjectRef,
@@ -1210,6 +1211,13 @@ function ThreadStatusLabel({
 }) {
   const m = useMessages();
   const label = m(status.label);
+  if ("request" in status) {
+    return (
+      <SharedTooltipTrigger render={<span role="img" aria-label={label} />} label={label}>
+        <ThreadRequestBadge request={status.request} label={label} compact={compact || "mobile"} />
+      </SharedTooltipTrigger>
+    );
+  }
   if (compact) {
     return (
       <SharedTooltipTrigger

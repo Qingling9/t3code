@@ -20,6 +20,7 @@ const resetNoticeFields = {
   text: Schema.String,
   url: resetSourceUrl,
   author: Schema.String,
+  expiresAt: Schema.optionalKey(Schema.String),
   scope: Schema.optionalKey(Schema.String),
 };
 

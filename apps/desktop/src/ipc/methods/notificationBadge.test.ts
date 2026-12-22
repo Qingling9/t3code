@@ -16,6 +16,7 @@ const native = vi.hoisted(() => ({
 vi.mock("electron", () => ({
   app: {
     setBadgeCount: native.setBadgeCount,
+    getLocale: () => "zh-CN",
     on: (event: string, listener: () => void) => native.listeners.set(event, listener),
     removeListener: (event: string) => native.listeners.delete(event),
   },
@@ -41,6 +42,49 @@ beforeEach(() => {
   native.setBadgeCount.mockImplementation(() => true);
   native.listeners.clear();
 });
+
+it.effect("keeps the Windows pending count on focus and clears on resolution or quit", () =>
+  Effect.gen(function* () {
+    const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* installNotificationBadge();
+        const handler = handlers.get("desktop:set-notification-badge")!;
+        const event = { sender: { id: 1 } };
+        native.getFocusedWindow.mockReturnValue({});
+        native.createFromDataURL.mockReturnValue(native.image);
+        yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(native.image, "2 个会话待处理");
+        native.listeners.get("browser-window-focus")!();
+        expect(native.webContents.send).toHaveBeenCalledWith("desktop:set-notification-badge");
+        expect(native.setOverlayIcon).toHaveBeenCalledTimes(1);
+        yield* Effect.promise(() => Promise.resolve(handler(event, { count: 0, image: null })));
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
+        yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
+        native.listeners.get("before-quit")!();
+        expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
+        expect(native.setBadgeCount).not.toHaveBeenCalled();
+      }),
+    ).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide([
+        ElectronApp.layer,
+        DesktopIpc.layerTest({
+          handle: (channel, handler) => {
+            handlers.set(channel, handler);
+          },
+          removeHandler: (channel) => {
+            handlers.delete(channel);
+          },
+          on: vi.fn(),
+          removeAllListeners: vi.fn(),
+        }),
+      ]),
+    );
+    expect(handlers.size).toBe(0);
+    expect(native.listeners.size).toBe(0);
+  }),
+);
 
 it.effect("validates IPC and clears on native focus, quit, and disposal", () =>
   Effect.gen(function* () {

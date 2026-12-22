@@ -3,12 +3,10 @@ import { TicketIcon } from "lucide-react";
 import { memo } from "react";
 
 import { Button } from "../components/ui/button";
-import { useNowMinute } from "../hooks/useNowMinute";
 import { QuotaResetNotices } from "./QuotaResetNotices";
 import { useQuotaDotRead, useResetNotices } from "./useQuotaResetAnnouncements";
 import {
   bankedFingerprint,
-  collectBankedResetCredits,
   quotaCopy,
   formatChineseCountdown,
   formatExactDateTime,
@@ -21,12 +19,8 @@ export const UsageResetCreditsSummary = memo(function UsageResetCreditsSummary({
   readonly pool: LimitPool;
   readonly now: number;
 }) {
-  const now = Math.max(
-    Date.parse(`${useNowMinute()}:00.000Z`),
-    Math.floor(updatedAt / 60_000) * 60_000,
-  );
-  const banked = collectBankedResetCredits(pool, now);
-  const notices = useResetNotices(pool.driver);
+  const notices = useResetNotices(pool, updatedAt);
+  const { now, resetCredits: banked } = notices;
   const creditsRead = useQuotaDotRead(`banked:${pool.driver}`, bankedFingerprint(banked));
   const anyAccountReportsCredits = pool.accounts.some(
     (account) => account.limits.resetCredits !== undefined,

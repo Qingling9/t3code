@@ -76,12 +76,12 @@ export function QuotaResetNotices({
           {notices.hasNotices && (
             <span
               className={
-                red.read
+                !notices.hasPending || red.read
                   ? "rounded bg-muted px-1.5"
                   : "rounded bg-destructive/10 px-1.5 text-destructive-foreground"
               }
             >
-              {red.read ? quotaCopy.read : quotaCopy.unread}
+              {!notices.hasPending || red.read ? quotaCopy.read : quotaCopy.unread}
             </span>
           )}
         </div>
@@ -92,7 +92,7 @@ export function QuotaResetNotices({
       {announcement?.activeWatch && (
         <Notice title={quotaCopy.watch} item={announcement.activeWatch} now={now} />
       )}
-      {announcement?.latestReset && (
+      {detail && announcement?.latestReset && (
         <Notice title={quotaCopy.latest} item={announcement.latestReset} now={now} />
       )}
       {forced.length > 0 && (
@@ -126,7 +126,7 @@ export function QuotaResetNotices({
             {loading ? quotaCopy.refreshing : quotaCopy.refresh}
           </Button>
         )}
-        {notices.hasNotices && (
+        {notices.hasPending && (
           <Button size="micro" variant={detail ? "outline" : "default"} onClick={red.toggle}>
             {red.read ? quotaCopy.remind : quotaCopy.markRead}
           </Button>

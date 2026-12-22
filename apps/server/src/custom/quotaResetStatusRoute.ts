@@ -47,6 +47,7 @@ function normalize(item: typeof notice.Type, fallback: string) {
     text: item.text ?? "",
     author: item.source?.author || item.author || "",
     url: url?.protocol === "https:" ? url.href : fallback,
+    ...(item.expires_at ? { expiresAt: item.expires_at } : {}),
     ...(item.scope ? { scope: item.scope } : {}),
   };
 }

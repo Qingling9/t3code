@@ -3,6 +3,7 @@ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
+import { isThreadRequest, threadRequestLabel, ThreadRequestBadge } from "../ThreadRequestBadge";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
@@ -98,15 +99,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
-import {
-  AlarmClockFilledIcon,
-  CircleAlertFilledIcon,
-  CircleCheckFilledIcon,
-  CircleHelpFilledIcon,
-  ShieldAlertFilledIcon,
-  UserAlertFilledIcon,
-  UserFilledIcon,
-} from "../Icons";
+import { AlarmClockFilledIcon, CircleAlertFilledIcon, CircleCheckFilledIcon } from "../Icons";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
@@ -711,10 +704,6 @@ const TOP_STATUS_ICONS = {
   connection: UnplugIcon,
   working: CircleDashedIcon,
   waiting: CircleDotDashedIcon,
-  input: CircleHelpFilledIcon,
-  action: UserAlertFilledIcon,
-  request: UserFilledIcon,
-  approval: ShieldAlertFilledIcon,
   failed: CircleAlertFilledIcon,
   done: CircleCheckFilledIcon,
   woke: AlarmClockFilledIcon,
@@ -742,6 +731,13 @@ export function resolveThreadStatusPresentation(
     readonly unread: boolean;
   },
 ) {
+  if (isThreadRequest(input.status)) {
+    return {
+      icon: "request" as const,
+      label: threadRequestLabel(gt, input.status),
+      request: input.status,
+    };
+  }
   return input.status === "preparing" || input.status === "working"
     ? {
         label:
@@ -759,58 +755,31 @@ export function resolveThreadStatusPresentation(
           icon: "waiting" as const,
           className: "text-muted-foreground",
         }
-      : input.status === "approval"
+      : input.status === "limited"
         ? {
-            label: gt({ context: "thread status: needs approval" })`Approval`,
-            icon: "approval" as const,
+            label: gt({ context: "thread status: usage limited" })`Limited`,
+            icon: "failed" as const,
             className: "text-warning-foreground",
           }
-        : input.status === "input"
+        : input.status === "failed"
           ? {
-              label: gt({ context: "thread status: needs user input" })`Input`,
-              icon: "input" as const,
-              className: "text-indigo-600 dark:text-indigo-300",
+              label: gt({ context: "thread status" })`Failed`,
+              icon: "failed" as const,
+              className: "text-error-foreground",
             }
-          : input.status === "action"
+          : input.woke
             ? {
-                label: gt({
-                  context:
-                    "thread status: the agent waits until the user does something outside the thread",
-                })`Needs you`,
-                icon: "action" as const,
-                className: "text-indigo-600 dark:text-indigo-300",
+                label: gt({ context: "thread status: woke from snooze" })`Woke`,
+                icon: "woke" as const,
+                className: "text-info-foreground",
               }
-            : input.status === "request"
+            : input.unread
               ? {
-                  label: gt({ context: "thread status: guest request" })`Request`,
-                  icon: "request" as const,
-                  className: "text-guest-foreground",
+                  label: gt({ context: "thread status" })`Done`,
+                  icon: "done" as const,
+                  className: "text-success-foreground",
                 }
-              : input.status === "limited"
-                ? {
-                    label: gt({ context: "thread status: usage limited" })`Limited`,
-                    icon: "failed" as const,
-                    className: "text-warning-foreground",
-                  }
-                : input.status === "failed"
-                  ? {
-                      label: gt({ context: "thread status" })`Failed`,
-                      icon: "failed" as const,
-                      className: "text-error-foreground",
-                    }
-                  : input.woke
-                    ? {
-                        label: gt({ context: "thread status: woke from snooze" })`Woke`,
-                        icon: "woke" as const,
-                        className: "text-info-foreground",
-                      }
-                    : input.unread
-                      ? {
-                          label: gt({ context: "thread status" })`Done`,
-                          icon: "done" as const,
-                          className: "text-success-foreground",
-                        }
-                      : null;
+              : null;
 }
 
 /** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
@@ -855,6 +824,9 @@ export function ThreadTopStatusLabel(props: {
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
 }) {
   const { topStatus, status, thread } = props;
+  if (topStatus.icon === "request") {
+    return <ThreadRequestBadge request={topStatus.request} label={topStatus.label} />;
+  }
   const durationStart =
     status === "preparing" || status === "working"
       ? resolveWorkingStartedAt(thread)
@@ -1307,6 +1279,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const rowSurfaceClassName = cn(
     "group/sidebar-row relative w-full cursor-pointer overflow-hidden rounded-md text-left outline-none select-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
     variantAction === "unsettle" &&
+      !isThreadRequest(status) &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
     props.isActive
@@ -1416,11 +1389,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 "truncate group-focus-within/sidebar-row:text-foreground group-hover/sidebar-row:text-foreground",
                 shouldRecede
                   ? "text-secondary-label"
-                  : props.isActive ||
-                      isWoke ||
-                      status === "input" ||
-                      status === "action" ||
-                      status === "request"
+                  : props.isActive || isWoke || isThreadRequest(status)
                     ? "text-foreground"
                     : isUnread
                       ? "text-muted-foreground"
@@ -2053,6 +2022,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
+                  ) : topStatus?.icon === "request" ? (
+                    <ThreadRequestBadge
+                      request={topStatus.request}
+                      label={topStatus.label}
+                      compact={outline}
+                    />
                   ) : (inFolder || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.

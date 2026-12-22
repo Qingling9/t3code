@@ -3,6 +3,11 @@ import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
+  effectiveNotificationMode,
+  supportsPendingNotifications,
+  usePendingNotifications,
+} from "../../custom/qhPendingNotifications";
+import {
   hasDesktopNotifications,
   hasNotificationSound,
   NOTIFICATION_MODE_LABELS,
@@ -17,7 +22,12 @@ export function NotificationSettings() {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
   const m = useMessages();
-  const mode = useScopedSettings((settings) => settings.notificationMode);
+  const [pendingEnabled, setPendingEnabled] = usePendingNotifications();
+  const mode = effectiveNotificationMode(
+    useScopedSettings((settings) => settings.notificationMode),
+    pendingEnabled,
+  );
+  const supportsPending = supportsPendingNotifications();
   const updateSettings = useUpdateScopedSettings();
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
@@ -27,7 +37,9 @@ export function NotificationSettings() {
       {...searchableSetting("thread-notifications")}
       description={
         permissionMessage ??
-        gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`
+        (mode === "pending"
+          ? gt`Silent alerts when a thread needs you. Full screen hides banners. The taskbar count stays until you respond.`
+          : gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`)
       }
       control={
         <Select
@@ -36,6 +48,7 @@ export function NotificationSettings() {
           onValueChange={async (value) => {
             if (
               value !== "off" &&
+              !(value === "pending" && supportsPending) &&
               value !== "notifications" &&
               value !== "sound" &&
               value !== "notifications-and-sound"
@@ -66,18 +79,23 @@ export function NotificationSettings() {
                 return;
               }
             }
-            updateSettings({ notificationMode: value });
+            if (supportsPending && (value === "off" || value === "pending")) {
+              setPendingEnabled(value === "pending");
+            }
+            updateSettings({ notificationMode: value === "pending" ? "off" : value });
           }}
         >
           <SelectTrigger size="sm" className="w-full sm:w-56" aria-label={gt`Thread notifications`}>
             <SelectValue>{m(NOTIFICATION_MODE_LABELS[mode])}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
-            {Object.entries(NOTIFICATION_MODE_LABELS).map(([value, label]) => (
-              <SelectItem key={value} hideIndicator value={value}>
-                {m(label)}
-              </SelectItem>
-            ))}
+            {Object.entries(NOTIFICATION_MODE_LABELS)
+              .filter(([value]) => supportsPending || value !== "pending")
+              .map(([value, label]) => (
+                <SelectItem key={value} hideIndicator value={value}>
+                  {m(label)}
+                </SelectItem>
+              ))}
           </SelectPopup>
         </Select>
       }

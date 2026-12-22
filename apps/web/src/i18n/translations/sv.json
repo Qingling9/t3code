@@ -6180,6 +6180,7 @@
   "cae547f9f04e2b93": "Temavarianter får bara heta ”light” eller ”dark”.",
   "52655ea85f8fb5ab": ["Temavarianter får inte upprepa basutseendet ”", ["appearance"], "”."],
   "353b3edce762f5cc": "Av",
+  "059df81f1bfeb25f": "Endast godkännanden och svar",
   "6218c3fb8624cbcd": "Bara aviseringar",
   "763ad513af5fa9d2": "Bara ljud",
   "9dd3469b2a5a9163": "Aviseringar med ljud",
@@ -8759,7 +8760,6 @@
   "a019c098b26d8d32": "当前",
   "ba4fc2c51b3ecea7": [["childCount"], " 子项"],
   "d1d0348d0aedfc37": "已归档",
-  "0d3c78ca51af1d19": "待确认",
   "f9f2f75c198a551c": "项目对话与 Agent 层级图",
   "dcdab1a00a30b61f": "对话与 Agent 层级",
   "2131a42a3a337a20": "隐藏归档",
@@ -17958,6 +17958,7 @@
       "c": "Mer info"
     }
   ],
+  "0b9a176cdc1ee522": "Tysta aviseringar när en konversation kräver din uppmärksamhet. I helskärmsläge döljs banderoller. Räknaren i aktivitetsfältet finns kvar tills du svarar.",
   "b98758fde5f1896b": "Systemaviseringar när en tråd blir klar, misslyckas eller behöver indata eller godkännande. Gäller den här enheten medan T3 Code är öppen.",
   "8f3543ce0f2efc8f": "Aviseringar kräver en webbläsare som stöds via HTTPS, eller skrivbordsappen. Endast ljud är fortfarande tillgängligt.",
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",

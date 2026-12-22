@@ -1,3 +1,4 @@
+import { ThreadRequestBadge } from "../ThreadRequestBadge";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -89,6 +90,7 @@ interface Outline {
 // Lower is more urgent. A status left out, like offline, leaves the heading its count.
 const HEADING_STATUS_RANK: Partial<Record<ThreadListStatus, number>> = {
   input: 0,
+  action: 0,
   approval: 1,
   request: 2,
   limited: 2,
@@ -439,7 +441,9 @@ export function SidebarThreadGroup(props: {
             menuOpen && "not-any-pointer-coarse:opacity-0",
           )}
         >
-          {status ? (
+          {status?.icon === "request" ? (
+            <ThreadRequestBadge request={status.request} label={status.label} compact />
+          ) : status ? (
             <>
               <TopStatusIcon
                 icon={status.icon}

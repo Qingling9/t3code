@@ -6949,6 +6949,7 @@
     "\"."
   ],
   "353b3edce762f5cc": "Wyłączone",
+  "059df81f1bfeb25f": "Tylko zatwierdzenia i odpowiedzi",
   "6218c3fb8624cbcd": "Tylko powiadomienia",
   "763ad513af5fa9d2": "Tylko dźwięk",
   "9dd3469b2a5a9163": "Powiadomienia z dźwiękiem",
@@ -9754,7 +9755,6 @@
   "a019c098b26d8d32": "当前",
   "ba4fc2c51b3ecea7": [["childCount"], " 子项"],
   "d1d0348d0aedfc37": "已归档",
-  "0d3c78ca51af1d19": "待确认",
   "f9f2f75c198a551c": "项目对话与 Agent 层级图",
   "dcdab1a00a30b61f": "对话与 Agent 层级",
   "2131a42a3a337a20": "隐藏归档",
@@ -19522,6 +19522,7 @@
       "c": "Więcej informacji"
     }
   ],
+  "0b9a176cdc1ee522": "Ciche powiadomienia o rozmowach wymagających reakcji. W trybie pełnoekranowym banery są ukryte. Licznik na pasku zadań pozostaje widoczny do czasu odpowiedzi.",
   "b98758fde5f1896b": "Alerty systemowe, gdy wątek się zakończy, zakończy się niepowodzeniem albo wymaga danych lub zatwierdzenia. Dotyczy tego urządzenia, gdy T3 Code jest otwarty.",
   "8f3543ce0f2efc8f": "Powiadomienia wymagają obsługiwanej przeglądarki przez HTTPS lub aplikacji pulpitowej. Sam dźwięk nadal jest dostępny.",
   "ef17f1556922239b": "Powiadomienia są niedostępne w tej przeglądarce. Sam dźwięk nadal jest dostępny.",

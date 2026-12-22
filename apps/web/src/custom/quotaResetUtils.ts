@@ -58,14 +58,57 @@ const DAY_MS = 24 * HOUR_MS;
 const EXPIRING_SOON_MS = 7 * DAY_MS;
 
 export const FORCED_REFRESH_STORAGE_KEY = "ql.forcedRefreshes";
-const REMINDER_KEY = "ql.quotaPendingForced.v1";
 const READ_KEY = "ql.quotaDotReadState.v1";
+
+const endedStatuses = new Set([
+  "completed",
+  "expired",
+  "cancelled",
+  "canceled",
+  "executed",
+  "fulfilled",
+  "resolved",
+  "landed",
+]);
+
+export function currentAnnouncement(source: QuotaResetAnnouncement | undefined, now: number) {
+  if (!source) return undefined;
+  const { scheduledReset, activeWatch, latestReset } = source;
+  const landedAt = Date.parse(latestReset?.announcedAt ?? "");
+  function ended(item: NonNullable<typeof activeWatch>) {
+    if (Date.parse(item.expiresAt ?? "") <= now) return true;
+    if (!latestReset || !Number.isFinite(landedAt) || landedAt > now) return false;
+    const announcedAt = Date.parse(item.announcedAt);
+    if (latestReset.id === item.id) return !Number.isFinite(announcedAt) || landedAt >= announcedAt;
+    return (
+      item === activeWatch &&
+      latestReset.resetType !== "banked" &&
+      (latestReset.scope === "all" || latestReset.scope === item.scope) &&
+      landedAt >= announcedAt
+    );
+  }
+  return {
+    ...source,
+    scheduledReset:
+      scheduledReset &&
+      (Date.parse(scheduledReset.scheduledFor) <= now ||
+        endedStatuses.has(scheduledReset.status.trim().toLowerCase()) ||
+        ended(scheduledReset))
+        ? null
+        : scheduledReset,
+    activeWatch: activeWatch && ended(activeWatch) ? null : activeWatch,
+  };
+}
 
 export function bankedFingerprint(summary: BankedResetCreditsSummary): string {
   return JSON.stringify([
     summary.totalCount,
     summary.isExpiringSoon,
     summary.items.map(({ id, count, expiresAt }) => JSON.stringify([id, count, expiresAt])).sort(),
+    summary.items
+      .filter((item) => item.isExpiringSoon)
+      .map((item) => item.id)
+      .sort(),
   ]);
 }
 
@@ -79,8 +122,9 @@ export function redFingerprint(
     announcement?.scheduledReset?.id,
     announcement?.scheduledReset?.scheduledFor,
     announcement?.activeWatch?.id,
-    announcement?.latestReset?.id,
+    null,
     forcedRefreshes.map(({ id }) => id).sort(),
+    announcement?.activeWatch?.announcedAt,
   ]);
 }
 
@@ -97,7 +141,38 @@ function readState(): Record<string, unknown> {
 }
 
 export function isQuotaDotRead(key: string, fingerprint: string) {
-  return readState()[key] === fingerprint;
+  const saved = readState()[key];
+  if (saved === fingerprint) return true;
+  if (typeof saved !== "string") return false;
+  // A v1 read receipt also covers the subset left after individual reminders expire.
+  try {
+    const before: unknown = JSON.parse(saved);
+    const live: unknown = JSON.parse(fingerprint);
+    if (!Array.isArray(before) || !Array.isArray(live)) return false;
+    if (key.startsWith("red:")) {
+      return (
+        before[0] === live[0] &&
+        (live[1] === null || (before[1] === live[1] && before[2] === live[2])) &&
+        (live[3] === null ||
+          (before[3] === live[3] && (before.length === 6 || before[6] === live[6]))) &&
+        containsAll(before[5], live[5])
+      );
+    }
+    return (
+      key.startsWith("banked:") &&
+      (before.length === 3 ? !live[1] || before[1] === true : containsAll(before[3], live[3])) &&
+      containsAll(before[2], live[2]) &&
+      (before[0] === live[0] || before[2].length > live[2].length)
+    );
+  } catch {
+    return false;
+  }
+}
+
+function containsAll(saved: unknown, live: unknown) {
+  if (!Array.isArray(saved) || !Array.isArray(live)) return false;
+  const items = new Set<unknown>(saved);
+  return live.every((item) => items.has(item));
 }
 
 const listeners = new Set<() => void>();
@@ -200,14 +275,21 @@ export function collectBankedResetCredits(pool: LimitPool, now: number): BankedR
     const credits = account.limits.resetCredits;
     if (!credits) continue;
     const accLabel = accountLabelOf(account, multiAccount);
+    let count = credits.availableCount;
     if (credits.options && credits.options.length > 0) {
-      let optionSum = 0;
       for (const option of credits.options) {
         if (option.availableCount <= 0) continue;
-        optionSum += option.availableCount;
-        const rawIso = option.expiresAt ?? credits.nextExpiresAt;
+        count -= option.availableCount;
+        // nextExpiresAt describes one grant, not every undated option in this account.
+        const rawIso =
+          option.expiresAt ??
+          (credits.nextCreditId === option.creditId || credits.options.length === 1
+            ? credits.nextExpiresAt
+            : undefined);
         const ts = rawIso ? Date.parse(rawIso) : Number.NaN;
         const expiresAt = Number.isFinite(ts) ? ts : null;
+        if (expiresAt !== null && expiresAt <= now) continue;
+        totalCount += option.availableCount;
         if (expiresAt !== null && (earliestExpiresAt === null || expiresAt < earliestExpiresAt)) {
           earliestExpiresAt = expiresAt;
         }
@@ -220,19 +302,20 @@ export function collectBankedResetCredits(pool: LimitPool, now: number): BankedR
           isExpiringSoon: expiresAt !== null && expiresAt - now < EXPIRING_SOON_MS,
         });
       }
-      totalCount += Math.max(credits.availableCount, optionSum);
-    } else if (credits.availableCount > 0) {
+    }
+    if (count > 0) {
       const ts = credits.nextExpiresAt ? Date.parse(credits.nextExpiresAt) : Number.NaN;
       const expiresAt = Number.isFinite(ts) ? ts : null;
+      if (expiresAt !== null && expiresAt <= now) continue;
       if (expiresAt !== null && (earliestExpiresAt === null || expiresAt < earliestExpiresAt)) {
         earliestExpiresAt = expiresAt;
       }
-      totalCount += credits.availableCount;
+      totalCount += count;
       items.push({
         id: `${account.key}:summary`,
         label: quotaCopy.credits,
         accountLabel: accLabel,
-        count: credits.availableCount,
+        count,
         expiresAt,
         isExpiringSoon: expiresAt !== null && expiresAt - now < EXPIRING_SOON_MS,
       });
@@ -251,17 +334,6 @@ export function collectBankedResetCredits(pool: LimitPool, now: number): BankedR
   };
 }
 
-// Once a configured reminder has been shown, its deadline must not dismiss it.
-export function rememberForcedRefreshes(items: readonly ForcedRefreshItem[]) {
-  try {
-    const ids = JSON.stringify(items.map((item) => item.id).sort());
-    const previous = window.localStorage.getItem(REMINDER_KEY) ?? "[]";
-    if (ids !== previous) window.localStorage.setItem(REMINDER_KEY, ids);
-  } catch {
-    // Storage may be unavailable in restricted browsers.
-  }
-}
-
 /**
  * Reads user-configured upcoming forced (non-bankable) quota refreshes from localStorage key
  * `ql.forcedRefreshes`, formatted as JSON array:
@@ -277,8 +349,6 @@ export function collectUpcomingForcedRefreshes(
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    const saved: unknown = JSON.parse(window.localStorage.getItem(REMINDER_KEY) ?? "[]");
-    const pending = new Set<unknown>(Array.isArray(saved) ? saved : []);
     const results: ForcedRefreshItem[] = [];
     const occurrences = new Map<string, number>();
     for (let i = 0; i < parsed.length; i += 1) {
@@ -293,12 +363,11 @@ export function collectUpcomingForcedRefreshes(
         continue;
       const atRaw = typeof rec.at === "string" || typeof rec.at === "number" ? rec.at : null;
       const ts = typeof atRaw === "number" ? atRaw : atRaw ? Date.parse(atRaw) : Number.NaN;
-      if (!Number.isFinite(ts)) continue;
+      if (!Number.isFinite(ts) || ts <= now || ts > 8.64e15) continue;
       const base = JSON.stringify([entryDriver, ts, typeof rec.id === "string" ? rec.id : null]);
       const index = occurrences.get(base) ?? 0;
       occurrences.set(base, index + 1);
       const id = `${base}:${index}`;
-      if (ts <= now && !pending.has(id)) continue;
       results.push({
         id,
         driver: entryDriver,

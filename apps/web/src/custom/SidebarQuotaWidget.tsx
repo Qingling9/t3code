@@ -25,11 +25,9 @@ import {
 import { environmentPresentations } from "../state/presentation";
 import {
   bankedFingerprint,
-  collectBankedResetCredits,
   quotaCopy,
   formatChineseCountdown,
   formatExactDateTime,
-  type BankedResetCreditsSummary,
 } from "./quotaResetUtils";
 
 interface QuotaRow {
@@ -37,7 +35,7 @@ interface QuotaRow {
   readonly driver: ServerProvider["driver"];
   readonly shortName: string;
   readonly fullName: string;
-  readonly resetCredits: BankedResetCreditsSummary;
+  readonly pool: LimitPool;
   short?: LimitPoolWindow;
   weekly?: LimitPoolWindow;
   other?: LimitPoolWindow;
@@ -68,16 +66,15 @@ function resolveAntigravityNames(
 
 function quotaRowsFor(input: LimitPresentations, now: number) {
   try {
-    return buildQuotaRows(collectLimitPools(collectLimitAccounts(input), now), now);
+    return buildQuotaRows(collectLimitPools(collectLimitAccounts(input), now));
   } catch {
     return [];
   }
 }
 
-function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly QuotaRow[] {
+function buildQuotaRows(pools: readonly LimitPool[]): readonly QuotaRow[] {
   const rows = new Map<string, QuotaRow>();
   for (const pool of pools) {
-    const resetCredits = collectBankedResetCredits(pool, now);
     for (const w of displayLimitWindows(pool)) {
       if (!Number.isFinite(w.remainingPercent)) continue;
       const label = String(w.label || "");
@@ -97,7 +94,7 @@ function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly Quot
           driver: pool.driver,
           shortName: names.shortName,
           fullName: `${names.fullName} ${label}`,
-          resetCredits,
+          pool,
           other: w,
         });
       } else {
@@ -107,7 +104,7 @@ function buildQuotaRows(pools: readonly LimitPool[], now: number): readonly Quot
             driver: pool.driver,
             shortName: names.shortName,
             fullName: names.fullName,
-            resetCredits,
+            pool,
           };
           rows.set(key, row);
         }
@@ -193,22 +190,21 @@ function QuotaCell({
 
 function ResetCreditDots({
   row,
-  now,
   onOpenUsageLimits,
 }: {
   readonly row: QuotaRow;
-  readonly now: number;
   readonly onOpenUsageLimits: () => void;
 }) {
   const [bankedOpen, setBankedOpen] = useState(false);
-  const banked = useQuotaDotRead(`banked:${row.driver}`, bankedFingerprint(row.resetCredits));
-  const notices = useResetNotices(row.driver);
-  const hasBanked = row.resetCredits.totalCount > 0 && !banked.read;
+  const notices = useResetNotices(row.pool);
+  const { resetCredits, now } = notices;
+  const banked = useQuotaDotRead(`banked:${row.driver}`, bankedFingerprint(resetCredits));
+  const hasBanked = resetCredits.totalCount > 0 && !banked.read;
   const applies =
     row.driver !== "antigravity" ||
     row.shortName === "Gem" ||
     (row.shortName === "C/G" && notices.appliesToAll);
-  const hasRed = applies && notices.hasNotices && !notices.red.read;
+  const hasRed = applies && notices.hasPending && !notices.red.read;
   if (!hasBanked && !hasRed) return null;
 
   return (
@@ -221,8 +217,8 @@ function ResetCreditDots({
             render={
               <button
                 type="button"
-                data-ql-reset-dot={row.resetCredits.isExpiringSoon ? "expiring-soon" : "banked"}
-                aria-label={`${quotaCopy.credits} ${row.resetCredits.totalCount} 次`}
+                data-ql-reset-dot={resetCredits.isExpiringSoon ? "expiring-soon" : "banked"}
+                aria-label={`${quotaCopy.credits} ${resetCredits.totalCount} 次`}
                 className="inline-flex items-center gap-0.5 rounded px-0.5 py-0.5 transition-opacity hover:opacity-100"
               />
             }
@@ -233,22 +229,22 @@ function ResetCreditDots({
                 height: 7,
                 borderRadius: "9999px",
                 display: "inline-block",
-                backgroundColor: row.resetCredits.isExpiringSoon ? "#ea580c" : "#eab308",
-                boxShadow: row.resetCredits.isExpiringSoon
+                backgroundColor: resetCredits.isExpiringSoon ? "#ea580c" : "#eab308",
+                boxShadow: resetCredits.isExpiringSoon
                   ? "0 0 0 1.5px color-mix(in srgb, #ea580c 28%, transparent)"
                   : "0 0 0 1.5px color-mix(in srgb, #eab308 26%, transparent)",
               }}
             />
-            {row.resetCredits.totalCount > 1 ? (
+            {resetCredits.totalCount > 1 ? (
               <span
                 style={{
                   fontSize: 9.5,
                   lineHeight: 1,
                   fontWeight: 600,
-                  color: row.resetCredits.isExpiringSoon ? "#ea580c" : "#ca8a04",
+                  color: resetCredits.isExpiringSoon ? "#ea580c" : "#ca8a04",
                 }}
               >
-                {row.resetCredits.totalCount}
+                {resetCredits.totalCount}
               </span>
             ) : null}
           </PopoverTrigger>
@@ -256,16 +252,16 @@ function ResetCreditDots({
             <div className="flex flex-col gap-2 text-xs whitespace-normal">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">
-                  {row.fullName} · {quotaCopy.credits}（{row.resetCredits.totalCount}次）
+                  {row.fullName} · {quotaCopy.credits}（{resetCredits.totalCount}次）
                 </span>
-                {row.resetCredits.isExpiringSoon ? (
+                {resetCredits.isExpiringSoon ? (
                   <span className="rounded bg-warning/15 px-1.5 py-0.5 text-3xs font-medium text-warning-foreground">
                     7天内到期
                   </span>
                 ) : null}
               </div>
               <div className="flex flex-col gap-1.5 tabular-nums text-muted-foreground">
-                {row.resetCredits.items.map((item, idx) => {
+                {resetCredits.items.map((item, idx) => {
                   const exp = formatExactDateTime(item.expiresAt);
                   const cd = formatChineseCountdown(item.expiresAt, now);
                   return (
@@ -480,7 +476,7 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
                   </TooltipTrigger>
                   <TooltipPopup>{resetTip}</TooltipPopup>
                 </Tooltip>
-                <ResetCreditDots row={row} now={now} onOpenUsageLimits={openUsageLimits} />
+                <ResetCreditDots row={row} onOpenUsageLimits={openUsageLimits} />
               </div>
             </div>
           );

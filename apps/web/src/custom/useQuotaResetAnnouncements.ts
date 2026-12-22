@@ -1,16 +1,19 @@
 import { minuteTick } from "@t3tools/client-runtime/clock";
 import { QuotaResetStatusResponse } from "@t3tools/contracts";
+import type { LimitPool } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import { resolvePrimaryEnvironmentHttpUrl } from "../environments/primary/target";
+import { useNowAfterDeadlines } from "../hooks/useDeadline";
 import {
   announcementForDriver,
+  collectBankedResetCredits,
   collectUpcomingForcedRefreshes,
+  currentAnnouncement,
   FORCED_REFRESH_STORAGE_KEY,
-  rememberForcedRefreshes,
   isQuotaDotRead,
   quotaCopy,
   redFingerprint,
@@ -26,14 +29,15 @@ let timer: number | undefined;
 let stopClock: (() => void) | undefined;
 let forcedConfig: string | null | undefined;
 let state: {
+  readonly now: number;
   readonly data: QuotaResetStatusResponse | null;
   readonly forced: readonly ForcedRefreshItem[];
   readonly loading: boolean;
   readonly failed: boolean;
-} = { data: null, loading: false, failed: false, forced: [] };
+} = { now: 0, data: null, loading: false, failed: false, forced: [] };
 
 function publish(next: typeof state) {
-  state = next;
+  state = { ...next, now: Date.now() };
   for (const notify of listeners) notify();
 }
 
@@ -76,30 +80,33 @@ async function load(force: boolean) {
   }
 }
 
-function syncForcedRefreshes() {
+function syncClock() {
   let config: string | null;
   try {
     config = window.localStorage.getItem(FORCED_REFRESH_STORAGE_KEY);
   } catch {
+    publish(state);
     return;
   }
-  if (config === forcedConfig) return;
+  const forced =
+    config === forcedConfig ? state.forced : collectUpcomingForcedRefreshes(null, Date.now());
   forcedConfig = config;
-  const forced = collectUpcomingForcedRefreshes(null, Date.now());
-  rememberForcedRefreshes(forced);
   publish({ ...state, forced });
 }
 
 function onStorage(event: StorageEvent) {
-  if (event.key === FORCED_REFRESH_STORAGE_KEY || event.key === null) syncForcedRefreshes();
+  if (event.key === FORCED_REFRESH_STORAGE_KEY || event.key === null) syncClock();
 }
 
 function subscribe(notify: () => void) {
   listeners.add(notify);
   if (listeners.size === 1) {
-    syncForcedRefreshes();
+    syncClock();
     window.addEventListener("storage", onStorage);
-    stopClock = minuteTick.subscribe(syncForcedRefreshes);
+    window.addEventListener("focus", syncClock);
+    window.addEventListener("pageshow", syncClock);
+    document.addEventListener("visibilitychange", syncClock);
+    stopClock = minuteTick.subscribe(syncClock);
     void load(false);
     timer = window.setInterval(() => void load(false), 30 * 60_000);
   }
@@ -108,13 +115,19 @@ function subscribe(notify: () => void) {
     if (listeners.size === 0) {
       window.clearInterval(timer);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus", syncClock);
+      window.removeEventListener("pageshow", syncClock);
+      document.removeEventListener("visibilitychange", syncClock);
       stopClock?.();
     }
   };
 }
 
 const snapshot = () => state;
-const refresh = () => load(true);
+const refresh = () => {
+  syncClock();
+  return load(true);
+};
 
 function useQuotaResetAnnouncements() {
   return { ...useSyncExternalStore(subscribe, snapshot, snapshot), refresh };
@@ -134,26 +147,47 @@ export function useQuotaDotRead(key: string, fingerprint: string) {
   return { read, toggle };
 }
 
-export function useResetNotices(driver: string) {
-  const { data, loading, failed, refresh, forced: configured } = useQuotaResetAnnouncements();
+export function useResetNotices(pool: LimitPool, updatedAt = 0) {
+  const { driver } = pool;
+  const {
+    data,
+    loading,
+    failed,
+    refresh,
+    forced: configured,
+    now: checkedAt,
+  } = useQuotaResetAnnouncements();
+  const source = announcementForDriver(driver, data);
+  const deadlineNow = useNowAfterDeadlines([
+    Date.parse(source?.scheduledReset?.scheduledFor ?? ""),
+    Date.parse(source?.scheduledReset?.expiresAt ?? ""),
+    Date.parse(source?.activeWatch?.expiresAt ?? ""),
+    ...configured.map((item) => item.at),
+    ...pool.accounts.flatMap(({ limits: { resetCredits } }) => [
+      Date.parse(resetCredits?.nextExpiresAt ?? ""),
+      ...(resetCredits?.options ?? []).map((option) => Date.parse(option.expiresAt ?? "")),
+    ]),
+  ]);
+  const now = Math.max(deadlineNow, checkedAt, updatedAt);
   const forced = configured.filter(
-    (item) => item.driver === "*" || item.driver.toLowerCase() === driver.toLowerCase(),
+    (item) =>
+      item.at > now && (item.driver === "*" || item.driver.toLowerCase() === driver.toLowerCase()),
   );
-  const announcement = announcementForDriver(driver, data);
+  const announcement = currentAnnouncement(source, now);
   const red = useQuotaDotRead(`red:${driver}`, redFingerprint(driver, announcement, forced));
-  const notices = [
-    announcement?.scheduledReset,
-    announcement?.activeWatch,
-    announcement?.latestReset,
-  ];
+  const notices = [announcement?.scheduledReset, announcement?.activeWatch];
+  const hasPending = forced.length > 0 || notices.some(Boolean);
   return {
+    now,
+    resetCredits: collectBankedResetCredits(pool, now),
     announcement,
     forced,
     red,
     loading,
     refresh,
     failed: (driver === "codex" || driver === "antigravity") && (failed || !!announcement?.error),
-    hasNotices: forced.length > 0 || notices.some(Boolean),
+    hasPending,
+    hasNotices: hasPending || !!announcement?.latestReset,
     appliesToAll: notices.some((item) => item?.scope === "all"),
   };
 }
