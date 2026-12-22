@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { isQhVersion } from "@t3tools/shared/cliRelease";
+import { t3VersionForComparison } from "./qhVersion";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
@@ -91,7 +92,7 @@ export function QhOfficialNotice({ version }: { readonly version: string }) {
     !active ||
     !tag ||
     tag === dismissed ||
-    compareSemverVersions(tag, version.replace(/-qh\.\d+$/, "")) <= 0
+    compareSemverVersions(tag, t3VersionForComparison(version)) <= 0
   ) {
     return null;
   }

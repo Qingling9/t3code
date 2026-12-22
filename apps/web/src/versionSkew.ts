@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";
 
 import { APP_VERSION } from "./branding";
+import { t3VersionForComparison } from "./custom/qhVersion";
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 import type { MessageResolver } from "./i18n/messages";
 
@@ -42,10 +43,6 @@ function normalizeVersion(version: string | null | undefined): string | null {
   return trimmed && trimmed.length > 0 ? trimmed : null;
 }
 
-function versionCore(version: string): string {
-  return version.replace(/[-+].*$/, "");
-}
-
 export function resolveVersionMismatch(
   serverVersion: string | null | undefined,
   clientVersion: string = APP_VERSION,
@@ -57,8 +54,8 @@ export function resolveVersionMismatch(
     return null;
   }
 
-  const clientCore = versionCore(normalizedClientVersion);
-  const serverCore = versionCore(normalizedServerVersion);
+  const clientCore = t3VersionForComparison(normalizedClientVersion);
+  const serverCore = t3VersionForComparison(normalizedServerVersion);
   const compareNightlyBuilds =
     parseSemver(normalizedClientVersion)?.prerelease[0] === "nightly" &&
     parseSemver(normalizedServerVersion)?.prerelease[0] === "nightly";

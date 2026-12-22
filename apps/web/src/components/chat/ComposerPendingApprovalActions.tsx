@@ -4,7 +4,11 @@ import {
   type ProviderApprovalDecision,
   type ProviderApprovalOption,
   type RuntimeRequestId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
+import { useComposerDraftStore } from "../../composerDraftStore";
+import { questionAttachmentDraftId } from "../../questionAttachments";
+import { appendDraftToReply, IncludeDraftButton } from "../../custom/IncludeDraftButton";
 import { PROJECT_APPROVAL_LABEL } from "@t3tools/client-runtime/state/thread-requests";
 import { msg, useGT, useMessages } from "gt-react";
 import { memo } from "react";
@@ -23,9 +27,11 @@ interface ComposerPendingApprovalActionsProps {
   canRespond: boolean;
   disabled?: boolean;
   options?: ReadonlyArray<ProviderApprovalOption> | undefined;
+  feedbackFor?: ScopedThreadRef | undefined;
   onRespondToApproval: (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,
+    feedback?: string,
   ) => Promise<unknown>;
 }
 
@@ -52,6 +58,7 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   canRespond,
   disabled = false,
   options: providerOptions,
+  feedbackFor,
   onRespondToApproval,
 }: ComposerPendingApprovalActionsProps) {
   const gt = useGT();
@@ -64,6 +71,21 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
   const primaryOptions = options.filter(
     (option) => option.decision === "decline" || option.decision === "accept",
   );
+  // Approval feedback is a decline, never a grant. Use the same request-scoped
+  // stores and cleanup as ordinary questions, even if this row is virtualized.
+  const target =
+    canRespond &&
+    feedbackFor?.environmentId === environmentId &&
+    primaryOptions.some((option) => option.decision === "decline")
+      ? questionAttachmentDraftId(environmentId, feedbackFor.threadId, requestId, "feedback")
+      : null;
+  const feedback = useComposerDraftStore((store) =>
+    target ? (store.getComposerDraft(target)?.prompt ?? "") : "",
+  );
+  const draft = useComposerDraftStore((store) =>
+    target && feedbackFor ? (store.getComposerDraft(feedbackFor)?.prompt ?? "") : "",
+  );
+  const setPrompt = useComposerDraftStore((store) => store.setPrompt);
   const moreOptions = options.filter(
     (option) =>
       option.decision !== "decline" &&
@@ -73,20 +95,45 @@ export const ComposerPendingApprovalActions = memo(function ComposerPendingAppro
 
   return (
     <>
+      {target && (
+        <div className="w-full min-w-0 basis-full space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
+            <span>{gt`Only sent if you decline with feedback`}</span>
+            <IncludeDraftButton
+              prompt={draft}
+              disabled={disabled || isResponding}
+              onInclude={() => setPrompt(target, appendDraftToReply(feedback, draft))}
+            />
+          </div>
+          <textarea
+            rows={2}
+            dir="auto"
+            value={feedback}
+            disabled={disabled || isResponding}
+            aria-label={gt`Approval feedback`}
+            placeholder={gt`Explain what should change (optional)`}
+            className="block max-h-36 min-h-14 w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-primary focus-visible:outline-none disabled:opacity-60"
+            onChange={(event) => setPrompt(target, event.currentTarget.value)}
+            onKeyDown={(event) => event.stopPropagation()}
+          />
+        </div>
+      )}
       {primaryOptions.map((option) => {
+        const note = option.decision === "decline" && feedback.trim() ? feedback.trim() : null;
         const buttonProps = {
           disabled: disabled || isResponding || !canRespond,
           "aria-description": option.warning,
           onClick: () => {
             if (!disabled && !isResponding && canRespond) {
-              void onRespondToApproval(requestId, option.decision);
+              if (note) void onRespondToApproval(requestId, "decline", note);
+              else void onRespondToApproval(requestId, option.decision);
             }
           },
         };
         const content = (
           <>
             {option.warning ? <TriangleAlertIcon className="size-3 shrink-0" /> : null}
-            <span>{option.label}</span>
+            <span>{note ? gt`Decline with feedback` : option.label}</span>
           </>
         );
         const button = (

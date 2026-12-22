@@ -17,6 +17,7 @@ import { useDesktopUpdateState } from "../state/desktopUpdate";
 import { isQhVersion as isQh } from "@t3tools/shared/cliRelease";
 import { qhTargets } from "./qhAlignment";
 import { refreshOfficialRelease, useOfficialRelease } from "./QhOfficialNotice";
+import { qhProductName } from "./qhVersion";
 import { QhDiffSummary } from "./QhDiffSummary";
 import { QhFileSearch } from "./QhFileSearch";
 import { QhLatestComparison } from "./QhLatestComparison";
@@ -290,7 +291,7 @@ export function QhSettingsView({ machines, update, updateRemote, desktop }: QhSe
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="select-text font-medium">
-                {gt`青凌harness`}　{current}
+                {gt`青凌harness`}　{qhProductName(current) ?? current}
               </div>
               <div className="mt-1 text-xs text-muted-foreground">
                 {update?.checkedAt

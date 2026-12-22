@@ -215,8 +215,10 @@ export interface ComposerPromptEditorHandle {
 
 export interface ComposerPromptEditorProps {
   draftKey?: string;
-  /** The value is a question answer that temporarily replaces the draft. */
+  /** The value is an answer stored separately from the message draft. */
   answeringQuestion?: boolean;
+  /** The independent message field below a question must not receive answer shortcuts. */
+  retainedDraft?: boolean;
   value: string;
   cursor: number;
   richTextEnabled?: boolean;
@@ -1540,7 +1542,7 @@ function ComposerPromptEditorTiptapInner(
       "composer-tiptap -m-1 block max-h-52 min-h-[round(up,calc(2lh+--spacing(2)),1px)] overflow-y-auto p-1 whitespace-pre-wrap wrap-break-word bg-transparent leading-relaxed text-foreground focus:outline-none data-idle-caret:[caret-animation:manual]",
       className,
     ),
-    "data-testid": "composer-editor",
+    "data-testid": props.retainedDraft ? "pending-message-draft" : "composer-editor",
     "data-composer-rich-text": richText ? "true" : "false",
     role: "textbox",
     "aria-multiline": "true",

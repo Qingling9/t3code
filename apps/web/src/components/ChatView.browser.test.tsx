@@ -5,7 +5,10 @@ import {
   scopedThreadKey,
 } from "@t3tools/client-runtime/environment";
 import {
+  NodeId,
   ORCHESTRATION_V2_WS_METHODS,
+  RuntimeRequestId,
+  TurnItemId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -38,6 +41,7 @@ import {
   rejectPendingCommand,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { act, render, stubGlobal } from "../../test/render";
 
@@ -1275,4 +1279,131 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   );
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
+});
+
+it("keeps each answer independent from the editable message and copies its text only on request", async () => {
+  const seed = threadWithHistory("reply-fields", 1);
+  const requestId = RuntimeRequestId.make("isolated-answers");
+  const nodeId = NodeId.make("question-node");
+  const when = seed.items[0]!.updatedAt;
+  const thread: FakeThread = {
+    ...seed,
+    runtimeRequests: [
+      {
+        id: requestId,
+        nodeId,
+        providerTurnId: null,
+        nativeRequestRef: null,
+        kind: "user_input",
+        status: "pending",
+        responseCapability: { type: "message" },
+        createdAt: when,
+        resolvedAt: null,
+      },
+    ],
+    items: [
+      ...seed.items,
+      {
+        id: TurnItemId.make("question-item"),
+        threadId: seed.id,
+        runId: null,
+        nodeId,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: seed.items.length,
+        status: "completed",
+        title: null,
+        startedAt: when,
+        completedAt: when,
+        updatedAt: when,
+        type: "user_input_request",
+        requestId,
+        questions: [
+          {
+            id: "scope",
+            header: "Scope",
+            question: "Where should I start?",
+            options: [{ label: "Project", description: "All modules" }],
+            multiSelect: false,
+          },
+          {
+            id: "notes",
+            header: "Notes",
+            question: "Any additional instructions?",
+            options: [],
+            multiSelect: false,
+          },
+        ],
+      },
+    ],
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const target = { environmentId: ENVIRONMENT_ID, threadId: thread.id };
+  const draft = () => useComposerDraftStore.getState().getComposerDraft(target)?.prompt;
+  useComposerDraftStore.getState().setPrompt(target, "Keep this");
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const editor = page.getByTestId("composer-editor");
+  const message = page.getByTestId("pending-message-draft");
+  await expect.element(message).toHaveTextContent("Keep this");
+  expect(editor.element().textContent).toBe("");
+  expect(
+    editor.element().closest("[data-qh-question-reply]")?.getAttribute("data-qh-question-reply"),
+  ).toBe("scope");
+  expect(message.element().closest("form")).toBeNull();
+  await userEvent.click(editor);
+  await userEvent.keyboard("first");
+  await userEvent.click(message);
+  await userEvent.keyboard("{End} draft");
+  await vi.waitFor(() => expect(draft()).toBe("Keep this draft"));
+  await expect.element(editor).toHaveTextContent("first");
+  await page.getByRole("button", { name: /Project.*All modules/ }).click();
+  await page.getByRole("button", { name: "Restore typed answer" }).click();
+  await expect.element(editor).toHaveTextContent("first");
+  await page.getByRole("button", { name: /^Next/ }).first().click();
+  await expect.element(page.getByText("Any additional instructions?")).toBeVisible();
+  expect(editor.element().textContent).toBe("");
+  await userEvent.click(editor);
+  await userEvent.keyboard("second");
+  await page.getByRole("button", { name: "Include draft" }).click();
+  await vi.waitFor(() => expect(editor.element().textContent).toContain("Keep this draft"));
+  await expect
+    .element(page.getByRole("button", { name: /^Previous(?: question)?$/ }).first())
+    .toBeVisible();
+  await page
+    .getByRole("button", { name: /^Previous(?: question)?$/ })
+    .first()
+    .click();
+  await expect.element(editor).toHaveTextContent("first");
+  await page.getByRole("button", { name: /^Next/ }).first().click();
+  await vi.waitFor(() => expect(editor.element().textContent).toContain("Keep this draft"));
+  expect(draft()).toBe("Keep this draft");
+  expect(
+    dispatchedCommands().some(
+      (c) => c.type === "runtime-request.respond" || c.type === "message.dispatch",
+    ),
+  ).toBe(false);
+  await page
+    .getByRole("button", { name: /^Submit/ })
+    .first()
+    .click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().filter((c) => c.type === "runtime-request.respond")).toEqual([
+      expect.objectContaining({
+        requestId,
+        answers: { scope: "first", notes: "second\nKeep this draft" },
+      }),
+    ]),
+  );
+  expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
+  expect(draft()).toBe("Keep this draft");
 });

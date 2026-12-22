@@ -5,6 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
+import { useComposerDraftStore } from "../../composerDraftStore";
 
 const state = vi.hoisted(() => ({ respond: vi.fn(), approvalsAtom: null as unknown }));
 
@@ -20,7 +21,7 @@ vi.mock("../../state/threads", () => ({
 
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 
-function setup() {
+function setup(supportsFeedback = false) {
   state.respond.mockReset();
   state.respond
     .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Child environment offline"))))
@@ -39,6 +40,7 @@ function setup() {
         detail: "Run compiler",
         createdAt: "2026-11-01T00:00:00.000Z",
         responseCapability: "live",
+        supportsFeedback,
       },
     },
   ]);
@@ -48,8 +50,43 @@ function setup() {
 it("shows a failed decision and clears the error when the user retries", async () => {
   const thread = setup();
   await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
+  await expect
+    .element(screen.getByRole("textbox", { name: "Approval feedback" }))
+    .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
   await screen.getByRole("button", { name: "Approve", exact: true }).click();
   await expect.element(screen.getByRole("alert")).not.toBeInTheDocument();
+});
+
+it("keeps an editable, independent reason across a failed child approval and sends it only on decline", async () => {
+  const thread = setup(true);
+  useComposerDraftStore.getState().setPrompt(thread, "Keep my unsent message");
+  await using screen = await render(<ChildThreadApprovals threadRef={thread} />);
+  const field = screen.getByRole("textbox", { name: "Approval feedback" });
+  await field.fill("Skip compilation");
+  await screen.getByRole("button", { name: "Include draft" }).click();
+  const expected = "Skip compilation\nKeep my unsent message";
+  await expect.element(field).toHaveValue(expected);
+  expect(state.respond).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Decline with feedback" }).click();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Child environment offline");
+  await expect.element(field).toHaveValue(expected);
+  expect(state.respond).toHaveBeenCalledWith({
+    environmentId: thread.environmentId,
+    input: {
+      threadId: thread.threadId,
+      requestId: "approval",
+      decision: "decline",
+      feedback: expected,
+    },
+  });
+  await screen.getByRole("button", { name: "Approve", exact: true }).click();
+  expect(state.respond).toHaveBeenLastCalledWith({
+    environmentId: thread.environmentId,
+    input: { threadId: thread.threadId, requestId: "approval", decision: "accept" },
+  });
+  expect(useComposerDraftStore.getState().getComposerDraft(thread)?.prompt).toBe(
+    "Keep my unsent message",
+  );
 });

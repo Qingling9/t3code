@@ -71,10 +71,10 @@ describe("DesktopUpdates", () => {
         },
       ],
     });
-    const next = manifest("0.1.17-qh.10");
+    const next = manifest("1.0.0-qh.21");
     const harness = makeHarness({
       platform: "win32",
-      appVersion: "0.1.17-qh.9",
+      appVersion: "0.1.17-qh.20",
       checkForUpdates: Effect.sync(() => harness.emit("update-available", next)),
       downloadUpdate: Effect.sync(() => harness.emit("update-downloaded", next)),
     });
@@ -92,6 +92,9 @@ describe("DesktopUpdates", () => {
         assert.isTrue(yield* updates.setChannel("nightly").pipe(Effect.isFailure));
         for (const unsafe of [
           manifest("0.1.18"),
+          manifest("1.0.0"),
+          manifest("1.0.0-custom.21"),
+          manifest("0.1.17-qh.20"),
           manifest("0.1.18-custom.11"),
           manifest("0.1.17-qh.8"),
           { ...next, files: [{ ...next.files[0], url: "T3-Code.exe" }] },

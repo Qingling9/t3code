@@ -359,7 +359,8 @@ it.each([
     (store.getComposerDraft(draft)?.images ?? []).map(({ id }) => id);
   const moved = held === 0;
   expect(taken).toBe(moved);
-  expect(store.getComposerDraft(threadDraft)?.prompt ?? "").toBe(moved ? text : "");
+  expect(store.getComposerDraft(threadDraft)?.prompt ?? "").toBe("");
+  expect(store.getComposerDraft(questionDraft)?.prompt ?? "").toBe(moved ? text : "");
   expect(ids(moved ? threadDraft : questionDraft)).toContain("shade");
   expect(ids(moved ? questionDraft : threadDraft)).not.toContain("shade");
   // What is submitted: the option alone, or still the custom answer with its image.
@@ -394,6 +395,7 @@ it("gives the image back to a custom answer restored with undo, which keeps its 
   );
   const store = useComposerDraftStore.getState();
   await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", answer));
+  store.setPrompt(threadDraft, answer);
   store.setThreadContexts(questionDraft, [reference]);
   store.addImages(questionDraft, [
     {
@@ -409,9 +411,13 @@ it("gives the image back to a custom answer restored with undo, which keeps its 
 
   await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
   expect(store.getComposerDraft(threadDraft)?.images).toHaveLength(1);
+  expect(store.getComposerDraft(threadDraft)?.prompt).toBe(answer);
+  expect(store.getComposerDraft(questionDraft)?.prompt).toBe(answer);
   await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", answer));
 
   expect(store.getComposerDraft(threadDraft)?.images ?? []).toEqual([]);
+  expect(store.getComposerDraft(threadDraft)?.prompt).toBe(answer);
+  expect(store.getComposerDraft(questionDraft)?.prompt).toBe("");
   expect(store.getComposerDraft(questionDraft)).toMatchObject({
     images: [expect.objectContaining({ id: "shade", previewUrl: "blob:shade" })],
     threadContexts: [reference],

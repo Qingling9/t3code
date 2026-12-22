@@ -70,8 +70,8 @@ function withoutDesktopControl(base: UpdateEverythingMachine): UpdateEverythingM
 
 describe("QH alignment", () => {
   it("keeps the sidebar update and channel switch within the proper distribution", () => {
-    const target = "0.1.17-qh.15";
-    const remote = machine("qh", "0.1.16-qh.8", "desktop-managed");
+    const target = "1.0.0-qh.21";
+    const remote = machine("qh", "0.1.17-qh.20", "desktop-managed");
     const official = machine("t3", "0.1.16", "desktop-managed");
     const service = machine("service", "0.1.16-qh.8", "boot-service");
     expect(resolveFleetTargetVersion(target, "0.1.17")).toBe(target);

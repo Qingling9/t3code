@@ -25,8 +25,8 @@ function isolatedReleases() {
 }
 
 function setup(status: DesktopUpdateState["status"] = "available") {
-  const latest = "0.1.17-qh.15";
-  const current = status === "up-to-date" ? latest : "0.1.17-qh.14";
+  const latest = "1.0.0-qh.21";
+  const current = status === "up-to-date" ? latest : "0.1.17-qh.20";
   const confirm = vi.fn(async (_question: string) => true);
   const download = vi.fn(async () => latest);
   const install = vi.fn(async (_target: string) => true);
@@ -135,7 +135,7 @@ describe("QH alignment controls", () => {
     await userEvent.click(align);
     await vi.waitFor(() => expect(state.install).toHaveBeenCalledOnce());
     expect(state.remote).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ serverLabel: "Laptop", targetVersion: "0.1.17-qh.15" }),
+      expect.objectContaining({ serverLabel: "Laptop", targetVersion: "1.0.0-qh.21" }),
       { quiet: true },
     );
     expect(state.confirm).toHaveBeenCalledWith(expect.stringContaining("Laptop"));
@@ -147,7 +147,7 @@ describe("QH alignment controls", () => {
   it("honors a declined restart, a changed download, and a remote refusal", async () => {
     const state = setup();
     state.confirm.mockResolvedValueOnce(false);
-    state.download.mockResolvedValueOnce("0.1.17-qh.16");
+    state.download.mockResolvedValueOnce("1.0.0-qh.22");
     state.remote.mockResolvedValueOnce({ status: "failed", message: "remote offline" });
     await using screen = await render(<state.Page />);
     const align = screen.getByRole("button", { name: "一键对齐" });
@@ -163,6 +163,7 @@ describe("QH alignment controls", () => {
   it("can bring a remote host up to date without restarting a current local client", async () => {
     const state = setup("up-to-date");
     await using screen = await render(<state.Page />);
+    await expect.element(screen.getByText(/青凌harness\s+QH 1\.0$/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "一键对齐" }));
     await vi.waitFor(() => expect(state.remote).toHaveBeenCalledOnce());
     expect(state.download).not.toHaveBeenCalled();
@@ -195,7 +196,7 @@ describe("QH official release reminders", () => {
           ? upstream()
           : realFetch(input, init),
       );
-    const qh = <QhOfficialNotice version="0.1.17-qh.19" />;
+    const qh = <QhOfficialNotice version="1.0.0-qh.21" />;
     await using screen = await render(<QhOfficialNotice version="0.1.17" />);
     expect(upstream).not.toHaveBeenCalled();
     await screen.rerender(qh);

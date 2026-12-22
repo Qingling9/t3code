@@ -42,12 +42,9 @@ import {
   type PendingUserInputDraftAnswer,
 } from "@t3tools/client-runtime/state/pending-user-input";
 import {
-  carryDisplacedCustomAnswerIntoPrompt,
-  withdrawDisplacedCustomAnswerFromPrompt,
   derivePendingUserInputProgress,
   answerContextRecords,
   projectPendingUserInputAnswer,
-  threadContextsReferencedByAnswer,
 } from "../../pendingUserInput";
 import {
   changeQuestionAttachmentPreparation,
@@ -312,7 +309,7 @@ export function usePendingThreadRequests(input: {
     reportFailure: false,
   });
   const userInputResponsesInFlight = useRef(new Set<string>());
-  // In the order the text went into the thread draft, which is how a copy is found again.
+  // Keep the exact attachment identities for a question-local undo.
   const displacedAnswers = useRef<
     Array<{
       readonly draft: string;
@@ -556,13 +553,9 @@ export function usePendingThreadRequests(input: {
     if (!activePendingUserInput) {
       return false;
     }
-    // The option replaces the custom answer. Anything typed there is the user's text, so it
-    // goes back to the thread draft instead of vanishing, with what was attached to it.
+    // Keep typed text with the question. Choosing an option must never append to the message draft.
     const displacedAnswer =
       readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
-    const currentPrompt =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
-    const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
     const questionTarget = activeThreadId
       ? questionAttachmentDraftId(
           environmentId,
@@ -588,30 +581,19 @@ export function usePendingThreadRequests(input: {
       });
       return false;
     }
-    if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-      displacedAnswers.current.push({
-        draft: displacedDraftKey,
-        key: `${activePendingRequestKey}:${questionId}`,
-        text: displacedAnswer ?? "",
-        attachmentIds,
-      });
-      toastManager.add({
-        type: "info",
-        title: m(msg("Your typed text was set aside")),
-        description: m(msg("It will be back in the composer once the question is answered.")),
-        data: { threadRef: activeThreadId ? { environmentId, threadId: activeThreadId } : null },
-      });
-      if (questionTarget) {
-        const store = useComposerDraftStore.getState();
-        store.addThreadContexts(
-          composerDraftTarget,
-          threadContextsReferencedByAnswer(
-            displacedAnswer ?? "",
-            store.getComposerDraft(questionTarget)?.threadContexts ?? [],
-          ),
-          { appendReference: false },
-        );
+    if (questionTarget && displacedAnswer?.trim()) {
+      setComposerDraftPrompt(questionTarget, displacedAnswer);
+      const key = `${activePendingRequestKey}:${questionId}`;
+      displacedAnswers.current = displacedAnswers.current.filter(
+        (entry) => entry.draft !== displacedDraftKey || entry.key !== key,
+      );
+      if (attachmentIds.length > 0) {
+        displacedAnswers.current.push({
+          draft: displacedDraftKey,
+          key,
+          text: displacedAnswer,
+          attachmentIds,
+        });
       }
     }
     setPendingUserInputAnswersByRequestId((existing) => {
@@ -643,38 +625,24 @@ export function usePendingThreadRequests(input: {
   const writePrompt = useStableCallback((prompt: string) => {
     promptRef.current = prompt;
   });
-  // Undo can put set-aside text back into the answer; left in the draft too, it is sent twice.
+  // Restore only attachments from this answer. The regular draft may contain identical text.
   const withdrawRestoredAnswer = useStableCallback((questionId: string, value: string) => {
     const key = `${activePendingRequestKey}:${questionId}`;
-    const entries = displacedAnswers.current;
-    const index = entries.findLastIndex(
-      (entry) =>
-        entry.draft === displacedDraftKey &&
-        entry.key === key &&
-        entry.text.trim() === value.trim(),
+    if (!activeThreadId || !activePendingUserInput || !value.trim()) return;
+    const questionTarget = questionAttachmentDraftId(
+      environmentId,
+      activeThreadId,
+      activePendingUserInput.requestId,
+      questionId,
     );
-    const displaced = entries[index];
-    if (displaced === undefined) return;
-    const later = entries
-      .slice(index + 1)
-      .filter((entry) => entry.draft === displaced.draft)
-      .map((entry) => entry.text);
-    displacedAnswers.current = entries.filter((entry) => entry !== displaced);
-    const currentPrompt =
-      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
-    const nextPrompt = withdrawDisplacedCustomAnswerFromPrompt(
-      currentPrompt,
-      displaced.text,
-      later,
+    const saved = useComposerDraftStore.getState().getComposerDraft(questionTarget)?.prompt;
+    if (!saved || saved !== value) return;
+    setComposerDraftPrompt(questionTarget, "");
+    const displaced = displacedAnswers.current.find(
+      (entry) => entry.draft === displacedDraftKey && entry.key === key && entry.text === saved,
     );
-    if (nextPrompt !== currentPrompt) setComposerDraftPrompt(composerDraftTarget, nextPrompt);
-    if (activeThreadId && activePendingUserInput && displaced.attachmentIds.length > 0) {
-      const questionTarget = questionAttachmentDraftId(
-        environmentId,
-        activeThreadId,
-        activePendingUserInput.requestId,
-        questionId,
-      );
+    if (displaced) {
+      displacedAnswers.current = displacedAnswers.current.filter((entry) => entry !== displaced);
       const ids = new Set(displaced.attachmentIds);
       const moved = moveDraftAttachments(composerDraftTarget, questionTarget, ids);
       for (const id of moved) ids.delete(id);

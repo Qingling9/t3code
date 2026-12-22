@@ -2,6 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 
 import { scopes, scopeFor } from "../src/custom/qhScopes.ts";
+import { qhUpstreamTag } from "../src/custom/qhVersion.ts";
 
 export function qhManifest(
   root: string,
@@ -17,7 +18,7 @@ export function qhManifest(
       maxBuffer: 16_000_000,
     }).trimEnd();
   const tracked = (path: string) => Boolean(path) && !path.startsWith(".repos/");
-  const base = "v0.1.17";
+  const base = qhUpstreamTag;
   const upstream = "7d83e0cad934e53da313b1e4e410695d9706669d";
   try {
     const revision = git("rev-parse", "HEAD");

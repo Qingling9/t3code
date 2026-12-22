@@ -8,6 +8,16 @@ const MISMATCH_HINT =
   "Version mismatch. Try syncing the client and server to the same T3 Code version.";
 
 describe("versionSkew", () => {
+  it("compares QH to its T3 baseline across apps, and build versions within QH", () => {
+    const qh = "1.0.0-qh.21";
+    expect(resolveVersionMismatch("0.1.17", qh)).toBeNull();
+    expect(resolveVersionMismatch(qh, "0.1.17")).toBeNull();
+    expect(resolveVersionMismatch("0.1.16", qh)).not.toBeNull();
+    expect(resolveVersionMismatch("0.1.17-qh.20", qh)).not.toBeNull();
+    expect(resolveVersionMismatch("1.0.0-qh.20", qh)).not.toBeNull();
+    expect(resolveVersionMismatch("1.0.0-qh.22", qh)).toBeNull();
+    expect(resolveVersionMismatch("0.1.17", "1.0.0")).not.toBeNull();
+  });
   it("updates only the proven install and safely quotes its paths", () => {
     expect(manualServerUpdateCommand("0.0.45", { kind: "npm-global", prefix: "/opt/node" })).toBe(
       "npm install --global --prefix '/opt/node' t3@0.0.45",

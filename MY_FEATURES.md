@@ -110,10 +110,12 @@
 - `共享与访问`、环境管理、配对与中继沿用官方实现。构建从官方 `.env.example` 提取四个公开连接参数。设备需分别登录或直接配对，登录状态、网络与权限决定可用性。
 - Windows 独立版在仅监听本机时，可以发现已有的 Tailscale Serve 私网 TCP 转发。只有本机尾网 IPv6、转发目标都唯一且能读回同一环境身份时，才向已连接的设备提供这条线路。发现过程不会新建转发、启用公网访问或打开 VPN。客户端沿用官方选路逻辑，备用的私网线路需要两端的 Tailscale 都在线。见 `apps/server/src/environment/DirectEndpoints.ts`。
 - 需要把一组已授权环境接入 QH 客户端时，可在本机直接运行 `青凌harness.exe --qh-connect-linked=本机环境UUID,目标UUID,另一目标UUID`。只允许独立 Windows QH 使用。目标须已通过 T3 正式关联、可达且为完整访问。通过官方「连接以交互」流程逐个核验身份并保存，已有或关闭的连接不会被覆盖。参数不接收网址或配对码，网页和协议链接无法触发此命令。在「设置 → 环境」可关闭或移除连接，对端可在「共享与访问」撤销授权。
-- 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，发布 `qh-v0.1.17-qh.N`、专用 `qh.yml` 和 `Qingling-Harness-0.1.17-qh.N-x64.exe`。旧版需首次独立安装。新桌面更新器仅接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
+- 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，发布 `qh-v1.0.0-qh.N`、专用 `qh.yml` 和 `Qingling-Harness-1.0.0-qh.N-x64.exe`。原来与官方共用目录的版本需首次独立安装。已有独立更新器可直接升级到 QH 1.0。新桌面更新器仅接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
 - 实现见 `scripts/build-desktop-artifact.ts`、`apps/desktop/src/app/DesktopEnvironment.ts`、`DesktopCliCommand.ts`、`apps/desktop/src/updates/DesktopUpdates.ts`。本机指定关联环境走 `DesktopClerk.ts` 与 `DesktopWebLinks.ts` 的单独 IPC 消息，客户端实现见 `apps/web/src/custom/qhLinkedClients.ts`。
 
 ## 9. 设置 → QH · 版本与差异
+
+- QH 1.0 的产品版本独立于 T3。更新时按完整的 QH 构建号对齐，官方提醒和跨应用兼容性按实际 T3 基线判断。基线由 `apps/web/src/custom/qhVersion.ts` 提供，发布前核对工作流中的官方标签和源码版本。
 
 - 全新 Windows QH 配置跟随操作系统语言，已有语言偏好不变。检查更新时同时查询官方 GitHub 的最新稳定版，不上传本机版本、设备列表或令牌。上游请求失败不会阻断 QH 自己的更新。
 - 独立 QH 桌面端默认开启「官方新版提醒」。运行时每 6 小时检查 T3 官方公开的稳定版，首次启动或恢复焦点时补查到期的结果，失败后 30 分钟重试。侧栏提示比本机青凌基线更新的版本，点击查看详情，关闭后本机对同一版本不再提醒。可在设置中关闭提醒，仍可手动检查。仅缓存版本、时间与本机提醒偏好。见 `apps/web/src/custom/QhOfficialNotice.tsx`、`qhAlignment.ts` 和 `apps/web/src/components/sidebar/SidebarChrome.tsx`。
@@ -145,3 +147,9 @@
 - 默认连接时约每 10 小时检查一次可用模型，也可以选择 6 小时、24 小时或关闭。每个客户端按环境和账号记录首次可用目录，首次静默，以后发现新增模型会在侧栏提示。点击后可设为首选、加为备选、替换或忽略。暂时不处理会保留提示。结果取决于接入账号能看到的模型，无需额外调用聊天模型。
 - 开启后，在有环境写权限的对话中可以说「把第二个偏好模型调到第一位，其他不变」。助手通过 `t3_model_routing_update` 读写偏好。补充偏好最多 240 字，仅随派发查询返回。普通聊天不附加模型表。启动时固定工具或指令的客户端可能需要重开会话。
 - 设置入口见 `apps/web/src/custom/ModelRoutingSettings.tsx`，模型匹配见 `packages/shared/src/modelRouting.ts` 和 `apps/server/src/mcp/OrchestratorMcpService.ts`。各适配器共用 `packages/provider-core/src/server/orchestrationInstructions.ts`。行为评估用例在 `evals/mcp-tool-use/cases/model-routing.ndjson`。
+
+## 12. 每题独立回复与保留草稿
+
+- 问题卡片内填写当前题的答案，切题后仍保留。选择选项时可恢复原先填写的内容。原消息草稿留在卡片下方，仍可编辑。点「带入草稿」只复制文字，原草稿和附件均保留。
+- 对支持反馈的审批，反馈留在对应卡片，只有点「拒绝并回复」才发送。授权按钮不发送反馈。子任务遵循同样规则。
+- 入口见 `apps/web/src/components/chat/ChatComposer.tsx`、`ComposerPendingApprovalActions.tsx`、`usePendingThreadRequests.ts`，独立编辑器见 `apps/web/src/custom/ReplyDraft.tsx`。

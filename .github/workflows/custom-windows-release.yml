@@ -12,6 +12,7 @@ concurrency:
 
 env:
   QH_UPSTREAM_TAG: v0.1.17
+  QH_PRODUCT_VERSION: "1.0.0"
 
 permissions:
   contents: write
@@ -59,7 +60,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="${QH_UPSTREAM_TAG#v}-qh.${GITHUB_RUN_NUMBER}"
+          # Keep the existing -qh.N feed identity for upgrades from older installations.
+          version="${QH_PRODUCT_VERSION}-qh.${GITHUB_RUN_NUMBER}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=qh-v$version" >> "$GITHUB_OUTPUT"
           # Only load the public source-build settings documented by upstream.
@@ -117,4 +119,4 @@ jobs:
           gh release create "$TAG" --target "$GITHUB_SHA" --latest \
             "release-custom/$FILE" release-custom/qh.yml \
             --title "青凌harness ${VERSION}" \
-            --notes "Independent QH installation based on ${QH_UPSTREAM_TAG}, commit ${GITHUB_SHA:0:8}. See MY_FEATURES.md for customizations."
+            --notes "QH ${QH_PRODUCT_VERSION}, based on T3 Code ${QH_UPSTREAM_TAG}, commit ${GITHUB_SHA:0:8}. See MY_FEATURES.md for customizations."
