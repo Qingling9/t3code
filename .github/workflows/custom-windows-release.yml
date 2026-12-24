@@ -12,7 +12,7 @@ concurrency:
 
 env:
   QH_UPSTREAM_TAG: v0.1.17
-  QH_PRODUCT_VERSION: "1.1.0"
+  QH_PRODUCT_VERSION: "1.1.1"
 
 permissions:
   contents: write

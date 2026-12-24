@@ -14,7 +14,7 @@ import type {
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
-import { memo, type PointerEvent, useId, useState } from "react";
+import { memo, type CSSProperties, type PointerEvent, useId, useState } from "react";
 
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { FastBolt } from "../components/chat/EffortGlyph";
@@ -33,6 +33,8 @@ import { cn } from "../lib/utils";
 import type { AppModelOption } from "../modelSelection";
 import type { ProviderInstanceEntry } from "../providerInstances";
 import type { DraftId } from "../composerDraftStore";
+
+import "./QuickModelEffortBar.css";
 
 const FAVORITES_STORAGE_KEY = "ql.favoriteModels.v1";
 
@@ -179,6 +181,7 @@ function QuickModelTraits({
   const effort = traits.selectDescriptors.find(isReasoningSelect);
   const levels = effort ? selectableProviderOptionChoices(effort) : [];
   const current = effort && traits.selectValue(effort);
+  const selectedIndex = levels.findIndex((option) => option.id === current);
   const effortDisabled =
     disabledReason ?? (traits.ultrathinkInBodyText ? m(ULTRATHINK_IN_BODY_NOTE) : null);
   const tier = traits.selectDescriptors.find((descriptor) => descriptor.id === "serviceTier");
@@ -216,62 +219,7 @@ function QuickModelTraits({
   if (levels.length < 2 && !speeds.length) return null;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      {effort && levels.length >= 2 ? (
-        <div
-          role="radiogroup"
-          aria-label={gt`推理强度`}
-          data-ql-effort-slider="1"
-          className="flex min-w-0 touch-pan-y flex-wrap items-center rounded-2xl bg-foreground/[0.055] p-0.5 select-none"
-          onPointerDown={(event) => {
-            if (effortDisabled || !event.isPrimary || event.button !== 0) return;
-            // Keep the drag in this group, even over a disabled neighbor or outside the composer.
-            event.currentTarget.setPointerCapture(event.pointerId);
-            selectEffortAtPointer(event);
-          }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              selectEffortAtPointer(event);
-          }}
-        >
-          {levels.map((option) => {
-            const short = EFFORT_SHORT_LABELS[option.id.toLowerCase()];
-            const label = short ? m(short) : option.label;
-            const checked = option.id === current;
-            return (
-              <SharedTooltipTrigger
-                key={option.id}
-                label={
-                  effortDisabled ??
-                  option.description ??
-                  gt`推理强度：${{ level: label }}（可拖动或点击刻度切换）`
-                }
-                render={
-                  <label
-                    className={cn(
-                      "relative inline-flex h-8 max-w-full min-w-9 flex-auto items-center justify-center rounded-full px-2 text-xs font-medium has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring has-disabled:opacity-50 @max-[348px]/quick-model:min-w-8 @max-[348px]/quick-model:px-1",
-                      checked
-                        ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/5 dark:bg-foreground/15"
-                        : "text-muted-foreground hover:has-enabled:bg-foreground/5 hover:has-enabled:text-foreground",
-                    )}
-                  />
-                }
-              >
-                <input
-                  type="radio"
-                  name={name}
-                  value={option.id}
-                  checked={checked}
-                  disabled={Boolean(effortDisabled)}
-                  onChange={() => traits.changeSelect(effort, option.id)}
-                  className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                />
-                <span className="truncate">{label}</span>
-              </SharedTooltipTrigger>
-            );
-          })}
-        </div>
-      ) : null}
+    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 @max-[792px]/quick-model:gap-x-1">
       {speeds.map(({ id, ultra, active, description, toggle }) => {
         const label = ultra ? gt`Ultrafast` : gt`Fast`;
         return (
@@ -285,12 +233,8 @@ function QuickModelTraits({
               aria-pressed={active}
               disabled={Boolean(disabledReason)}
               onClick={toggle}
-              className={cn(
-                "inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
-                active
-                  ? "bg-warning-surface text-warning-foreground ring-1 ring-warning/35 ring-inset"
-                  : "bg-foreground/[0.055] text-muted-foreground hover:bg-foreground/10 hover:text-foreground",
-              )}
+              data-ql-speed-choice=""
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 @max-[792px]/quick-model:px-1.5"
             >
               <FastBolt ultra={ultra} />
               {label}
@@ -298,6 +242,66 @@ function QuickModelTraits({
           </SharedTooltipTrigger>
         );
       })}
+      {effort && levels.length >= 2 ? (
+        <div
+          role="radiogroup"
+          aria-label={gt`推理强度`}
+          data-ql-effort-slider="1"
+          className="relative grid w-max max-w-full touch-pan-y grid-flow-col auto-cols-fr select-none has-disabled:opacity-50"
+          style={
+            {
+              "--qh-levels": levels.length,
+              "--qh-selected": selectedIndex,
+            } as CSSProperties
+          }
+          onPointerDown={(event) => {
+            if (effortDisabled || !event.isPrimary || event.button !== 0) return;
+            // Keep the drag in this group, even over a disabled neighbor or outside the composer.
+            event.currentTarget.setPointerCapture(event.pointerId);
+            selectEffortAtPointer(event);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              selectEffortAtPointer(event);
+          }}
+        >
+          {selectedIndex >= 0 ? <span aria-hidden="true" data-ql-effort-thumb="" /> : null}
+          {levels.map((option, index) => {
+            const short = EFFORT_SHORT_LABELS[option.id.toLowerCase()];
+            const label = short ? m(short) : option.label;
+            const checked = index === selectedIndex;
+            return (
+              <SharedTooltipTrigger
+                key={option.id}
+                label={
+                  effortDisabled ??
+                  option.description ??
+                  gt`推理强度：${{ level: label }}（可拖动或点击刻度切换）`
+                }
+                render={
+                  <label
+                    data-ql-effort-step=""
+                    className="relative flex h-10 min-w-0 flex-col items-center justify-end text-xs leading-4 text-muted-foreground"
+                  />
+                }
+              >
+                <input
+                  type="radio"
+                  name={name}
+                  value={option.id}
+                  checked={checked}
+                  disabled={Boolean(effortDisabled)}
+                  onChange={() => traits.changeSelect(effort, option.id)}
+                  className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                />
+                <span className="pointer-events-none max-w-full truncate px-1 @max-[792px]/quick-model:px-0.5">
+                  {label}
+                </span>
+              </SharedTooltipTrigger>
+            );
+          })}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -415,7 +419,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       data-ql-quick-model-bar="1"
       className="@container/quick-model flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/40 px-2.5 py-1.5"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[792px]/quick-model:gap-0.5">
         {resolvedFavoriteItems.map((item) => {
           const isActive =
             item.instanceId === props.selectedInstanceId &&
@@ -436,12 +440,8 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                 aria-pressed={isActive}
                 disabled={Boolean(disabledReason)}
                 onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
-                className={cn(
-                  "inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-xl border px-2 text-xs focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                  isActive
-                    ? "border-primary/30 bg-primary/10 font-semibold text-foreground"
-                    : "border-transparent bg-foreground/[0.04] text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
+                data-ql-model-choice=""
+                className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[792px]/quick-model:gap-1 @max-[792px]/quick-model:px-1"
               >
                 <ProviderInstanceIcon
                   driverKind={item.driverKind}
@@ -543,7 +543,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
               type="button"
               disabled={Boolean(props.disabledReason)}
               onClick={props.onOpenAllModels}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 @max-[792px]/quick-model:px-1"
             >
               <span>{gt`全部`}</span>
               <ChevronDownIcon className="size-3" />
