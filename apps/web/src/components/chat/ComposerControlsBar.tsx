@@ -9,6 +9,7 @@ import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
   ComposerModelPicker,
+  NextTurnPermissionsContext,
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import {
@@ -57,6 +58,7 @@ export function ComposerControlsBar(props: {
   effortDisplay: EffortDisplay;
   /** The strip under a new thread names the permissions, so the row does not repeat them. */
   permissionsShownInStrip: boolean;
+  permissionsForNextTurn: boolean;
   compatibleRuntimeMode: RuntimeMode;
   defaultRuntimeMode: RuntimeMode | undefined;
   compatibleRuntimeModeOptions: ReadonlyArray<RuntimeModeOption>;
@@ -143,7 +145,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    permissionsShownInStrip: props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
@@ -267,7 +269,7 @@ export function ComposerControlsBar(props: {
       {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
     </ComposerControl>
   ) : (
-    <>
+    <NextTurnPermissionsContext value={props.permissionsForNextTurn}>
       {composerModelPicker}
 
       <>
@@ -313,6 +315,6 @@ export function ComposerControlsBar(props: {
           />
         </div>
       </>
-    </>
+    </NextTurnPermissionsContext>
   );
 }

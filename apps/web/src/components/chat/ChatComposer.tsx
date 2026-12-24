@@ -3372,11 +3372,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         onPromptEdit={editPromptFromTraitsStable}
         compatibleRuntimeMode={compatibleRuntimeMode}
         defaultRuntimeMode={props.defaultRuntimeMode}
-        compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
+        compatibleRuntimeModeOptions={
+          canOperateThread
+            ? compatibleRuntimeModeOptions
+            : compatibleRuntimeModeOptions.map((option) => ({
+                ...option,
+                disabledReason: gt`This connection cannot change threads.`,
+              }))
+        }
         handleRuntimeModeChange={handleRuntimeModeChange}
         composerControlsCollapsed={composerControlsCollapsed}
         effortDisplay={settings.effortDisplay}
         permissionsShownInStrip={props.permissionsShownInStrip}
+        permissionsForNextTurn={
+          phase === "running" ||
+          phase === "connecting" ||
+          isSendBusy ||
+          pendingApprovals.length > 0 ||
+          pendingUserInputs.length > 0
+        }
         composerControlsHidden={composerMenusClosed}
         restingHiddenBlockCount={restingHiddenBlockCount}
         iconOnlyBlockCount={iconOnlyBlockCount}
@@ -5192,7 +5206,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               providerInstanceEntries={providerInstanceEntries}
               modelOptionsByInstance={modelOptionsByInstance}
               lockedProvider={lockedProvider}
-              disabled={providerCatalogPending || isSendBusy}
+              disabledReason={
+                !canOperateThread
+                  ? gt`This connection cannot change threads.`
+                  : providerCatalogPending
+                    ? gt`Wait for models to load before switching.`
+                    : isSendBusy
+                      ? gt`Wait for the message to send before switching.`
+                      : null
+              }
               getModelDisabledReason={getModelDisabledReason}
               onProviderModelSelect={onProviderModelSelect}
               onOpenAllModels={() => setIsComposerModelPickerOpen(true)}

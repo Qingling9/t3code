@@ -1606,6 +1606,10 @@ export function useComposerSend(input: ComposerSendInput) {
 
     let failure: AtomCommandResult<unknown, unknown> | null = null;
 
+    // A steer continues the current turn under its original permissions. Keep the draft choice
+    // for the next turn instead of trying to detach a provider that cannot switch mid-turn.
+    const sendRuntimeMode =
+      isServerThread && turnDispatchMode === "steer" ? activeThread.runtimeMode : runtimeMode;
     if (failure === null && isServerThread) {
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId: threadIdForSend,
@@ -1613,7 +1617,7 @@ export function useComposerSend(input: ComposerSendInput) {
         ...(localCheckoutBranchMismatch
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
-        runtimeMode,
+        runtimeMode: sendRuntimeMode,
         interactionMode: DEFAULT_INTERACTION_MODE,
       });
       if (settingsResult._tag === "Failure") {
@@ -1736,7 +1740,7 @@ export function useComposerSend(input: ComposerSendInput) {
           },
           modelSelection: ctxSelectedModelSelection,
           titleSeed: title,
-          runtimeMode,
+          runtimeMode: sendRuntimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
           ...(freshArm === undefined ? {} : { freshContext: true }),

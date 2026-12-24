@@ -2668,6 +2668,15 @@ export default function ChatView(props: ChatViewProps) {
       }
     }
 
+    // Once the host accepts this choice, a later change on another device must win.
+    // A newer pick made during dispatch (or staged while steering) still belongs to the draft.
+    if (input.runtimeMode === composerRuntimeMode) {
+      const drafts = useComposerDraftStore.getState();
+      if (drafts.getComposerDraft(composerDraftTarget)?.runtimeMode === input.runtimeMode) {
+        drafts.setRuntimeMode(composerDraftTarget, null);
+      }
+    }
+
     if (input.interactionMode !== serverThread.interactionMode) {
       result = mapAtomCommandResult(
         await setThreadInteractionMode({

@@ -1,7 +1,7 @@
 import type { ModelSelection, ProviderInstanceId, RuntimeMode } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
 import { T, useGT, useMessages } from "gt-react";
-import { type ComponentProps, memo, use, useId, useRef, useState } from "react";
+import { type ComponentProps, createContext, memo, use, useId, useRef, useState } from "react";
 
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -19,12 +19,13 @@ import {
 } from "../../state/runtimeModeLimits";
 
 export type RuntimeModeOption = ReturnType<typeof resolveRuntimeModeOption>;
+export const NextTurnPermissionsContext = createContext(false);
 export const ComposerFooterModeControls = memo(function ComposerFooterModeControls(props: {
   runtimeMode: RuntimeMode;
   runtimeModeOptions: ReadonlyArray<RuntimeModeOption>;
   size?: "sm" | "xs";
   hidden?: boolean;
-  /** How the permissions chip shows: hidden while the thread matches the user's default. */
+  /** The new-thread context strip can already hold this control. */
   accessDisplay?: "label" | "icon" | "hidden";
   /** Draw the icon in the label color, not muted (the mode differs from the user's default). */
   emphasized?: boolean;
@@ -41,8 +42,11 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
     props.runtimeModeOptions.find((option) => option.mode === props.runtimeMode) ??
     resolveRuntimeModeOption("approval-required", messages);
   const RuntimeModeIcon = runtimeModeOption.icon;
+  const modeLabel = use(NextTurnPermissionsContext)
+    ? gt`Next turn · ${{ mode: runtimeModeOption.label }}`
+    : runtimeModeOption.label;
   // The chip opens the same Permissions toggle used in the model picker and the overflow menu.
-  const permissionsTooltip = gt`Permissions: ${{ mode: runtimeModeOption.label }}. ${{ description: runtimeModeOption.description }}`;
+  const permissionsTooltip = gt`Permissions: ${{ mode: modeLabel }}. ${{ description: runtimeModeOption.description }}`;
   const permissionsChip = (
     <Menu
       open={open}
@@ -62,7 +66,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
                   size={size}
                   // Mirrors the model trigger's trailing pe-1 so the gaps on both sides of the chip match.
                   className="ps-1.5"
-                  aria-label={gt`Permissions: ${{ mode: runtimeModeOption.label }}`}
+                  aria-label={gt`Permissions: ${{ mode: modeLabel }}`}
                 />
               }
             />
@@ -78,7 +82,7 @@ export const ComposerFooterModeControls = memo(function ComposerFooterModeContro
             data-composer-control-label
             className={accessDisplay === "icon" ? "sr-only" : undefined}
           >
-            {runtimeModeOption.label}
+            {modeLabel}
           </span>
         </TooltipTrigger>
         <TooltipPopup side="top">{permissionsTooltip}</TooltipPopup>
@@ -116,6 +120,7 @@ export function ComposerPermissionsSection(props: {
     props.runtimeModeOptions.find((option) => option.mode === shownMode) ??
     resolveRuntimeModeOption("approval-required", messages);
   const descriptionId = useId();
+  const nextTurn = use(NextTurnPermissionsContext);
   // Mounted only while a picker is open, so this asks the server again each time one opens.
   useProviderRuntimeModeLimits(use(RuntimeModeLimitsTargetContext), "picker");
   return (
@@ -155,7 +160,7 @@ export function ComposerPermissionsSection(props: {
               disabled={option.disabledReason !== undefined}
               label={option.label}
               aria-label={option.label}
-              aria-describedby={`${descriptionId}-${option.mode}`}
+              aria-describedby={`${descriptionId}-${option.mode}${nextTurn ? ` ${descriptionId}-timing` : ""}`}
               closeOnClick
               onPointerEnter={() => setPreviewMode(option.mode)}
               onPointerLeave={() => setPreviewMode(null)}
@@ -189,6 +194,14 @@ export function ComposerPermissionsSection(props: {
           {shown.disabledReason ?? shown.description}
         </span>
       </div>
+      {nextTurn ? (
+        <p id={`${descriptionId}-timing`} className="text-muted-foreground text-xs leading-4">
+          <T>
+            Changes apply when you send a new turn. Current work and pending approvals stay
+            unchanged.
+          </T>
+        </p>
+      ) : null}
     </div>
   );
 }

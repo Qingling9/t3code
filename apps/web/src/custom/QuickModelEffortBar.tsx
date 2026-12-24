@@ -1,5 +1,6 @@
 import {
   isReasoningSelect,
+  serviceTierSpeed,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
 import type {
@@ -10,13 +11,16 @@ import type {
   ScopedThreadRef,
   ServerProvider,
 } from "@t3tools/contracts";
-import { CheckIcon, ChevronDownIcon, GaugeIcon, SlidersHorizontalIcon } from "lucide-react";
+import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
+import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";
-import { memo, useState } from "react";
+import { memo, type PointerEvent, useId, useState } from "react";
 
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { FastBolt } from "../components/chat/EffortGlyph";
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import {
+  ULTRATHINK_IN_BODY_NOTE,
   type PromptUltrathink,
   type TraitsSelectionInput,
   useTraitsSelection,
@@ -56,7 +60,7 @@ const EFFORT_SHORT_LABELS: Record<string, string> = {
   max: msg("最大"),
   ultra: msg("超强"),
   ultrathink: msg("深度"),
-  persistent: msg("持久"),
+  persistent: msg("Persistent"),
 };
 
 function compactModelName(option: AppModelOption): string {
@@ -147,87 +151,154 @@ function buildDefaultFavorites(
   return picked;
 }
 
-function EffortSliderControl({
+function selectEffortAtPointer(event: PointerEvent<HTMLDivElement>) {
+  const group = event.currentTarget;
+  const input = group.ownerDocument
+    .elementFromPoint(event.clientX, event.clientY)
+    ?.closest<HTMLInputElement>('input[type="radio"]');
+  if (!input || !group.contains(input) || input.disabled) return;
+  input.focus({ preventScroll: true });
+  if (!input.checked) input.click();
+}
+
+function QuickModelTraits({
   traitsInput,
-  disabled,
+  disabledReason,
+  allowSpeed,
 }: {
   readonly traitsInput: TraitsSelectionInput;
-  readonly disabled: boolean;
+  readonly disabledReason: string | null;
+  readonly allowSpeed: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
+  const name = useId();
   const traits = useTraitsSelection(traitsInput);
-  const descriptor = traits.selectDescriptors.find(isReasoningSelect);
-  const choices = descriptor ? selectableProviderOptionChoices(descriptor) : [];
+  if (traits.modelIsUnavailable) return null;
 
-  if (!descriptor || choices.length < 2 || traits.modelIsUnavailable) {
-    return null;
-  }
+  const effort = traits.selectDescriptors.find(isReasoningSelect);
+  const levels = effort ? selectableProviderOptionChoices(effort) : [];
+  const current = effort && traits.selectValue(effort);
+  const effortDisabled =
+    disabledReason ?? (traits.ultrathinkInBodyText ? m(ULTRATHINK_IN_BODY_NOTE) : null);
+  const tier = traits.selectDescriptors.find((descriptor) => descriptor.id === "serviceTier");
+  const tiers = allowSpeed && tier ? selectableProviderOptionChoices(tier) : [];
+  const standard = tiers.find((option) => option.id === "default");
+  const fastMode = allowSpeed && traits.fastModeDescriptor;
 
-  const currentValue = traits.selectValue(descriptor);
-  const activeIndex = Math.max(
-    0,
-    choices.findIndex((option) => option.id === currentValue),
-  );
-  const activeOption = choices[activeIndex];
-  const effortLabel = activeOption && EFFORT_SHORT_LABELS[activeOption.id.toLowerCase()];
-  const progressPercent = choices.length > 1 ? (activeIndex / (choices.length - 1)) * 100 : 0;
-  const isDisabled = disabled || traits.ultrathinkInBodyText;
+  const speeds =
+    tier && standard
+      ? tiers.flatMap((option) => {
+          const speed = serviceTierSpeed(option);
+          if (!speed) return [];
+          const active = traits.selectValue(tier) === option.id;
+          return [
+            {
+              id: option.id,
+              ultra: speed === "ultrafast",
+              active,
+              description: option.description,
+              toggle: () => traits.changeSelect(tier, active ? standard.id : option.id),
+            },
+          ];
+        })
+      : fastMode
+        ? [
+            {
+              id: fastMode.id,
+              ultra: false,
+              active: fastMode.currentValue === true,
+              description: fastMode.label,
+              toggle: () => traits.changeBoolean(fastMode.id, fastMode.currentValue !== true),
+            },
+          ]
+        : [];
+  if (levels.length < 2 && !speeds.length) return null;
 
   return (
-    <SharedTooltipTrigger
-      label={gt`推理强度：${{ level: activeOption?.label ?? currentValue }}（可拖动或点击刻度切换）`}
-      render={
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+      {effort && levels.length >= 2 ? (
         <div
-          data-ql-effort-slider="1"
-          className="flex shrink-0 items-center gap-2 rounded-md border border-border/60 bg-muted/30 px-2 py-0.5"
-        />
-      }
-    >
-      <span className="inline-flex items-center gap-1 text-2xs font-medium text-muted-foreground">
-        <GaugeIcon className="size-3 shrink-0 text-primary/80" aria-hidden />
-        <span className="min-w-7 text-foreground tabular-nums">
-          {effortLabel ? m(effortLabel) : (activeOption?.label ?? "–")}
-        </span>
-      </span>
-
-      <div className="relative flex w-24 items-center py-1">
-        <div className="pointer-events-none relative h-1 w-full rounded-full bg-border/80">
-          <div
-            className="h-full rounded-full bg-primary transition-all duration-100"
-            style={{ width: `${progressPercent}%` }}
-          />
-          <div className="absolute inset-0 flex items-center justify-between">
-            {choices.map((option, idx) => (
-              <span
-                key={option.id}
-                className={cn(
-                  "size-1.5 rounded-full transition-colors",
-                  idx <= activeIndex ? "bg-primary" : "bg-muted-foreground/35",
-                )}
-              />
-            ))}
-          </div>
-        </div>
-        <input
-          type="range"
-          min={0}
-          max={choices.length - 1}
-          step={1}
-          value={activeIndex}
-          disabled={isDisabled}
+          role="radiogroup"
           aria-label={gt`推理强度`}
-          onChange={(event) => {
-            const idx = Number.parseInt(event.target.value, 10);
-            const next = choices[idx];
-            if (next && next.id !== currentValue) {
-              traits.changeSelect(descriptor, next.id);
-            }
+          data-ql-effort-slider="1"
+          className="flex min-w-0 touch-pan-y flex-wrap items-center rounded-2xl bg-foreground/[0.055] p-0.5 select-none"
+          onPointerDown={(event) => {
+            if (effortDisabled || !event.isPrimary || event.button !== 0) return;
+            // Keep the drag in this group, even over a disabled neighbor or outside the composer.
+            event.currentTarget.setPointerCapture(event.pointerId);
+            selectEffortAtPointer(event);
           }}
-          className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-        />
-      </div>
-    </SharedTooltipTrigger>
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              selectEffortAtPointer(event);
+          }}
+        >
+          {levels.map((option) => {
+            const short = EFFORT_SHORT_LABELS[option.id.toLowerCase()];
+            const label = short ? m(short) : option.label;
+            const checked = option.id === current;
+            return (
+              <SharedTooltipTrigger
+                key={option.id}
+                label={
+                  effortDisabled ??
+                  option.description ??
+                  gt`推理强度：${{ level: label }}（可拖动或点击刻度切换）`
+                }
+                render={
+                  <label
+                    className={cn(
+                      "relative inline-flex h-8 max-w-full min-w-9 flex-auto items-center justify-center rounded-full px-2 text-xs font-medium has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring has-disabled:opacity-50 @max-[348px]/quick-model:min-w-8 @max-[348px]/quick-model:px-1",
+                      checked
+                        ? "bg-background text-foreground shadow-sm ring-1 ring-foreground/5 dark:bg-foreground/15"
+                        : "text-muted-foreground hover:has-enabled:bg-foreground/5 hover:has-enabled:text-foreground",
+                    )}
+                  />
+                }
+              >
+                <input
+                  type="radio"
+                  name={name}
+                  value={option.id}
+                  checked={checked}
+                  disabled={Boolean(effortDisabled)}
+                  onChange={() => traits.changeSelect(effort, option.id)}
+                  className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+                />
+                <span className="truncate">{label}</span>
+              </SharedTooltipTrigger>
+            );
+          })}
+        </div>
+      ) : null}
+      {speeds.map(({ id, ultra, active, description, toggle }) => {
+        const label = ultra ? gt`Ultrafast` : gt`Fast`;
+        return (
+          <SharedTooltipTrigger
+            key={id}
+            label={disabledReason ?? description ?? label}
+            render={<span className="inline-flex" />}
+          >
+            <button
+              type="button"
+              aria-pressed={active}
+              disabled={Boolean(disabledReason)}
+              onClick={toggle}
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+                active
+                  ? "bg-warning-surface text-warning-foreground ring-1 ring-warning/35 ring-inset"
+                  : "bg-foreground/[0.055] text-muted-foreground hover:bg-foreground/10 hover:text-foreground",
+              )}
+            >
+              <FastBolt ultra={ultra} />
+              {label}
+            </button>
+          </SharedTooltipTrigger>
+        );
+      })}
+    </div>
   );
 }
 
@@ -249,7 +320,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   readonly providerInstanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   readonly lockedProvider: ProviderDriverKind | null;
-  readonly disabled: boolean;
+  readonly disabledReason: string | null;
   readonly getModelDisabledReason?:
     | ((instanceId: ProviderInstanceId, model: string) => string | null | undefined)
     | undefined;
@@ -337,20 +408,21 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   );
 
   if (availableProviders.length === 0) return null;
+  const selectedEntry = entryById.get(props.selectedInstanceId);
 
   return (
     <div
       data-ql-quick-model-bar="1"
-      className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-border/40 px-2.5 py-1.5"
+      className="@container/quick-model flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/40 px-2.5 py-1.5"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+      <div className="flex min-w-0 flex-wrap items-center gap-1">
         {resolvedFavoriteItems.map((item) => {
           const isActive =
             item.instanceId === props.selectedInstanceId &&
             item.option.slug === props.selectedModel;
-          const isDisabled = props.disabled || Boolean(item.disabledReason);
-          const shortcutLabel = item.disabledReason
-            ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: item.disabledReason }}）`
+          const disabledReason = props.disabledReason ?? item.disabledReason;
+          const shortcutLabel = disabledReason
+            ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
             : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
           return (
             <SharedTooltipTrigger
@@ -362,21 +434,21 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                 type="button"
                 aria-label={shortcutLabel}
                 aria-pressed={isActive}
-                disabled={isDisabled}
+                disabled={Boolean(disabledReason)}
                 onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
                 className={cn(
-                  "inline-flex h-6 max-w-36 cursor-pointer items-center gap-1 rounded-md border px-1.5 text-2xs transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  "inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-xl border px-2 text-xs focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring transition-colors disabled:cursor-not-allowed disabled:opacity-40",
                   isActive
-                    ? "border-primary/45 bg-primary/12 font-semibold text-foreground"
-                    : "border-transparent bg-muted/45 text-muted-foreground hover:bg-muted hover:text-foreground",
+                    ? "border-primary/30 bg-primary/10 font-semibold text-foreground"
+                    : "border-transparent bg-foreground/[0.04] text-muted-foreground hover:bg-muted hover:text-foreground",
                 )}
               >
                 <ProviderInstanceIcon
                   driverKind={item.driverKind}
                   displayName={item.displayName}
                   indicatorBackground="var(--background)"
-                  className="size-3 shrink-0"
-                  iconClassName="size-3"
+                  className="size-3.5 shrink-0"
+                  iconClassName="size-3.5"
                 />
                 <span className="truncate">{compactModelName(item.option)}</span>
               </button>
@@ -384,102 +456,112 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
           );
         })}
 
-        <Popover open={configOpen} onOpenChange={setConfigOpen}>
+        <div className="inline-flex items-center">
+          <Popover open={configOpen} onOpenChange={setConfigOpen}>
+            <SharedTooltipTrigger
+              label={gt`自定义常用模型列表`}
+              render={<span className="inline-flex" />}
+            >
+              <PopoverTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label={gt`自定义常用模型列表`}
+                    className="inline-flex size-8 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
+                  />
+                }
+              >
+                <SlidersHorizontalIcon className="size-3.5" />
+              </PopoverTrigger>
+            </SharedTooltipTrigger>
+            <PopoverPopup side="top" align="start" className="w-72" padding="none">
+              <div className="flex flex-col gap-2 p-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
+                  <span className="font-semibold text-foreground">{gt`自定义常用模型`}</span>
+                  <button
+                    type="button"
+                    onClick={resetFavorites}
+                    className="cursor-pointer text-2xs text-muted-foreground hover:text-foreground"
+                  >
+                    {gt`恢复默认`}
+                  </button>
+                </div>
+                <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
+                  {availableProviders.map((entry) => {
+                    const models = (
+                      props.modelOptionsByInstance.get(entry.instanceId) ?? []
+                    ).filter((m) => !m.isUnavailable);
+                    if (models.length === 0) return null;
+                    return (
+                      <div key={entry.instanceId} className="flex flex-col gap-1">
+                        <div className="flex items-center gap-1.5 text-2xs font-medium text-muted-foreground">
+                          <ProviderInstanceIcon
+                            driverKind={entry.driverKind}
+                            displayName={entry.displayName}
+                            indicatorBackground="var(--popover)"
+                            className="size-3.5 shrink-0"
+                            iconClassName="size-3"
+                          />
+                          <span>{entry.displayName}</span>
+                        </div>
+                        <div className="flex flex-col gap-0.5 pl-1">
+                          {models.map((model) => {
+                            const checked = favoriteKeySet.has(`${entry.instanceId}:${model.slug}`);
+                            return (
+                              <button
+                                key={model.slug}
+                                type="button"
+                                onClick={() => toggleFavorite(entry.instanceId, model.slug)}
+                                className={cn(
+                                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-2xs transition-colors",
+                                  checked
+                                    ? "bg-primary/10 font-medium text-foreground"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                                )}
+                              >
+                                <span className="truncate">{model.name}</span>
+                                {checked ? (
+                                  <CheckIcon className="size-3 shrink-0 text-primary" />
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </PopoverPopup>
+          </Popover>
+
           <SharedTooltipTrigger
-            label={gt`自定义常用模型列表`}
+            label={props.disabledReason ?? gt`展开全部模型与详细设置`}
             render={<span className="inline-flex" />}
           >
-            <PopoverTrigger
-              render={
-                <button
-                  type="button"
-                  aria-label={gt`自定义常用模型列表`}
-                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                />
-              }
-            >
-              <SlidersHorizontalIcon className="size-3" />
-            </PopoverTrigger>
-          </SharedTooltipTrigger>
-          <PopoverPopup side="top" align="start" className="w-72" padding="none">
-            <div className="flex flex-col gap-2 p-2.5 text-xs">
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
-                <span className="font-semibold text-foreground">{gt`自定义常用模型`}</span>
-                <button
-                  type="button"
-                  onClick={resetFavorites}
-                  className="cursor-pointer text-2xs text-muted-foreground hover:text-foreground"
-                >
-                  {gt`恢复默认`}
-                </button>
-              </div>
-              <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
-                {availableProviders.map((entry) => {
-                  const models = (props.modelOptionsByInstance.get(entry.instanceId) ?? []).filter(
-                    (m) => !m.isUnavailable,
-                  );
-                  if (models.length === 0) return null;
-                  return (
-                    <div key={entry.instanceId} className="flex flex-col gap-1">
-                      <div className="flex items-center gap-1.5 text-2xs font-medium text-muted-foreground">
-                        <ProviderInstanceIcon
-                          driverKind={entry.driverKind}
-                          displayName={entry.displayName}
-                          indicatorBackground="var(--popover)"
-                          className="size-3.5 shrink-0"
-                          iconClassName="size-3"
-                        />
-                        <span>{entry.displayName}</span>
-                      </div>
-                      <div className="flex flex-col gap-0.5 pl-1">
-                        {models.map((model) => {
-                          const checked = favoriteKeySet.has(`${entry.instanceId}:${model.slug}`);
-                          return (
-                            <button
-                              key={model.slug}
-                              type="button"
-                              onClick={() => toggleFavorite(entry.instanceId, model.slug)}
-                              className={cn(
-                                "flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-2xs transition-colors",
-                                checked
-                                  ? "bg-primary/10 font-medium text-foreground"
-                                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                              )}
-                            >
-                              <span className="truncate">{model.name}</span>
-                              {checked ? (
-                                <CheckIcon className="size-3 shrink-0 text-primary" />
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </PopoverPopup>
-        </Popover>
-
-        <SharedTooltipTrigger
-          label={gt`展开全部模型与详细设置`}
-          render={
             <button
               type="button"
-              disabled={props.disabled}
+              disabled={Boolean(props.disabledReason)}
               onClick={props.onOpenAllModels}
-              className="inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-md px-1.5 text-2xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            />
-          }
-        >
-          <span>{gt`全部`}</span>
-          <ChevronDownIcon className="size-3" />
-        </SharedTooltipTrigger>
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span>{gt`全部`}</span>
+              <ChevronDownIcon className="size-3" />
+            </button>
+          </SharedTooltipTrigger>
+        </div>
       </div>
 
       {traitsInput ? (
-        <EffortSliderControl traitsInput={traitsInput} disabled={props.disabled} />
+        <QuickModelTraits
+          traitsInput={traitsInput}
+          disabledReason={props.disabledReason}
+          allowSpeed={Boolean(
+            selectedEntry?.enabled &&
+            selectedEntry.isAvailable &&
+            !usesChatGptSharing(selectedEntry.snapshot),
+          )}
+        />
       ) : null}
     </div>
   );

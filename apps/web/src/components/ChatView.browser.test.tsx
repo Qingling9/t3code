@@ -536,6 +536,116 @@ it("a rejected send leaves the timeline when a new draft was typed meanwhile", a
   expect(editor.element().textContent).toContain("Next draft");
 });
 
+it.each(["accepted", "rejected", "newer pick"] as const)(
+  "applies a changed permission before sending the next turn and respects the host (%s)",
+  async (outcome) => {
+    const thread = {
+      ...threadWithHistory("permissions-next-turn-" + outcome, 1),
+      runtimeMode: "approval-required" as const,
+    };
+    const target = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    const draftMode = () => useComposerDraftStore.getState().getComposerDraft(target)?.runtimeMode;
+    using _environment = installFakeEnvironment([thread], {
+      acceptCommands: true,
+      holdCommand: (command) => {
+        if (command.type !== "thread.runtime-mode.set") return false;
+        if (outcome === "newer pick")
+          useComposerDraftStore.getState().setRuntimeMode(target, "auto");
+        return outcome === "rejected";
+      },
+    });
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    await page.viewport(1400, 900);
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    await page.getByRole("button", { name: "Permissions: Supervised" }).click();
+    await page.getByRole("menuitemradio", { name: "Full access" }).click();
+    await expect
+      .element(page.getByRole("button", { name: "Permissions: Full access" }))
+      .toBeVisible();
+    await userEvent.click(page.getByTestId("composer-editor"));
+    await userEvent.keyboard("review{Enter}");
+    if (outcome === "rejected") {
+      await vi.waitFor(() =>
+        expect(dispatchedCommands().some((c) => c.type === "thread.runtime-mode.set")).toBe(true),
+      );
+      await rejectPendingCommand("Permission change refused.");
+      await expect.element(page.getByText("Permission change refused.")).toBeVisible();
+      expect(draftMode()).toBe("full-access");
+      expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(
+        dispatchedCommands().filter(
+          (c) => c.type === "thread.runtime-mode.set" || c.type === "message.dispatch",
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          type: "thread.runtime-mode.set",
+          threadId: thread.id,
+          runtimeMode: "full-access",
+        }),
+        expect.objectContaining({ type: "message.dispatch", threadId: thread.id, text: "review" }),
+      ]),
+    );
+    if (outcome === "newer pick") {
+      expect(draftMode()).toBe("auto");
+    } else {
+      // The fake host's authoritative shell stays supervised, as after a remote downgrade.
+      expect(draftMode() ?? null).toBeNull();
+      await expect
+        .element(page.getByRole("button", { name: /Permissions: .*Supervised/ }))
+        .toBeVisible();
+    }
+  },
+);
+
+it("leaves permissions staged when steering the current turn without stopping it", async () => {
+  const history = threadWithHistory("permissions-steer", 1);
+  const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [runningRun] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    followUpBehavior: "steer",
+  });
+  await page.viewport(1400, 900);
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  await page.getByRole("button", { name: "Permissions: Next turn · Full access" }).click();
+  await expect.element(page.getByText(/Changes apply when you send a new turn/)).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Supervised" }).click();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await userEvent.keyboard("continue{Enter}");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: "message.dispatch", deliveryIntent: "steer" }),
+    ),
+  );
+  expect(
+    dispatchedCommands().some(
+      (c) =>
+        c.type === "thread.runtime-mode.set" ||
+        c.type === "thread.stop" ||
+        c.type === "run.interrupt",
+    ),
+  ).toBe(false);
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: Next turn · Supervised" }))
+    .toBeVisible();
+});
+
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };
@@ -1443,6 +1553,12 @@ it("keeps approval input in its own card, including when pressing Enter in the m
   const field = page.getByRole("textbox", { name: "Approval feedback" });
   await expect.element(field).toBeVisible();
   await field.fill("Please narrow the scope");
+  await page.getByRole("button", { name: "Permissions: Next turn · Full access" }).click();
+  await page.getByRole("menuitemradio", { name: "Supervised" }).click();
+  await expect
+    .element(page.getByRole("button", { name: "Permissions: Next turn · Supervised" }))
+    .toBeVisible();
+  expect(dispatchedCommands().some((c) => c.type === "thread.runtime-mode.set")).toBe(false);
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toHaveTextContent("Keep this");
   await userEvent.click(editor);
