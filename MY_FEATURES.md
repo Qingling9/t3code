@@ -173,3 +173,9 @@
 - 侧栏和青凌设置显示 QH 产品版本。悬停查看，右键停留，按 Esc 收起。弹层列出 T3 基础版本、上次成功查到的官方稳定版和检查时间。离线检查失败时保留上次结果并提示失败。
 - 「关于」里的版本仍可点击复制完整构建号。更新通道沿用 `-qh.N` 构建标识。官方版本检查独立于 QH 安装更新，不自动合并官方代码。
 - 入口见 `apps/web/src/custom/CustomBuildStamp.tsx` 和 `QhOfficialNotice.tsx`。
+
+## 16. 迁入对话的打开与续聊
+
+- 仅已在本机完成整批迁移并有对应清单的 Windows QH 生效。按原电脑打开迁入的对话和归档，恢复旧页面和草稿的运行环境。只有清单中记录的对话才会从旧链接跳转，不会复制或发送消息。
+- 本次迁入完成后，QH 在「设置 → 环境」中停用已迁入的来源，保留原配对。需要访问原版时可以手动开启。两份记录此后分别保存。
+- 本机清单由 `apps/desktop/src/ipc/methods/localEnvironment.ts` 读取。界面恢复和对话跳转见 `apps/web/src/custom/qhImportedConversations.ts`、`connection/storage.ts` 和 `routes/_chat.tsx`。

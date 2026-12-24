@@ -1,5 +1,12 @@
 import { Outlet, createFileRoute, redirect } from "@tanstack/react-router";
 
+import {
+  importedDestination,
+  importedView,
+  qhConversationImport,
+} from "../custom/qhImportedConversations";
+import { environmentCatalog } from "../connection/catalog";
+import { appAtomRegistry } from "../rpc/atomRegistry";
 import { ThreadRouteView } from "../components/ThreadRouteView";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
@@ -31,12 +38,37 @@ function ChatRouteLayout() {
 }
 
 export const Route = createFileRoute("/_chat")({
-  beforeLoad: async ({ context, location }) => {
+  beforeLoad: async ({ context, location, params, preload }) => {
     if (
       context.authGateState.status !== "authenticated" &&
       context.authGateState.status !== "hosted-static"
     ) {
       throw redirect({ to: "/pair", replace: true });
+    }
+    // Match only previously imported IDs. Switching the old environment back on in
+    // Settings restores deliberate access to the original copy.
+    if (qhConversationImport && !preload) {
+      const view = importedView(params, location.pathname === "/");
+      if (view) {
+        const { source, threadId } = view;
+        const destination = await importedDestination(
+          qhConversationImport,
+          source,
+          threadId,
+          (id) =>
+            appAtomRegistry.get(environmentCatalog.catalogValueAtom).entries.get(id)?.enabled ===
+            true,
+        );
+        if (destination) {
+          throw redirect({
+            to: "/$environmentId/$threadId",
+            params: { environmentId: destination, threadId },
+            replace: true,
+            hash: location.hash,
+            search: location.search,
+          });
+        }
+      }
     }
     return { appModalPage: isAppModalPage(location.pathname) };
   },

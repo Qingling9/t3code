@@ -1,5 +1,6 @@
 import {
   ConnectionTransientError,
+  RelayConnectionTarget,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -13,6 +14,7 @@ import * as Stream from "effect/Stream";
 import { afterEach, vi } from "vite-plus/test";
 
 import * as ConnectionStorage from "./storage";
+import { importedDestination, prepareImportedViews } from "../custom/qhImportedConversations";
 
 const emptyCatalog = {
   schemaVersion: 1,
@@ -232,4 +234,127 @@ describe("browser GitHub routing permissions", () => {
       expect(yield* second.get(entry)).toBe("off");
     }),
   );
+});
+
+describe("QH conversation import", () => {
+  const home = EnvironmentId.make("home");
+  const source = EnvironmentId.make("old");
+  const remote = EnvironmentId.make("remote");
+  const other = EnvironmentId.make("other");
+  const saved = {
+    ...emptyCatalog,
+    targets: [source, remote, other].map(
+      (environmentId) => new RelayConnectionTarget({ environmentId, label: environmentId }),
+    ),
+    pinnedEnvironmentIds: [remote],
+    disabledEnvironmentIds: [other],
+  };
+  // SHA-256 of "old|copied", in the same format as the local import receipt.
+  const receipt = {
+    version: 1,
+    batch: "b".repeat(32),
+    host: home,
+    routes: [
+      {
+        source,
+        destination: remote,
+        threads: ["5384b52f638684f65d7fc2d2757e17680f9fa280f47946424c6142dd8b3f8f25"],
+      },
+    ],
+  } as const;
+
+  it("keeps saved connections and unrelated settings, and never retires a source without a usable destination", () => {
+    expect(ConnectionStorage.retireImportedSources(saved, receipt)).toEqual({
+      ...saved,
+      disabledEnvironmentIds: [other, source],
+    });
+    const disabled = { ...saved, disabledEnvironmentIds: [remote] };
+    expect(ConnectionStorage.retireImportedSources(disabled, receipt)).toBe(disabled);
+    const missing = { ...saved, targets: saved.targets.slice(0, 1) };
+    expect(ConnectionStorage.retireImportedSources(missing, receipt)).toBe(missing);
+  });
+
+  it("only follows a matching environment and copied ID while the original is switched off", async () => {
+    const off = () => false;
+    expect(await importedDestination(receipt, source, "copied", off)).toBe(remote);
+    expect(await importedDestination(receipt, other, "copied", off)).toBeNull();
+    expect(await importedDestination(receipt, source, "new", off)).toBeNull();
+    expect(await importedDestination(receipt, source, "copied", () => true)).toBeNull();
+    expect(await importedDestination(null, source, "copied", off)).toBeNull();
+  });
+
+  it("moves a draft's actual destination once without rewriting its text, source paths or queued actions", () => {
+    const key = "t3code:composer-drafts:v1";
+    const body = { prompt: "old:copied", attachments: [{ name: "old:file" }] };
+    const draft = {
+      environmentId: source,
+      projectId: "project",
+      logicalProjectKey: "old:C:/work",
+      environmentSelection: "auto",
+      worktreePath: "C:/work",
+    };
+    const entries = new Map([
+      [
+        key,
+        JSON.stringify({
+          version: 9,
+          state: {
+            draftsByThreadKey: { draft: body },
+            draftThreadsByThreadKey: { draft },
+            logicalProjectDraftThreadKeyByLogicalProjectKey: { "old:C:/work": "draft" },
+          },
+        }),
+      ],
+      ["t3code:last-used-project:v1", JSON.stringify("old:project")],
+      ["t3code:thread-triage-outbox", JSON.stringify({ environmentId: source })],
+      [
+        "t3code:closed-views:v2",
+        JSON.stringify({
+          state: { entries: [{ threadRef: { environmentId: source, threadId: "copied" } }] },
+        }),
+      ],
+    ]);
+    const storage = {
+      getItem: (k: string) => entries.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        entries.set(k, v);
+      },
+    };
+    const before = new Map(entries);
+    expect(() =>
+      prepareImportedViews(receipt, {
+        ...storage,
+        setItem: (k, v) => {
+          if (k === "t3code:last-used-project:v1") throw new Error("No space");
+          storage.setItem(k, v);
+        },
+      }),
+    ).toThrow("No space");
+    expect(entries).toEqual(before);
+    prepareImportedViews(receipt, storage);
+    const written = new Map(entries);
+    prepareImportedViews(receipt, storage);
+    expect(entries).toEqual(written);
+    expect(JSON.parse(entries.get(key)!)).toEqual({
+      version: 9,
+      state: {
+        draftsByThreadKey: { draft: body },
+        draftThreadsByThreadKey: {
+          draft: {
+            ...draft,
+            environmentId: remote,
+            logicalProjectKey: "remote:C:/work",
+            environmentSelection: "manual",
+            loadBalancedEnvironmentId: null,
+          },
+        },
+        logicalProjectDraftThreadKeyByLogicalProjectKey: { "remote:C:/work": "draft" },
+      },
+    });
+    expect(entries.get("t3code:last-used-project:v1")).toBe(JSON.stringify("remote:project"));
+    expect(entries.get("t3code:thread-triage-outbox")).toBe(
+      before.get("t3code:thread-triage-outbox"),
+    );
+    expect(entries.get("t3code:closed-views:v2")).toContain('"environmentId":"remote"');
+  });
 });

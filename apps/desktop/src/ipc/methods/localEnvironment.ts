@@ -1,7 +1,9 @@
+import { QhConversationImport } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
+import * as DesktopCustomFrontend from "../../app/DesktopCustomFrontend.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLifecycle from "../../app/DesktopLifecycle.ts";
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
@@ -45,3 +47,37 @@ export const getHostEnvironmentId = makeIpcMethod({
     return contents.trim() || null;
   }),
 });
+
+const decodeQhImport = Schema.decodeEffect(Schema.fromJsonString(QhConversationImport));
+
+// File access happens once during startup, outside the synchronous preload handler.
+export const prepareQhConversationImport = Effect.fn("desktop.ipc.prepareQhConversationImport")(
+  function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+    const files = yield* FileSystem.FileSystem;
+    const load = Effect.gen(function* () {
+      if (!environment.isPackaged || environment.isDevelopment || environment.platform !== "win32")
+        return null;
+      const file = environment.path.join(environment.stateDir, "qh-conversation-import.json");
+      if (!(yield* files.exists(file)) || (yield* files.stat(file)).size > 1_048_576n) return null;
+      const receipt = yield* decodeQhImport(yield* files.readFileString(file));
+      const host = yield* getHostEnvironmentId.handler(undefined);
+      const endpoints = receipt.routes.flatMap((r) => [r.source, r.destination]);
+      if (
+        receipt.host !== host ||
+        !receipt.routes.some((r) => r.destination === host) ||
+        receipt.routes.some((r) => r.threads.length === 0) ||
+        new Set(endpoints).size !== endpoints.length
+      )
+        return null;
+      return receipt;
+    });
+    const receipt = yield* load.pipe(Effect.orElseSucceed(() => null));
+    return makeSyncIpcMethod({
+      channel: IpcChannels.QH_CONVERSATION_IMPORT_CHANNEL,
+      result: Schema.NullOr(QhConversationImport),
+      handler: () => Effect.succeed(frontend.current() === undefined ? receipt : null),
+    });
+  },
+);

@@ -22,6 +22,25 @@ import type {
   DesktopAppActivationResponse,
 } from "./desktopAppActivation.ts";
 
+// Optional local manifest for a completed QH import. Never pass account, server or route credentials.
+export const QhConversationImport = Schema.Struct({
+  version: Schema.Literal(1),
+  batch: Schema.String.check(Schema.isPattern(/^[a-f0-9]{32}$/)),
+  host: EnvironmentId,
+  resume: Schema.optionalKey(
+    Schema.Struct({ source: EnvironmentId, threadId: TrimmedNonEmptyString }),
+  ),
+  routes: Schema.Array(
+    Schema.Struct({
+      source: EnvironmentId,
+      destination: EnvironmentId,
+      // Only a thread whose original environment and ID match a receipt can be redirected.
+      threads: Schema.Array(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
+    }),
+  ),
+});
+export type QhConversationImport = typeof QhConversationImport.Type;
+
 export interface ContextMenuItem<T extends string = string> {
   id: T;
   label: string;
@@ -1185,6 +1204,7 @@ export interface DesktopBridge {
   setLocalEnvironmentEnabled: (enabled: boolean) => Promise<void>;
   /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
+  getQhConversationImport?: () => QhConversationImport | null;
   getLocalEnvironmentBearerToken: () => Promise<string>;
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;

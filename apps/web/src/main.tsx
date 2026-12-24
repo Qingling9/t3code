@@ -1,3 +1,5 @@
+// Resolve the local import before the draft and view stores hydrate.
+import "./custom/qhImportedConversations";
 import "./i18n/initializeI18n";
 import React from "react";
 import ReactDOM from "react-dom/client";

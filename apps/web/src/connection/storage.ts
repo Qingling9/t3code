@@ -48,6 +48,11 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import {
+  completeImport,
+  importApplied,
+  qhConversationImport,
+} from "../custom/qhImportedConversations";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { browserThreadTriageOutboxStore } from "./threadTriageOutboxStore";
 
@@ -758,6 +763,28 @@ const yieldToBrowserTask = Effect.callback<void>((resume) => {
   return Effect.sync(() => port1.close());
 });
 
+// Keep the original registrations, credentials and routes for deliberate use.
+// Never disable a source if its replacement has been removed or switched off.
+export function retireImportedSources(
+  catalog: ConnectionCatalogDocumentType,
+  receipt: NonNullable<typeof qhConversationImport>,
+) {
+  const registered = new Set(catalog.targets.map((target) => target.environmentId));
+  if (
+    !receipt.routes.every(
+      ({ source, destination }) =>
+        registered.has(source) &&
+        (destination === receipt.host ||
+          (registered.has(destination) && !catalog.disabledEnvironmentIds.includes(destination))),
+    )
+  )
+    return catalog;
+  return receipt.routes.reduce(
+    (next, { source }) => setConnectionEnabledInCatalog(next, source, false),
+    catalog,
+  );
+}
+
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const { handle: database } = yield* Effect.acquireRelease(
@@ -765,6 +792,24 @@ export const layer = Layer.effectContext(
       (owned) => owned.close,
     );
     const catalog = yield* makeCatalogStore(makeCatalogBackend(database));
+    const receipt = qhConversationImport;
+    if (receipt && !importApplied(receipt)) {
+      const migrate = Effect.gen(function* () {
+        const saved = yield* catalog.read;
+        if (retireImportedSources(saved, receipt) === saved) return;
+        yield* catalog.update((current) => retireImportedSources(current, receipt));
+        const stored = yield* catalog.readStored;
+        if (receipt.routes.every(({ source }) => stored.disabledEnvironmentIds.includes(source))) {
+          completeImport(receipt);
+        }
+      });
+      yield* migrate.pipe(
+        Effect.catch(() =>
+          Effect.logWarning("QH import deferred until the saved connections are available."),
+        ),
+      );
+    }
+
     const pullRequestRoutingPermissions = makeBrowserPullRequestRoutingPermissions();
     // Remembers each thread row's encoding, so a save only encodes rows that changed.
     const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder({
