@@ -112,7 +112,8 @@
 - `共享与访问`、环境管理、配对与中继沿用官方实现。构建从官方 `.env.example` 提取四个公开连接参数。设备需分别登录或直接配对，登录状态、网络与权限决定可用性。
 - Windows 独立版在仅监听本机时，可以发现已有的 Tailscale Serve 私网 TCP 转发。只有本机尾网 IPv6、转发目标都唯一且能读回同一环境身份时，才向已连接的设备提供这条线路。发现过程不会新建转发、启用公网访问或打开 VPN。客户端沿用官方选路逻辑，备用的私网线路需要两端的 Tailscale 都在线。见 `apps/server/src/environment/DirectEndpoints.ts`。
 - 需要把一组已授权环境接入 QH 客户端时，可在本机直接运行 `青凌harness.exe --qh-connect-linked=本机环境UUID,目标UUID,另一目标UUID`。只允许独立 Windows QH 使用。目标须已通过 T3 正式关联、可达且为完整访问。通过官方「连接以交互」流程逐个核验身份并保存，已有或关闭的连接不会被覆盖。参数不接收网址或配对码，网页和协议链接无法触发此命令。在「设置 → 环境」可关闭或移除连接，对端可在「共享与访问」撤销授权。
-- 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，发布 `qh-v1.0.0-qh.N`、专用 `qh.yml` 和 `Qingling-Harness-1.0.0-qh.N-x64.exe`。原来与官方共用目录的版本需首次独立安装。已有独立更新器可直接升级到 QH 1.0。新桌面更新器仅接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
+- 推送 `custom-*` 标签触发 [Windows 工作流](.github/workflows/custom-windows-release.yml)，以只读仓库权限打包并保存 5 天。正式版本为产品版本加 `-qh.N`，其中 N 是构建序号。先确认该次运行成功、目标提交和 `custom` 一致，再核对下载的构建产物 SHA-256、其中的 `qh.yml`、安装包大小、文件名、目标网址及 SHA-512。
+- 由已获授权的维护者在本机以同一提交和标签 `qh-v<完整版本>` 发布安装包 `Qingling-Harness-<完整版本>-x64.exe` 和专用 `qh.yml`。核对发布资产后标为最新，复查客户端能收到更新。这样无需向工作流提供个人令牌。原来与官方共用目录的版本需首次独立安装。已有独立更新器只接受本仓库 QH 清单、版本专属下载地址和 SHA-512 校验，禁止降级。
 - 实现见 `scripts/build-desktop-artifact.ts`、`apps/desktop/src/app/DesktopEnvironment.ts`、`DesktopCliCommand.ts`、`apps/desktop/src/updates/DesktopUpdates.ts`。本机指定关联环境走 `DesktopClerk.ts` 与 `DesktopWebLinks.ts` 的单独 IPC 消息，客户端实现见 `apps/web/src/custom/qhLinkedClients.ts`。
 
 ## 9. 设置 → QH · 版本与差异
