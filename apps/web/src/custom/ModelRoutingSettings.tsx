@@ -1,13 +1,13 @@
 import { useEffortName } from "./ModelEffortLabel";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MODEL_ROUTING_LIMIT,
   MODEL_ROUTING_RULES_LIMIT,
   MODEL_ROUTING_TIERS,
   type ModelRouting,
   type ModelRoutingCandidate,
-  type ModelSelection,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import { routingEffort, routingModel } from "@t3tools/shared/modelRouting";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, ArrowUpIcon, XIcon } from "lucide-react";

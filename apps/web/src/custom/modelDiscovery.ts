@@ -1,9 +1,6 @@
-import {
-  isProviderAvailable,
-  type ServerProvider,
-  type ServerSettings,
-  type ModelRoutingCandidate,
-} from "@t3tools/contracts";
+import { type ModelRoutingCandidate } from "@t3tools/contracts/model";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
+import { type ServerSettings } from "@t3tools/contracts/settings";
 
 export type CatalogModel = ModelRoutingCandidate & {
   key: string;

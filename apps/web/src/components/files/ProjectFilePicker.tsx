@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -91,7 +92,8 @@ function EmptyProjectFilePicker() {
 function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveProjectTarget }) {
   const { target } = props;
   const files = useWorkspaceFileActions(target.environmentId, target.cwd);
-  const preview = (path: string) => useRightPanelStore.getState().openFile(target.threadRef, path);
+  const preview = (path: string) =>
+    useRightPanelStore.getState().openFile(target.threadRef, projectPanelPath(path));
   const gt = useGT();
   const messages = useMessages();
   const [query, setQuery] = useState("");
@@ -165,7 +167,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
           </span>
         ) : null
       }
-      inputProps={{ placeholder: gt`Search files…` }}
+      inputProps={{ dir: "ltr", placeholder: gt`Search files…` }}
       mode="none"
       items={items.map((item) => item.value)}
       onItemHighlighted={(value) => {

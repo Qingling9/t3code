@@ -1,13 +1,8 @@
-import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type AuthEnvironmentScope,
-  type EditorId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import { AuthOrchestrationOperateScope, type AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EditorId } from "@t3tools/contracts/editor";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -26,6 +21,8 @@ const state = vi.hoisted(() => ({
   openExternal: vi.fn(),
   copy: vi.fn(),
   download: vi.fn(),
+  remote: false,
+  copyFile: vi.fn(),
   pullRequests: [] as ThreadPullRequestLink[],
 }));
 
@@ -82,7 +79,10 @@ vi.mock(import("../state/entities"), async (original) => ({
 }));
 vi.mock(import("../remoteOpen"), async (original) => ({
   ...(await original()),
-  useRemoteOpenResolution: () => ({ state: { mode: "local-exec" }, isResolved: true }) as never,
+  useRemoteOpenResolution: () => ({
+    state: state.remote ? { mode: "remote-unavailable" as const } : { mode: "local-exec" as const },
+    isResolved: true,
+  }),
 }));
 vi.mock(import("../hooks/useLocalStorage"), async (original) => ({
   ...(await original()),
@@ -106,7 +106,11 @@ vi.mock(import("../hooks/useFileMetadata"), async (original) => ({
 }));
 vi.mock(import("./files/useFileDownload"), () => ({
   useFileDownload: () => state.download,
-  supportsDocumentCopies: () => false,
+  supportsDocumentCopies: () => state.remote,
+}));
+vi.mock(import("./files/useFileCopy"), async (original) => ({
+  ...(await original()),
+  useFileCopy: () => (state.remote ? state.copyFile : null),
 }));
 vi.mock(import("../env"), async (original) => ({ ...(await original()), isElectron: true }));
 // Desktop can forward this environment's ports: it runs on another machine.
@@ -146,6 +150,7 @@ vi.mock(import("@t3tools/client-runtime/change-request-links"), async (original)
 }));
 
 import ChatMarkdown from "./ChatMarkdown";
+import { FileLinkOpenerContext } from "./files/fileLinkOpener";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -183,6 +188,8 @@ function setup() {
   state.openExternal.mockReset().mockResolvedValue(undefined);
   state.copy.mockReset().mockResolvedValue(undefined);
   state.download.mockReset();
+  state.remote = false;
+  state.copyFile.mockReset();
   const { openFile } = useRightPanelStore.getState();
   useRightPanelStore.setState({ openFile: state.openFile });
   stack.defer(() => useRightPanelStore.setState({ openFile }));
@@ -196,8 +203,15 @@ function setup() {
   return stack.move();
 }
 
-async function renderMarkdown(text: string) {
-  const screen = await render(<ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />);
+async function renderMarkdown(text: string, openDialog?: () => void) {
+  const content = <ChatMarkdown cwd="/work" threadRef={threadRef} text={text} />;
+  const screen = await render(
+    openDialog ? (
+      <FileLinkOpenerContext value={openDialog}>{content}</FileLinkOpenerContext>
+    ) : (
+      content
+    ),
+  );
   const anchor = () => screen.container.querySelector("a")!;
   return Object.assign(screen, {
     anchor,
@@ -228,7 +242,8 @@ async function setAllowed(allowed: boolean) {
 
 it("opens the document with the default app, with sidebar and reveal still available", async () => {
   using _setup = setup();
-  await using screen = await renderMarkdown("[Readme](docs/readme.md#L12)");
+  const openDialog = vi.fn();
+  await using screen = await renderMarkdown("[Readme](docs/readme.md#L12)", openDialog);
   await act(async () => screen.anchor().click());
   await vi.waitFor(() =>
     expect(state.openEditor).toHaveBeenCalledExactlyOnceWith({
@@ -242,6 +257,13 @@ it("opens the document with the default app, with sidebar and reveal still avail
   await vi.waitFor(() =>
     expect(state.openFile).toHaveBeenCalledWith(threadRef, "docs/readme.md", 12),
   );
+  expect(openDialog).not.toHaveBeenCalled();
+  expect(offeredActions()).toContain("open-preview");
+  state.choose.mockResolvedValue("open-preview");
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(openDialog).toHaveBeenCalledExactlyOnceWith(threadRef, "docs/readme.md", 12),
+  );
   state.choose.mockResolvedValue("reveal");
   await screen.openContextMenu();
   await vi.waitFor(() =>
@@ -250,6 +272,29 @@ it("opens the document with the default app, with sidebar and reveal still avail
       input: { cwd: "/work/docs/readme.md", editor: "file-manager", position: {}, reveal: true },
     }),
   );
+});
+
+it("keeps a remote document's temporary copy separate from copying the file to the clipboard", async () => {
+  using _setup = setup();
+  state.remote = true;
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  await act(async () => screen.anchor().click());
+  expect(state.download).toHaveBeenCalledExactlyOnceWith("/work", expect.any(Promise), "open");
+  await expect(state.download.mock.lastCall![1]).resolves.toBe("/work/docs/readme.md");
+  expect(state.copyFile).not.toHaveBeenCalled();
+  state.choose.mockResolvedValue("copy-file");
+  await screen.openContextMenu();
+  expect(offeredActions()).toContain("copy-file");
+  expect(offeredActions()).toContain("reveal-copy");
+  expect(offeredActions()).not.toContain("reveal");
+  expect(state.copyFile).toHaveBeenCalledExactlyOnceWith("/work", expect.any(Promise));
+  await expect(state.copyFile.mock.lastCall![1]).resolves.toBe("/work/docs/readme.md");
+  expect(state.download).toHaveBeenCalledTimes(1);
+  state.choose.mockResolvedValue("reveal-copy");
+  await screen.openContextMenu();
+  expect(state.download).toHaveBeenLastCalledWith("/work", expect.any(Promise), "reveal");
+  await expect(state.download.mock.lastCall![1]).resolves.toBe("/work/docs/readme.md");
+  expect(state.openEditor).not.toHaveBeenCalled();
 });
 
 it.each(["https://example.com/guide?q=1#help", "https://example.com/photo.png"])(
@@ -400,4 +445,21 @@ it("opens a remote environment's localhost link in the system browser through a 
     expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
   );
   expect(state.openExternal).not.toHaveBeenCalledWith("http://localhost:3000/docs?x=1#top");
+});
+
+it("opens an IPv6 loopback link in the system browser through a forward", async () => {
+  using _setup = setup();
+  await using screen = await renderMarkdown("[Preview](http://[::1]:5173/docs?x=1#top)");
+  expect(screen.anchor().getAttribute("href")).toBe("http://[::1]:5173/docs?x=1#top");
+  const stopNavigation = (event: Event) => event.preventDefault();
+  window.addEventListener("click", stopNavigation);
+  try {
+    await userEvent.click(screen.anchor(), { modifiers: ["ControlOrMeta"] });
+  } finally {
+    window.removeEventListener("click", stopNavigation);
+  }
+  await vi.waitFor(() =>
+    expect(state.openExternal).toHaveBeenCalledWith("http://localhost:45000/docs?x=1#top"),
+  );
+  expect(state.openExternal).not.toHaveBeenCalledWith("http://[::1]:5173/docs?x=1#top");
 });

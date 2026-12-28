@@ -19,7 +19,7 @@ export function qhManifest(
     }).trimEnd();
   const tracked = (path: string) => Boolean(path) && !path.startsWith(".repos/");
   const base = qhUpstreamTag;
-  const upstream = "7d83e0cad934e53da313b1e4e410695d9706669d";
+  const upstream = "54edf6af83e72fefa86c2977afdd762b9075101c";
   try {
     const revision = git("rev-parse", "HEAD");
     // Bind the optional online comparison to this exact public build. Keep it out of the

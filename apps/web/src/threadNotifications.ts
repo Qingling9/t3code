@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { msg, type Msg } from "gt-react";
 import type { QhNotificationMode } from "./custom/qhPendingNotifications";
 

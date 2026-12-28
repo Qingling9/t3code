@@ -1,5 +1,5 @@
 import { minuteTick } from "@t3tools/client-runtime/clock";
-import { QuotaResetStatusResponse } from "@t3tools/contracts";
+import { QuotaResetStatusResponse } from "@t3tools/contracts/usage";
 import type { LimitPool } from "@t3tools/shared/usageLimits";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";

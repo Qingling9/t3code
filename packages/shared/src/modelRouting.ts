@@ -2,9 +2,9 @@ import {
   REASONING_EFFORT_OPTION_IDS,
   type ModelRoutingCandidate,
   type SelectProviderOptionDescriptor,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/model";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
+import { selectableProviderOptionChoices } from "./model.ts";
 
 // A wildcard stands for one version, never for a different family or a preview suffix.
 export function routingModel(models: readonly ServerProviderModel[], pattern: string) {
@@ -41,7 +41,7 @@ export function routingEffort(model: ServerProviderModel) {
   if (!select) return undefined;
   return {
     id: select.id,
-    options: select.options.filter((choice) => !select.promptInjectedValues?.includes(choice.id)),
+    options: selectableProviderOptionChoices(select),
   };
 }
 

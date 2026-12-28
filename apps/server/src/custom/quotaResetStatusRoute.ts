@@ -1,6 +1,6 @@
-import type { QuotaResetAnnouncement, QuotaResetStatusResponse } from "@t3tools/contracts";
+import type { QuotaResetAnnouncement, QuotaResetStatusResponse } from "@t3tools/contracts/usage";
 import * as DateTime from "effect/DateTime";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

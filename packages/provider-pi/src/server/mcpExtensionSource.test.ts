@@ -12,11 +12,10 @@ import {
   PI_T3_COMPACTION_EXTENSION_SOURCE,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
-  PI_T3_MCP_EXTENSION_SOURCE,
   PI_T3_PREPARED_COMPACTION_COMMAND,
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
-import { loadMcpBridge } from "./mcpBridge.testkit.ts";
+import { loadMcpBridge, mcpExtensionScript } from "./mcpBridge.testkit.ts";
 
 type RequestHook = (
   event: { payload: unknown },
@@ -62,13 +61,7 @@ async function loadHooks(
   },
 ) {
   const handlers = new Map<string, unknown>();
-  const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-      "export default async function",
-      "async function",
-    ),
-  );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await mcpExtensionScript.runInNewContext({
     process: {
       env: toolPolicy ? { T3_PI_RUNTIME_MODE: toolPolicy.mode } : {},
       argv,
@@ -140,6 +133,19 @@ describe("Pi orchestration prompt section", () => {
     bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
     await start();
     assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
+    assert.notInclude(sections.t3_code_orchestration, "routingPolicy");
+    for (const modelRouting of ["hint", "quiet"] as const) {
+      const routed = await loadMcpBridge({ modelRouting });
+      await routed.handlers.get("before_agent_start")!(
+        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { ui: { notify: assert.fail } },
+      );
+      assert.include(sections.t3_code_orchestration, "routingPolicy");
+      assert.equal(
+        sections.t3_code_orchestration!.includes("t3_suggest_model"),
+        modelRouting === "hint",
+      );
+    }
   });
 });
 
@@ -608,13 +614,7 @@ describe("Pi tool discovery permissions", () => {
     ) => Promise<{ block: true; reason: string } | undefined>;
     let toolCall: ToolCallHook | undefined;
     let searchPath = "builtin:tool-search";
-    const source = NodeModule.stripTypeScriptTypes(
-      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-        "export default async function",
-        "async function",
-      ),
-    );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await mcpExtensionScript.runInNewContext({
       process: { env: { T3_PI_RUNTIME_MODE: "approval-required" } },
       pi: {
         on: (name: string, handler: ToolCallHook) => {
@@ -684,13 +684,7 @@ describe("Pi tool discovery permissions", () => {
 async function loadRequestHook() {
   const handlers = new Map<string, RequestHook>();
   const commands = new Map<string, CommandHandler>();
-  const source = NodeModule.stripTypeScriptTypes(
-    PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-      "export default async function",
-      "async function",
-    ),
-  );
-  await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+  await mcpExtensionScript.runInNewContext({
     process: { env: {} },
     pi: {
       on: (name: string, handler: RequestHook) => handlers.set(name, handler),
@@ -747,13 +741,7 @@ describe("Pi background compaction", () => {
   const load = async (settings?: Record<string, unknown>) => {
     const handlers = new Map<string, Handler>();
     const commands = new Map<string, CommandHandler>();
-    const source = NodeModule.stripTypeScriptTypes(
-      PI_T3_MCP_EXTENSION_SOURCE.replace(/^import .*;$/gm, "").replace(
-        "export default async function",
-        "async function",
-      ),
-    );
-    await NodeVM.runInNewContext(`${source}\nt3McpExtension(pi)`, {
+    await mcpExtensionScript.runInNewContext({
       process: { env: {} },
       Buffer,
       pi: {

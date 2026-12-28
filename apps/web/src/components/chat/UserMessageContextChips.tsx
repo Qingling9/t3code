@@ -7,9 +7,14 @@ import { documentChipKindForFileName } from "~/pierre-icons";
 import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { ReadOnlySourcePreview } from "../files/AttachmentFilePreview";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { useWorkspaceFileActions } from "~/fileContextMenu";
 import { readThreadShell } from "~/state/entities";
-import { COMPOSER_CONTEXT_KINDS } from "@t3tools/contracts";
+import {
+  COMPOSER_CONTEXT_KINDS,
+  type ComposerContextId,
+  type KnownComposerContextRecord,
+} from "@t3tools/contracts/composerContext";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { fileQuotePreview } from "@t3tools/client-runtime/user-message";
 import { useRenderedAppearance } from "~/hooks/useTheme";
@@ -36,7 +41,6 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { isFileQuoteReviewComment } from "@t3tools/shared/reviewCommentFormat";
 import { MessageCircleIcon, MousePointerClickIcon, PaintbrushIcon } from "lucide-react";
-import type { ComposerContextId, KnownComposerContextRecord } from "@t3tools/contracts";
 import { buildExpandedImagePreview } from "./ExpandedImagePreview";
 import { WorkspaceEntryIcon, WorkspaceEntryTooltip } from "./WorkspaceEntryIcon";
 import { TerminalContextInlineChip } from "./TerminalContextInlineChip";
@@ -145,7 +149,11 @@ function UserMessageMentionChip(props: {
     resolvePathLinkTarget(props.record.path, ctx.workspaceRoot ?? ""),
   );
   const files = useWorkspaceFileActions(ctx.activeThreadEnvironmentId, ctx.workspaceRoot);
+  const openFileLink = use(FileLinkOpenerContext);
   const preview = () => {
+    if (ctx.threadRef) openFileLink(ctx.threadRef, props.record.path, undefined);
+  };
+  const openInSidebar = () => {
     if (ctx.threadRef) useRightPanelStore.getState().openFile(ctx.threadRef, props.record.path);
   };
   return (
@@ -158,7 +166,7 @@ function UserMessageMentionChip(props: {
           aria-label={gt`Preview ${{ name: props.record.path }}`}
           data-markdown-copy={props.copyMarkdown}
           onClick={() => files.open(props.record.path, preview)}
-          onContextMenu={(event) => files.menu(event, props.record.path, preview)}
+          onContextMenu={(event) => files.menu(event, props.record.path, openInSidebar)}
         >
           <WorkspaceEntryIcon
             path={props.record.path}
@@ -270,7 +278,11 @@ function UserMessagePreviewAnnotationDetails(props: {
           </div>
         ) : null}
         <div className="mt-1 flex items-center gap-2 text-secondary-label text-3xs">
-          {targetText ? <span className="truncate">{targetText}</span> : null}
+          {targetText ? (
+            <span dir="auto" className="truncate">
+              {targetText}
+            </span>
+          ) : null}
           {(props.record.styleChanges?.length ?? 0) > 0 ? (
             <span className="inline-flex shrink-0 items-center gap-1">
               <PaintbrushIcon className="size-3" />

@@ -2,7 +2,7 @@ import { useGT, msg, useMessages } from "gt-react";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { compareSemverVersions } from "@t3tools/shared/semver";
-import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import type { UpdateEverythingMachine } from "../components/sidebar/updateEverything.logic";
 import { useCloudLinkState } from "../cloud/cloudLinkState";
 import { APP_VERSION } from "../branding";

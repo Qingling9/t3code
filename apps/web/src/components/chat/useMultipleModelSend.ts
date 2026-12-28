@@ -1,12 +1,9 @@
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
-import {
-  type EnvironmentId,
-  type ModelSelection,
-  type RuntimeMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -101,7 +98,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     createdAt,
     attachmentsPromise,
     usesAttachmentUploads,
-    readFileBlockReason,
+    qhTemporary,
+    readBlockReason,
     buildOutgoingMessageContext,
     isCurrentSend,
     draftChangedDuringPreparation,
@@ -115,7 +113,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly createdAt: string;
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
-    readonly readFileBlockReason: () => string | null;
+    readonly qhTemporary: boolean;
+    readonly readBlockReason: () => string | null;
     readonly buildOutgoingMessageContext: (
       attachmentIds: ReadonlyArray<string>,
     ) => ReturnType<typeof buildMessageContext>;
@@ -137,8 +136,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         throw new Error(
           m(msg("Draft changed while preparing this message. Review it and send again.")),
         );
-      const fileBlockReason = readFileBlockReason();
-      if (fileBlockReason !== null) throw new Error(fileBlockReason);
+      const blockReason = readBlockReason();
+      if (blockReason !== null) throw new Error(blockReason);
       const context = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
@@ -198,6 +197,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   bootstrap: {
                     createThread: {
+                      ...(qhTemporary ? { qhTemporary: true } : {}),
                       projectId: project.id,
                       title,
                       modelSelection: target.selection,

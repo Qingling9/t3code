@@ -5,15 +5,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { environmentThreadShells } from "../state/threads";
 import { useGT } from "gt-react";
 import { useState } from "react";
-import type {
-  EnvironmentId,
-  ModelSelection,
-  ModelSuggestion,
-  OrchestrationV2Subagent,
-  ProviderInstanceId,
-  RunId,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSuggestion } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2Subagent } from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { routingEffort } from "@t3tools/shared/modelRouting";
 import { Button } from "../components/ui/button";
 import { ModelEffortLabel, useEffortName } from "./ModelEffortLabel";

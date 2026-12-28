@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "postinstall": "node scripts/qh-windows-rg.mjs",
     "prepare": "vp config --no-agent",
     "dev": "node scripts/dev-runner.ts dev",
     "profile:startup": "node scripts/profile-startup.mjs",
@@ -74,7 +75,7 @@
     "vite-plus": "catalog:"
   },
   "engines": {
-    "node": "26.14.0"
+    "node": "26.15.1"
   },
   "packageManager": "pnpm@12.26.0"
 }

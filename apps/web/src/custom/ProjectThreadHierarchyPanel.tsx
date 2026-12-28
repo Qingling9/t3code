@@ -6,14 +6,12 @@ import {
   threadRuntimeIsActive,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { type EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   orchestrationV2SubagentDisplayStatus,
-  type EnvironmentId,
   type OrchestrationV2Subagent,
-  type ProjectId,
-  type ScopedProjectRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   BotIcon,
   FolderTreeIcon,

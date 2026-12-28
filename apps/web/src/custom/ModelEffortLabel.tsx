@@ -1,5 +1,6 @@
 import { formatSelectedEffort } from "@t3tools/client-runtime/state/thread-execution";
-import type { ModelSelection, ServerProvider } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useGT } from "gt-react";
 
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";

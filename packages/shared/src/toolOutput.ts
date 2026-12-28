@@ -1,9 +1,9 @@
 import * as Schema from "effect/Schema";
+import { ModelSuggestion } from "@t3tools/contracts/model";
 import {
-  ModelSuggestion,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chatAttachment";
 import * as Predicate from "effect/Predicate";
 
 import {
@@ -52,6 +52,8 @@ interface ResultEnvelope {
 interface CompactToolOutput {
   isError?: true;
   threadId?: string;
+  /** The link a call that wrote to or launched `threadId` returned, which names its environment. */
+  link?: string;
   messageId?: string;
   taskId?: string;
   scheduledTaskId?: string;
@@ -157,6 +159,14 @@ function readEntries<T>(
 
 const decodeModelSuggestion = Schema.decodeUnknownOption(ModelSuggestion);
 
+/** T3 tools whose call writes to, launches or stops one other thread. */
+export const THREAD_ACTION_TOOLS: ReadonlySet<string> = new Set([
+  "t3_thread_send",
+  "t3_thread_send_attachments",
+  "t3_thread_launch",
+  "t3_thread_interrupt",
+]);
+
 export function compactDynamicToolOutput(
   value: unknown,
   toolName?: string | null,
@@ -179,6 +189,13 @@ export function compactDynamicToolOutput(
     if (data.modelSuggestion !== undefined) {
       const decoded = decodeModelSuggestion(data.modelSuggestion);
       if (decoded._tag === "Some") output.modelSuggestion = decoded.value;
+    }
+    if (
+      THREAD_ACTION_TOOLS.has(resolveT3McpToolId(toolName) ?? "") &&
+      typeof data.link === "string" &&
+      data.link.length <= 2048
+    ) {
+      output.link = data.link;
     }
     if (data.status === "rolled_back") output.status = "rolled_back";
     for (const key of ["linkedCount", "unlinkedCount"] as const) {
@@ -264,6 +281,7 @@ export function compactDynamicToolOutput(
   }
   delete output.threads;
   delete output.threadId;
+  delete output.link;
   delete output.status;
   delete output.guides;
   delete output.checks;

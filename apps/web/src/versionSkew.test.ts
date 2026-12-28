@@ -10,6 +10,12 @@ const MISMATCH_HINT =
 describe("versionSkew", () => {
   it("compares QH to its T3 baseline across apps, and build versions within QH", () => {
     const qh = "1.0.0-qh.21";
+    const latest = "1.2.0-qh.26";
+    expect(resolveVersionMismatch("0.1.18", latest)).toBeNull();
+    expect(resolveVersionMismatch(latest, "0.1.18")).toBeNull();
+    expect(resolveVersionMismatch("1.1.2-qh.25", "0.1.18")).not.toBeNull();
+    expect(resolveVersionMismatch("1.1.2-qh.25", latest)).not.toBeNull();
+    expect(resolveVersionMismatch(latest, "1.1.2-qh.25")).toBeNull();
     expect(resolveVersionMismatch("0.1.17", qh)).toBeNull();
     expect(resolveVersionMismatch(qh, "0.1.17")).toBeNull();
     expect(resolveVersionMismatch("0.1.16", qh)).not.toBeNull();

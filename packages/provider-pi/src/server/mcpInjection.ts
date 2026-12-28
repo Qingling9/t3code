@@ -1,4 +1,5 @@
-import { trimUnescapedCliArgEdges } from "@t3tools/contracts";
+import { trimUnescapedCliArgEdges } from "@t3tools/contracts/baseSchemas";
+import { isWindowsRenameLock } from "@t3tools/shared/atomicWrite";
 import { tokenizeCliArgs } from "@t3tools/shared/cliArgs";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -245,7 +246,18 @@ export const materializePiT3McpExtension = Effect.fn("materializePiT3McpExtensio
         const stagingDir = yield* fs.makeTempDirectoryScoped({ directory: cacheDir });
         const staging = `${stagingDir.replace(/\\/g, "/")}/${PI_T3_MCP_EXTENSION_FILENAME}`;
         yield* fs.writeFileString(staging, PI_T3_MCP_EXTENSION_SOURCE);
-        yield* fs.rename(staging, dest).pipe(Effect.retry({ times: 3 }));
+        yield* fs.rename(staging, dest).pipe(
+          Effect.retry({ times: 3 }),
+          // A reader may hold the copy another concurrent launch already installed on Windows.
+          Effect.catchIf(isWindowsRenameLock, (error) =>
+            fs.readFileString(dest).pipe(
+              Effect.orElseSucceed(() => ""),
+              Effect.flatMap((text) =>
+                text === PI_T3_MCP_EXTENSION_SOURCE ? Effect.void : Effect.fail(error),
+              ),
+            ),
+          ),
+        );
       }),
     );
   }

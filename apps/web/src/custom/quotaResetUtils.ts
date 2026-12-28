@@ -1,4 +1,4 @@
-import type { QuotaResetAnnouncement, QuotaResetStatusResponse } from "@t3tools/contracts";
+import type { QuotaResetAnnouncement, QuotaResetStatusResponse } from "@t3tools/contracts/usage";
 import type { LimitAccount, LimitPool } from "@t3tools/shared/usageLimits";
 
 export type { QuotaResetAnnouncement, QuotaResetStatusResponse };

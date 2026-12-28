@@ -11,8 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  QH_UPSTREAM_TAG: v0.1.17
-  QH_PRODUCT_VERSION: "1.1.2"
+  QH_UPSTREAM_TAG: v0.1.18
+  QH_PRODUCT_VERSION: "1.2.0"
 
 permissions:
   contents: write
@@ -34,14 +34,14 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
           git fetch --no-tags --depth=1 https://github.com/pingdotgg/t3code.git "refs/tags/$QH_UPSTREAM_TAG:refs/tags/$QH_UPSTREAM_TAG"
-          test "$(git rev-parse "$QH_UPSTREAM_TAG^{commit}")" = 7d83e0cad934e53da313b1e4e410695d9706669d
+          test "$(git rev-parse "$QH_UPSTREAM_TAG^{commit}")" = 54edf6af83e72fefa86c2977afdd762b9075101c
           git sparse-checkout set --no-cone '/*' '!/.repos/'
           git -c checkout.workers=0 checkout --detach "$GITHUB_SHA"
 
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
         with:
-          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+          install-args: --filter=t3... --filter=@t3tools/web... --filter=@t3tools/desktop... --filter=@t3tools/scripts...
 
       - name: Cache resource monitor
         id: resource_monitor_cache

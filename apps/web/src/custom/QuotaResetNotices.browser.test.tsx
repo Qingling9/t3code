@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { UsageResetCreditsSummary } from "./UsageResetCreditsSummary";

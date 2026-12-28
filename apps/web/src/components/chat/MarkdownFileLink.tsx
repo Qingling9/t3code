@@ -8,7 +8,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ContextMenuSource, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 import { canOpenDocumentByDefault } from "@t3tools/shared/fileLinks";
 import { memo, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { useGT, useMessages } from "gt-react";
@@ -43,7 +45,6 @@ interface MarkdownFileLinkProps {
   isAppBundle?: boolean;
   workspaceRelativePath: string | null;
   panelPath: string | null;
-  line?: number | undefined;
   label: string;
   /** Whether read aloud says this chip's file, rather than passing over it. */
   spoken: boolean;
@@ -52,8 +53,9 @@ interface MarkdownFileLinkProps {
   threadRef?: ScopedThreadRef | undefined;
   onOpen?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   onOpenDefault?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
-  onCopyFile?: ((action: "open" | "reveal") => void) | undefined;
-  onOpenInPanel: (panelPath: string, line: number | undefined) => void;
+  onPresentCopy?: ((action: "open" | "reveal") => void) | undefined;
+  canOpenDialog: boolean;
+  onOpenInPanel: (panelPath: string, isDirectory: boolean, sidebar: boolean) => void;
   /** Opens the file in the thread's diff, or null when no turn changed it. */
   resolveOpenInDiff?: (() => (() => void) | null) | undefined;
   resolveDragPath: () => Promise<string>;
@@ -64,6 +66,7 @@ interface MarkdownFileLinkProps {
   onReveal?: (() => Promise<AtomCommandResult<unknown, unknown>>) | undefined;
   revealLabel?: string | undefined;
   onDownload?: (() => void) | undefined;
+  onCopyFile?: (() => void) | undefined;
   /** A link's own label. When set, it renders as an ordinary text link instead of a chip. */
   children?: ReactNode;
 }
@@ -78,7 +81,6 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   isAppBundle = false,
   workspaceRelativePath,
   panelPath,
-  line,
   label,
   spoken,
   copyMarkdown,
@@ -86,7 +88,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   threadRef,
   onOpen,
   onOpenDefault,
-  onCopyFile,
+  onPresentCopy,
+  canOpenDialog,
   onOpenInPanel,
   resolveOpenInDiff,
   openInEditorMenuLabel,
@@ -95,6 +98,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   onReveal,
   revealLabel,
   onDownload,
+  onCopyFile,
   resolveCopyPaths,
   resolveDragPath,
   children,
@@ -104,7 +108,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const nativeDrag = useNativeFileDrag(environmentId, resolveDragPath);
   const isDirectory = useFileMetadata(environmentId, iconPath)?.kind === "directory";
   const canUseDefault = isDirectory || canOpenDocumentByDefault(iconPath);
-  const copyFile = isDirectory ? undefined : onCopyFile;
+  const presentCopy = isDirectory ? undefined : onPresentCopy;
   const handleOpenInEditor = (open = onOpen) => {
     if (!open) {
       return;
@@ -143,9 +147,9 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     })();
   };
 
-  const handleOpenInFilePreview = () => {
+  const handleOpenInFilePreview = (sidebar = false) => {
     if (threadRef && panelPath) {
-      onOpenInPanel(panelPath, line);
+      onOpenInPanel(panelPath, isDirectory, sidebar);
       return;
     }
     if (onOpenMedia) {
@@ -274,51 +278,55 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
     try {
       const copyItems = markdownFileCopyMenuItems({ targetPath, workspaceRelativePath }, m);
       const openInDiff = resolveOpenInDiff?.() ?? null;
-      const clicked = await api.contextMenu.show(
-        [
-          ...(canUseDefault && (onOpenDefault || copyFile)
-            ? ([
-                {
-                  id: "system-open",
-                  label: copyFile ? gt`Open a local copy` : gt`Open with default app`,
-                },
-              ] as const)
-            : []),
-          ...(canOpenInPanel && !isDirectory
-            ? ([{ id: "open-in-sidebar", label: gt`Open in sidebar` }] as const)
-            : []),
-          ...(copyFile
-            ? ([{ id: "reveal-copy", label: gt`Show a copy in File Explorer` }] as const)
-            : []),
-          ...(onOpenMedia ? ([{ id: "preview-media", label: gt`Preview media` }] as const) : []),
-          ...(openInDiff ? ([{ id: "open-in-diff", label: gt`Open diff` }] as const) : []),
-          ...(onOpen ? ([{ id: "open", label: openInEditorMenuLabel }] as const) : []),
-          ...(onOpenInBrowser
-            ? ([{ id: "open-in-browser", label: gt`Open in integrated browser` }] as const)
-            : []),
-          ...(onReveal && revealLabel ? ([{ id: "reveal", label: revealLabel }] as const) : []),
-          ...(onDownload && !isDirectory
-            ? ([
-                { id: "download", label: gt({ context: "verb, saves a file" })`Download` },
-              ] as const)
-            : []),
-          ...copyItems.map(({ id, label }) => ({ id, label })),
-        ] as const,
-        position,
-        source,
-      );
+      // Each action is optional. Keep the menu an array instead of inferring every possible tuple.
+      type FileAction =
+        | "system-open"
+        | "open-in-sidebar"
+        | "open-preview"
+        | "reveal-copy"
+        | "preview-media"
+        | "open-in-diff"
+        | "open"
+        | "open-in-browser"
+        | "reveal"
+        | "download"
+        | "copy-file"
+        | (typeof copyItems)[number]["id"];
+      const items: ContextMenuItem<FileAction>[] = [];
+      if (canUseDefault && (onOpenDefault || presentCopy)) {
+        items.push({
+          id: "system-open",
+          label: presentCopy ? gt`Open a local copy` : gt`Open with default app`,
+        });
+      }
+      if (canOpenInPanel && !isDirectory) {
+        items.push({ id: "open-in-sidebar", label: gt`Open in sidebar` });
+        if (canOpenDialog) items.push({ id: "open-preview", label: gt`Open preview` });
+      }
+      if (presentCopy) items.push({ id: "reveal-copy", label: gt`Show a copy in File Explorer` });
+      if (onOpenMedia) items.push({ id: "preview-media", label: gt`Preview media` });
+      if (openInDiff) items.push({ id: "open-in-diff", label: gt`Open diff` });
+      if (onOpen) items.push({ id: "open", label: openInEditorMenuLabel });
+      if (onOpenInBrowser)
+        items.push({ id: "open-in-browser", label: gt`Open in integrated browser` });
+      if (onReveal && revealLabel) items.push({ id: "reveal", label: revealLabel });
+      if (onDownload && !isDirectory)
+        items.push({ id: "download", label: gt({ context: "verb, saves a file" })`Download` });
+      if (onCopyFile && !isDirectory) items.push({ id: "copy-file", label: gt`Copy file` });
+      for (const { id, label } of copyItems) items.push({ id, label });
+      const clicked = await api.contextMenu.show(items, position, source);
 
       if (clicked === "system-open" && canUseDefault) {
-        if (copyFile) copyFile("open");
+        if (presentCopy) presentCopy("open");
         else if (onOpenDefault) handleOpenInEditor(onOpenDefault);
         return;
       }
-      if (clicked === "open-in-sidebar") {
-        handleOpenInFilePreview();
+      if (clicked === "open-in-sidebar" || clicked === "open-preview") {
+        handleOpenInFilePreview(clicked === "open-in-sidebar");
         return;
       }
       if (clicked === "reveal-copy") {
-        copyFile?.("reveal");
+        presentCopy?.("reveal");
         return;
       }
       if (clicked === "preview-media") {
@@ -343,6 +351,10 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       }
       if (clicked === "download") {
         onDownload?.();
+        return;
+      }
+      if (clicked === "copy-file") {
+        onCopyFile?.();
         return;
       }
       if (clicked === "copy-relative" || clicked === "copy-full") {
@@ -380,7 +392,7 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
   const canOpenInPanel = threadRef !== undefined && Boolean(panelPath);
   const hasPrimaryAction =
     !!onOpenDefault ||
-    !!copyFile ||
+    !!presentCopy ||
     hasMarkdownFilePrimaryAction({
       canOpenInEditor,
       canOpenInBrowser,
@@ -400,8 +412,8 @@ export const MarkdownFileLink = memo(function MarkdownFileLink({
       handleOpenInEditor();
       return;
     }
-    if (copyFile) {
-      copyFile(canUseDefault ? "open" : "reveal");
+    if (presentCopy) {
+      presentCopy(canUseDefault ? "open" : "reveal");
       return;
     }
     if (onOpenDefault && canUseDefault) {
@@ -522,7 +534,6 @@ function areMarkdownFileLinkPropsEqual(
     previous.environmentId === next.environmentId &&
     previous.workspaceRelativePath === next.workspaceRelativePath &&
     previous.panelPath === next.panelPath &&
-    previous.line === next.line &&
     previous.label === next.label &&
     previous.spoken === next.spoken &&
     previous.copyMarkdown === next.copyMarkdown &&
@@ -531,7 +542,8 @@ function areMarkdownFileLinkPropsEqual(
     previous.isAppBundle === next.isAppBundle &&
     previous.onOpen === next.onOpen &&
     previous.onOpenDefault === next.onOpenDefault &&
-    previous.onCopyFile === next.onCopyFile &&
+    previous.onPresentCopy === next.onPresentCopy &&
+    previous.canOpenDialog === next.canOpenDialog &&
     previous.onOpenInPanel === next.onOpenInPanel &&
     previous.resolveOpenInDiff === next.resolveOpenInDiff &&
     previous.openInEditorMenuLabel === next.openInEditorMenuLabel &&
@@ -542,6 +554,7 @@ function areMarkdownFileLinkPropsEqual(
     previous.resolveDragPath === next.resolveDragPath &&
     previous.revealLabel === next.revealLabel &&
     previous.onDownload === next.onDownload &&
+    previous.onCopyFile === next.onCopyFile &&
     previous.children === next.children
   );
 }

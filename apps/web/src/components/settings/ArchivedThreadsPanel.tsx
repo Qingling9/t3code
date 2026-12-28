@@ -1,5 +1,6 @@
+import { foldSearchText } from "@t3tools/shared/path";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import type { ContextMenuSource } from "@t3tools/contracts";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
 import { settingsScopeEnvironmentLabels } from "./settingsScopeAxis";
@@ -24,6 +25,7 @@ import { useThreadActions } from "../../hooks/useThreadActions";
 import { readLocalApi } from "../../localApi";
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { RelativeTime } from "../RelativeTime";
+import { QhTemporaryThreadControl } from "../../custom/QhTemporaryThreadControl";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { stackedThreadToast, toastManager } from "../ui/toast";
@@ -214,9 +216,9 @@ export function ArchivedThreadsPanel() {
   })();
 
   const filteredGroups = (() => {
-    const query = searchQuery.trim().toLocaleLowerCase();
+    const query = foldSearchText(searchQuery.trim());
     const foldedQuery = foldSearchQuery(searchQuery);
-    const matches = (text: string) => text.toLocaleLowerCase().includes(query);
+    const matches = (text: string) => foldSearchText(text).includes(query);
     const filtered = [];
     let firstRow = 0;
     for (const group of archivedGroups) {
@@ -343,9 +345,23 @@ export function ArchivedThreadsPanel() {
             contextMenuSourceOf(event),
           );
         }}
-        title={<span dir={textDirection(thread.title)}>{thread.title}</span>}
+        title={
+          <>
+            {thread.qhTemporarySince != null ? (
+              <span className="me-1.5 inline-flex rounded-md bg-warning/15 px-1.5 py-0.5 text-xs font-medium text-warning-foreground">
+                {gt`Temporary`}
+              </span>
+            ) : null}
+            <span dir={textDirection(thread.title)}>{thread.title}</span>
+          </>
+        }
         description={
           <span className={hasMultipleEnvironments ? "block truncate" : undefined}>
+            {thread.qhTemporarySince != null ? (
+              <span className="block whitespace-normal text-warning-foreground">
+                {gt`Permanently deleted after 7 days in the archive without messages.`}
+              </span>
+            ) : null}
             {hasMultipleEnvironments ? `${thread.environmentLabel} · ` : null}
             <T>
               Archived{" "}
@@ -361,6 +377,14 @@ export function ArchivedThreadsPanel() {
         }
         control={
           <div className="flex shrink-0 items-center gap-2">
+            {thread.qhTemporarySince != null ? (
+              <QhTemporaryThreadControl
+                threadRef={scopeThreadRef(thread.environmentId, thread.id)}
+                temporary
+                disabled={pendingKeys.has(threadKey)}
+                archiveRow={{ title: thread.title, refresh: refreshArchivedThreads }}
+              />
+            ) : null}
             {ARCHIVE_ACTIONS.map(({ action, label, threadLabel, Icon }) => (
               <SharedTooltipTrigger
                 key={action}

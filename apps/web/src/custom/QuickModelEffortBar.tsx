@@ -3,14 +3,11 @@ import {
   serviceTierSpeed,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
-import type {
-  ModelSelection,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderOptionSelection,
-  ScopedThreadRef,
-  ServerProvider,
-} from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { msg, useGT, useMessages } from "gt-react";

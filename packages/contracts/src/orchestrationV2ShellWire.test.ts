@@ -500,6 +500,30 @@ describe("compact shell wire codec", () => {
     expect(() => decodeHttp(badIdsWire)).toThrow();
   });
 
+  it("distinguishes a legacy shell, a temporary thread, and cancellation through compact wire and patches", () => {
+    const snapshot: OrchestrationV2ShellHttpSnapshot = {
+      schemaVersion: 1,
+      snapshotSequence: 9,
+      projects: [makeProjectShell(projectA)],
+      threads: [
+        makeFullThreadShell("legacy"),
+        makeFullThreadShell("cancelled", { qhTemporarySince: null }),
+      ],
+      archivedThreads: [makeFullThreadShell("temporary", { qhTemporarySince: t0, archivedAt: t1 })],
+    };
+    const wire = JSON.parse(
+      JSON.stringify(encodeHttp({ ...snapshot, compactShell: true, idTable: true })),
+    );
+    const decoded = decodeHttp(wire);
+    expect(decoded.threads[0]).not.toHaveProperty("qhTemporarySince");
+    expect(decoded.threads[1]?.qhTemporarySince).toBeNull();
+    expect(decoded.archivedThreads[0]?.qhTemporarySince).toEqual(t0);
+    expect(decodePatch({ qhTemporarySince: DateTime.formatIso(t0) })).toEqual({
+      qhTemporarySince: t0,
+    });
+    expect(decodePatch({ qhTemporarySince: null })).toEqual({ qhTemporarySince: null });
+  });
+
   it("preserves runningSubagentCount (omitted, explicit 0, and > 0) in compact snapshots and sparse patches", () => {
     const omitted = makeFullThreadShell("thread:subagents-omitted");
     const explicitZero = makeFullThreadShell("thread:subagents-zero", {

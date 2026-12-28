@@ -1,13 +1,11 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   DEFAULT_PROVIDER_INTERACTION_MODE,
   DEFAULT_RUNTIME_MODE,
-  type EnvironmentId,
-  type ModelSelection,
-  type ProjectId,
   type ProviderInteractionMode,
   type RuntimeMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 
 import { isTransportConnectionErrorMessage } from "../errors/transport.ts";
@@ -87,6 +85,8 @@ export interface PendingThreadCreationInput {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly createdAt: string;
+  /** Draft display only. The environment assigns the actual opt-in time at creation. */
+  readonly qhTemporarySince?: string | null;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
@@ -135,6 +135,9 @@ export function pendingThreadCreationShell(
     createdAt: timestamp,
     updatedAt: timestamp,
     archivedAt: null,
+    ...(input.qhTemporarySince == null
+      ? {}
+      : { qhTemporarySince: DateTime.makeUnsafe(input.qhTemporarySince) }),
     settledOverride: null,
     settledAt: null,
     unsettledAt: null,

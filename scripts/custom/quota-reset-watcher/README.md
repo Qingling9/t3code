@@ -10,6 +10,7 @@
 - **Gemini / Antigravity**：`https://gemini-resets.com/api/v1/status`（追踪 `@_mohansolo` 等团队账号）
 
 监测三类状态变化：
+
 1. `latest_reset`：已落地的常规重置 / 全量重置 / 备用重置额度（Banked Reset）
 2. `scheduled_reset`：官方明确预告的定时重置
 3. `active_watch`：负责人发出的高概率重置暗示
@@ -21,6 +22,7 @@
 - `install-task.ps1`：一键注册 / 卸载 Windows 定时任务（默认每 3 小时 + 登录/解锁补检）
 
 运行时状态与日志存放在仓库之外，避免污染 git 工作区：
+
 - 状态文件：`%LOCALAPPDATA%\QinglingQuotaWatcher\state.json`
 - 运行日志：`%LOCALAPPDATA%\QinglingQuotaWatcher\watcher.log`
 

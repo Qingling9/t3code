@@ -1,4 +1,5 @@
-import type { EnvironmentId, QhConversationImport } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { QhConversationImport } from "@t3tools/contracts/ipc";
 
 // Only the packaged desktop can supply a local receipt. One batch represents a completed
 // copy of all projects from its source environments, never a live alias between servers.

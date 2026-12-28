@@ -2,12 +2,12 @@ import {
   EnvironmentId,
   MessageId,
   NodeId,
-  ProviderDriverKind,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -18,6 +18,7 @@ import {
   workingDurationShownMs,
 } from "./models.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
+import { applyShellStreamThreadPatch } from "./shellReducer.ts";
 import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
 import { isThreadWorking } from "./threadInbox.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
@@ -25,6 +26,18 @@ import { derivePendingThreadRequests } from "./threadRequests.ts";
 const environmentId = EnvironmentId.make("environment-v2");
 
 describe("V2 client presentation", () => {
+  it("presents server opt-in as ISO time until a patch explicitly clears it", () => {
+    const since = DateTime.makeUnsafe("2026-12-28T06:00:00.000Z");
+    const temporary = applyShellStreamThreadPatch(v2ThreadShell, { qhTemporarySince: since });
+    const renamed = applyShellStreamThreadPatch(temporary, { title: "Renamed" });
+    expect(presentThreadShell(environmentId, renamed).qhTemporarySince).toBe(
+      DateTime.formatIso(since),
+    );
+    const cancelled = applyShellStreamThreadPatch(renamed, { qhTemporarySince: null });
+    expect(presentThreadShell(environmentId, cancelled).qhTemporarySince).toBeNull();
+    expect(presentThreadShell(environmentId, v2ThreadShell).qhTemporarySince).toBeUndefined();
+  });
+
   it("changes the shown working duration exactly when its label changes", () => {
     let changes = 0;
     for (let ms = -1_000; ms <= 2 * 60 * 60 * 1_000; ms += 250) {

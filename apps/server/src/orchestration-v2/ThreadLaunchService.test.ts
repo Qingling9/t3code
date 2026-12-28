@@ -1,14 +1,9 @@
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import {
-  CommandId,
-  MessageId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -21,8 +16,15 @@ import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import {
+  makeMessage,
+  makeThread,
+  messageUpdatedEvent,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
 import * as ServerConfig from "../config.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -38,6 +40,8 @@ import {
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import { ProjectionStoreV2, threadShellFromProjection } from "./ProjectionStore.ts";
+import * as ThreadMessageIntake from "./ThreadMessageIntake.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -360,6 +364,306 @@ it.live(
     ),
 );
 
+const day = 24 * 60 * 60 * 1000;
+
+// Jump over days of inactivity without waking the fixture's background polling loops.
+function expiryFixture() {
+  let now = Date.parse("2026-01-01T00:00:00.000Z");
+  const clock: Clock.Clock = {
+    currentTimeMillisUnsafe: () => now,
+    currentTimeMillis: Effect.sync(() => now),
+    currentTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+    currentTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+    monotonicTimeNanosUnsafe: () => BigInt(now) * 1_000_000n,
+    monotonicTimeNanos: Effect.sync(() => BigInt(now) * 1_000_000n),
+    sleep: () => Effect.never,
+  };
+  return {
+    advance: (ms: number) => {
+      now += ms;
+    },
+    layer: makeLaunchFixture({ workspaceRoot: process.cwd() }).layer,
+    clock,
+  };
+}
+
+// Archiving enqueues terminal cleanup. A pending effect independently blocks automatic deletion.
+const finishArchiveEffects = Effect.gen(function* () {
+  const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const workerId = "expiry-test";
+  while (true) {
+    const pending = yield* outbox.claimNext({ workerId });
+    if (Option.isNone(pending)) return;
+    assert.equal(pending.value.request.type, "terminal.cleanup");
+    yield* outbox.succeed({ workerId, effectId: pending.value.id });
+  }
+});
+
+it.effect("keeps temporary thread expiry bound to the current opt-in and archive", () => {
+  const { advance, layer, clock } = expiryFixture();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const request = {
+      ...launchInput({ command: "temporary:new", thread: "temporary:thread" }),
+      qhTemporary: true,
+    };
+    const { threadId, projection } = yield* launches.launch(request);
+    const since = projection.thread.createdAt;
+    const active = { since, archivedAt: null };
+    const toggle = (id: string, qhTemporary: boolean) =>
+      threads.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(id),
+        threadId,
+        qhTemporary,
+      });
+    const shell = threads.getThreadShell(threadId);
+    assert.deepEqual(threadShellFromProjection(projection).qhTemporarySince, since);
+    assert.deepEqual((yield* shell)?.qhTemporarySince, since);
+    advance(day / 24);
+    assert.isEmpty((yield* toggle("temporary:again", true)).storedEvents);
+    assert.deepEqual((yield* shell)?.qhTemporarySince, since);
+
+    const archive = {
+      type: "thread.archive",
+      commandId: CommandId.make("temporary:early"),
+      threadId,
+      qhExpiryGuard: active,
+    } as const;
+    assert.isEmpty((yield* threads.dispatch(archive)).storedEvents);
+    advance(day);
+    yield* toggle("temporary:cancel", false);
+    assert.isNull((yield* shell)?.qhTemporarySince);
+    assert.isEmpty(
+      (yield* threads.dispatch({ ...archive, commandId: CommandId.make("temporary:cancelled") }))
+        .storedEvents,
+    );
+    yield* toggle("temporary:restart", true);
+    const restarted = yield* DateTime.now;
+    assert.deepEqual((yield* shell)?.qhTemporarySince, restarted);
+    advance(day);
+    assert.isEmpty(
+      (yield* threads.dispatch({ ...archive, commandId: CommandId.make("temporary:stale") }))
+        .storedEvents,
+    );
+    const current = {
+      ...archive,
+      commandId: CommandId.make("temporary:due"),
+      qhExpiryGuard: { since: restarted, archivedAt: null },
+    };
+    const refusal = yield* ThreadMessageIntake.dispatchCommand(current, {
+      managesProviders: true,
+    }).pipe(Effect.provide(DocumentText.layer), Effect.flip);
+    assert.propertyVal(refusal, "_tag", "OrchestratorDispatchError");
+    assert.isNull((yield* shell)?.archivedAt);
+    const archivedAt = yield* DateTime.now;
+    // Host offline when the inactivity interval expired. Only archivedAt is backdated.
+    advance(3 * day);
+    const resumed = yield* threads.dispatch(current);
+    assert.deepEqual((yield* shell)?.archivedAt, archivedAt);
+    assert.deepEqual((yield* shell)?.updatedAt, yield* DateTime.now);
+    assert.deepEqual(resumed.storedEvents[0]?.event.occurredAt, yield* DateTime.now);
+    yield* finishArchiveEffects;
+    advance(4 * day);
+    yield* threads.dispatch({
+      type: "thread.unarchive",
+      commandId: CommandId.make("temporary:restore"),
+      threadId,
+    });
+    assert.deepEqual((yield* shell)?.qhTemporarySince, yield* DateTime.now);
+    const staleDelete = yield* threads.dispatch({
+      type: "thread.delete",
+      commandId: CommandId.make("temporary:stale-delete"),
+      threadId,
+      qhExpiryGuard: { since: restarted, archivedAt },
+    });
+    assert.isEmpty(staleDelete.storedEvents);
+    assert.isNull((yield* shell)?.archivedAt);
+    assert.isNull((yield* launches.launch(request)).projection.thread.archivedAt);
+    yield* toggle("temporary:keep", false);
+    assert.isNull((yield* launches.launch(request)).projection.thread.qhTemporarySince);
+  }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+});
+
+it.effect("deletes only an opted-in temporary thread after seven full days archived", () => {
+  const { advance, layer, clock } = expiryFixture();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId } = yield* launches.launch(
+      launchInput({ command: "expiry:new", thread: "expiry:thread" }),
+    );
+    const shell = threads.getThreadShell(threadId);
+    assert.isUndefined((yield* shell)?.qhTemporarySince);
+    yield* launches.launch({
+      ...launchInput({ command: "expiry:reuse" }),
+      threadId,
+      reuseExistingThread: true,
+      qhTemporary: true,
+    });
+    assert.isUndefined((yield* shell)?.qhTemporarySince);
+    advance(day);
+    yield* threads.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("expiry:opt-in"),
+      threadId,
+      qhTemporary: true,
+    });
+    const since = yield* DateTime.now;
+    advance(day - 1);
+    const archive = {
+      type: "thread.archive",
+      threadId,
+      qhExpiryGuard: { since, archivedAt: null },
+    } as const;
+    assert.isEmpty(
+      (yield* threads.dispatch({ ...archive, commandId: CommandId.make("expiry:early") }))
+        .storedEvents,
+    );
+    advance(1);
+    yield* threads.dispatch({ ...archive, commandId: CommandId.make("expiry:archive") });
+    const archivedAt = yield* DateTime.now;
+    assert.deepEqual((yield* shell)?.archivedAt, archivedAt);
+    const remove = {
+      type: "thread.delete",
+      threadId,
+      qhExpiryGuard: { since, archivedAt },
+    } as const;
+    yield* finishArchiveEffects;
+    advance(7 * day - 1);
+    assert.isEmpty(
+      (yield* threads.dispatch({ ...remove, commandId: CommandId.make("expiry:too-soon") }))
+        .storedEvents,
+    );
+    advance(1);
+    const result = yield* threads.dispatch({
+      ...remove,
+      commandId: CommandId.make("expiry:delete"),
+    });
+    assert.isTrue(result.storedEvents.some(({ event }) => event.type === "thread.deleted"));
+  }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+});
+
+it.effect("never cascades a temporary thread expiry into a side chat", () => {
+  const { advance, layer, clock } = expiryFixture();
+  return Effect.gen(function* () {
+    const launches = yield* ThreadLaunch.ThreadLaunchService;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const { threadId } = yield* launches.launch({
+      ...launchInput({ command: "cascade:new", thread: "cascade:parent" }),
+      qhTemporary: true,
+    });
+    const since = yield* DateTime.now;
+    const targetThreadId = ThreadId.make("cascade:side-chat");
+    yield* threads.dispatch({
+      type: "thread.fork",
+      commandId: CommandId.make("cascade:fork"),
+      sourceThreadId: threadId,
+      targetThreadId,
+      sourcePoint: { type: "latest_stable" },
+      sideChat: true,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const parent = threads.getThreadShell(threadId);
+    const child = threads.getThreadShell(targetThreadId);
+    assert.isUndefined((yield* child)?.qhTemporarySince);
+    advance(2 * day);
+    const skipped = yield* threads.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("cascade:auto"),
+      threadId,
+      qhExpiryGuard: { since, archivedAt: null },
+    });
+    assert.isEmpty(skipped.storedEvents);
+    assert.isNull((yield* parent)?.archivedAt);
+    assert.isNull((yield* child)?.archivedAt);
+    yield* threads.dispatch({
+      type: "thread.archive",
+      commandId: CommandId.make("cascade:manual"),
+      threadId,
+    });
+    const archivedAt = yield* DateTime.now;
+    assert.deepEqual((yield* child)?.archivedAt, archivedAt);
+    yield* finishArchiveEffects;
+    advance(8 * day);
+    const kept = yield* threads.dispatch({
+      type: "thread.delete",
+      commandId: CommandId.make("cascade:skip-delete"),
+      threadId,
+      qhExpiryGuard: { since, archivedAt },
+    });
+    assert.isEmpty(kept.storedEvents);
+    assert.deepEqual((yield* parent)?.archivedAt, archivedAt);
+    assert.deepEqual((yield* child)?.archivedAt, archivedAt);
+  }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+});
+
+it.effect("only untouched internal subagents can follow a temporary thread deletion", () => {
+  const { advance, layer, clock } = expiryFixture();
+  return Effect.gen(function* () {
+    const store = yield* ProjectionStoreV2;
+    const threads = yield* ThreadManagement.ThreadManagementService;
+    const since = yield* DateTime.now;
+    const cases = ["cancelled", "user", "user-message", "internal"];
+    for (const key of cases) {
+      const parent = ThreadId.make(`parent:${key}`);
+      const child = ThreadId.make(`child:${key}`);
+      yield* store.apply(
+        threadCreatedEvent(
+          `create:${parent}`,
+          makeThread(parent, since, {
+            qhTemporarySince: since,
+            archivedAt: since,
+          }),
+        ),
+      );
+      yield* store.apply(
+        threadCreatedEvent(
+          `create:${child}`,
+          makeThread(child, since, {
+            lineage: {
+              parentThreadId: parent,
+              rootThreadId: parent,
+              relationshipToParent: "subagent",
+            },
+            createdBy: key === "user" ? "user" : "agent",
+            creationSource: "mcp",
+            ...(key === "cancelled" ? { qhTemporarySince: null } : {}),
+          }),
+        ),
+      );
+      if (key === "user-message" || key === "internal") {
+        yield* store.apply(
+          messageUpdatedEvent(
+            `message:${key}`,
+            makeMessage(child, MessageId.make(`message:${key}`), since, {
+              role: "user",
+              createdBy: key === "user-message" ? "user" : "agent",
+            }),
+          ),
+        );
+      }
+    }
+    advance(8 * day);
+    for (const key of cases) {
+      const threadId = ThreadId.make(`parent:${key}`);
+      const child = ThreadId.make(`child:${key}`);
+      const result = yield* threads.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make(`delete:${key}`),
+        threadId,
+        qhExpiryGuard: { since, archivedAt: since },
+      });
+      const deleted = result.storedEvents.flatMap(({ event }) =>
+        event.type === "thread.deleted" ? [event.threadId] : [],
+      );
+      assert.deepEqual(deleted, key === "internal" ? [threadId, child] : []);
+    }
+  }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+});
+
 it.live("an agent's launch never starts work above the modes it asks for", () =>
   withGitRepo("launch-mode-ceiling-", ({ repo }) => {
     const fixture = makeLaunchFixture({ workspaceRoot: repo });
@@ -669,6 +973,280 @@ it.live(
         }).pipe(Effect.provide(fixture.layer));
       }),
     ),
+);
+
+it.live.each([
+  // The agent already works in the worktree, so its packages must still finish installing.
+  {
+    name: "leaves a background setup script running",
+    holdsAgent: false,
+    expected: { phase: "done", script: "done", keepsWorktree: true },
+  },
+  {
+    name: "cancels a setup script the agent waits for",
+    holdsAgent: true,
+    expected: { phase: "cancelled", script: "skipped", keepsWorktree: false },
+  },
+])("Stop $name", ({ holdsAgent, expected }) =>
+  withGitRepo("launch-stop-setup-", ({ repo }) =>
+    Effect.gen(function* () {
+      const scriptStarted = yield* Deferred.make<void>();
+      const scriptExited = yield* Deferred.make<void>();
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        runSetup: ({ worktreePath }) =>
+          Effect.succeed({
+            status: "started" as const,
+            scriptId: "install",
+            scriptName: "Install",
+            scriptCommand: "npm install",
+            terminalId: "setup-install",
+            cwd: worktreePath,
+            async: !holdsAgent,
+            completion: Deferred.succeed(scriptStarted, undefined).pipe(
+              Effect.andThen(Deferred.await(scriptExited)),
+              Effect.as({ exitCode: 0, durationMs: 0 }),
+            ),
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const { threadId, projection } = yield* launches.launch(
+          launchInput({
+            command: "command:launch:stop-setup",
+            thread: "thread:stop-setup",
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        yield* Deferred.await(scriptStarted);
+        if (!holdsAgent) {
+          assert.equal((yield* preparationSettled(threadId)).runs[0]?.status, "starting");
+        }
+        yield* threads.dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make("command:stop-setup"),
+          threadId,
+          runId: projection.runs[0]!.id,
+        });
+        yield* threads.streamStoredEventsFrom({ threadId }).pipe(
+          Stream.filter(
+            ({ event }) =>
+              event.type === "run.updated" &&
+              (event.payload.status === "interrupted" || event.payload.status === "cancelled"),
+          ),
+          Stream.runHead,
+        );
+        if (!holdsAgent) yield* Deferred.succeed(scriptExited, undefined);
+        const setup = yield* tracker.stream({ threadId }).pipe(
+          Stream.filter((snapshot) => snapshot !== null && snapshot.phase !== "running"),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        yield* tracker.awaitWorkspaceRelease(threadId);
+        const { thread } = yield* threads.getThreadProjection(threadId);
+        assert.deepEqual(
+          {
+            phase: setup!.phase,
+            script: setup!.stages.find((stage) => stage.id === "setup-script")!.status,
+            keepsWorktree: thread.worktreePath !== null,
+          },
+          expected,
+        );
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
+const launchInExistingTaskFolder = <E>(
+  prefix: string,
+  run: (folder: {
+    readonly projectPath: string;
+    readonly api: string;
+    readonly branch: string;
+    readonly current: (cwd: string) => Effect.Effect<string>;
+  }) => Effect.Effect<
+    void,
+    E,
+    ThreadLaunch.ThreadLaunchService | ThreadManagement.ThreadManagementService
+  >,
+) =>
+  withGitRepo(prefix, ({ repo, git }) =>
+    Effect.gen(function* () {
+      yield* git.execute({ operation: "launch-test", cwd: repo, args: ["clone", repo, "api"] });
+      const fixture = makeLaunchFixture({ workspaceRoot: repo });
+      yield* Effect.gen(function* () {
+        const folders = yield* TaskFolders.TaskFolders;
+        const branch = "t3/aaaa1111";
+        const plan = yield* folders.plan({ projectId });
+        assert(plan !== null);
+        const { taskFolder } = yield* folders.create({
+          plan,
+          branch,
+          projectStart: { refName: "main", baseRefName: "main" },
+          startFromOrigin: false,
+          projectCommands: "permitted",
+        });
+        const current = (cwd: string) =>
+          git.execute({ operation: "launch-test", cwd, args: ["branch", "--show-current"] }).pipe(
+            Effect.map(({ stdout }) => stdout.trim()),
+            Effect.orDie,
+          );
+        yield* run({
+          projectPath: taskFolder.projectPath,
+          api: taskFolder.repositories[0]!.worktreePath,
+          branch,
+          current,
+        });
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  );
+
+it.live("an existing task folder moves every checkout and its threads to the new branch", () =>
+  launchInExistingTaskFolder("launch-existing-folder-", ({ projectPath, api, branch, current }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const siblingId = ThreadId.make("thread:api-sibling");
+      yield* threads.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("sibling:create"),
+        threadId: siblingId,
+        projectId,
+        title: "API",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch,
+        worktreePath: api,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "launch:existing-folder",
+          message: "Start",
+          workspace: { type: "existing_worktree", worktreePath: projectPath, branch },
+        }),
+      );
+      const settled = yield* preparationSettled(launched.threadId);
+      assert.equal(settled.thread.branch, "generated-branch");
+      assert.equal(yield* current(projectPath), "generated-branch");
+      assert.equal(yield* current(api), "generated-branch");
+      assert.equal(
+        (yield* threads.getThreadProjection(siblingId)).thread.branch,
+        "generated-branch",
+      );
+    }),
+  ),
+);
+
+it.live("a thread on one checkout of a task folder renames only that checkout", () =>
+  launchInExistingTaskFolder("launch-existing-nested-", ({ projectPath, api, branch, current }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const launched = yield* launches.launch(
+        launchInput({
+          command: "launch:existing-nested",
+          message: "Start",
+          workspace: { type: "existing_worktree", worktreePath: api, branch },
+        }),
+      );
+      const settled = yield* preparationSettled(launched.threadId);
+      assert.equal(settled.thread.branch, "generated-branch");
+      assert.equal(yield* current(api), "generated-branch");
+      assert.equal(yield* current(projectPath), branch);
+    }),
+  ),
+);
+
+it.live("a chosen thread or task title names the branch without asking a model", () =>
+  withGitRepo("launch-title-branch-", ({ repo }) =>
+    Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const workspace = { type: "worktree", baseRef: "main" } as const;
+      const launch = Effect.fnUntraced(function* (name: string, title: string) {
+        const launched = yield* launches.launch({
+          ...launchInput({
+            command: `command:launch:${name}`,
+            thread: `thread:${name}`,
+            message: "Fix the login redirect",
+            workspace,
+          }),
+          title,
+          titleRenamed: true,
+        });
+        return yield* preparationSettled(launched.threadId);
+      });
+      const parent = yield* launch("first", "Expired sessions");
+      assert.equal(parent.thread.branch, "t3/expired-sessions");
+      assert.equal(
+        (yield* launch("second", "Expired sessions")).thread.branch,
+        "t3/expired-sessions-1",
+      );
+      // The start of the prompt was not chosen, so the model still names it.
+      assert.equal((yield* launch("prompt", "Fix the login")).thread.branch, "generated-branch");
+
+      const delegate = Effect.fnUntraced(function* (name: string, title?: string) {
+        const run = parent.runs[0]!;
+        const commandId = CommandId.make(`command:delegate:${name}`);
+        const { storedEvents } = yield* threads.dispatch({
+          type: "delegated_task.request",
+          commandId,
+          parentThreadId: parent.thread.id,
+          parentRunId: run.id,
+          parentNodeId: run.rootNodeId!,
+          task: "Check how long a session lasts",
+          ...(title === undefined ? {} : { title }),
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          workspaceStrategy: workspace,
+          createdBy: "agent",
+          creationSource: "mcp",
+        });
+        const child = storedEvents.flatMap(({ event }) =>
+          event.type === "run.created" ? [event.payload] : [],
+        )[0]!;
+        yield* launches.prepareRun({ commandId, threadId: child.threadId, runId: child.id });
+        return (yield* preparationSettled(child.threadId)).thread.branch;
+      });
+      assert.equal(yield* delegate("titled", "Session length"), "t3/session-length");
+      assert.equal(yield* delegate("untitled"), "generated-branch-1");
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
+  ),
+);
+
+it.live("a custom generated branch name that is taken gets a free suffix", () =>
+  withGitRepo("launch-custom-taken-", ({ repo, git }) =>
+    Effect.gen(function* () {
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: repo,
+        args: ["branch", "generated-branch"],
+      });
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        serverSettings: { branchNamingMode: "custom" },
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const launched = yield* launches.launch(
+          launchInput({
+            command: "command:launch:custom-taken",
+            message: "Start",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        const settled = yield* preparationSettled(launched.threadId);
+        assert.equal(settled.runs[0]?.status, "starting");
+        assert.equal(settled.thread.branch, "generated-branch-1");
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
 );
 
 it.live("refuses a new worktree whose explicit branch already exists", () =>

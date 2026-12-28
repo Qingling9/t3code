@@ -1,4 +1,4 @@
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { LimitPool } from "@t3tools/shared/usageLimits";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {

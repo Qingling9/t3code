@@ -1,5 +1,6 @@
 import "~/index.css";
-import { EnvironmentId, type DesktopUpdateState } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -30,28 +31,28 @@ it("shows the product version by default and the T3 baseline on hover or right-c
   using _cache = isolatedReleases();
   localStorage.setItem(
     "qh.officialRelease.v1",
-    JSON.stringify({ tag: "v0.1.18", checkedAt: 1_780_000_000_000, failedAt: 0 }),
+    JSON.stringify({ tag: "v0.1.19", checkedAt: 1_780_000_000_000, failedAt: 0 }),
   );
   await using screen = await render(
     <SharedTooltipProvider>
-      <QhVersionLabel version="1.0.1-qh.22" sidebar />
+      <QhVersionLabel version="1.2.0-qh.26" sidebar />
     </SharedTooltipProvider>,
   );
-  const stamp = screen.getByRole("button", { name: "青凌 Harness 1.0.1" });
+  const stamp = screen.getByRole("button", { name: "青凌 Harness 1.2.0" });
   await expect.element(stamp).toBeVisible();
-  expect(stamp.element().textContent).toBe("青凌 Harness 1.0.1");
+  expect(stamp.element().textContent).toBe("青凌 Harness 1.2.0");
   await userEvent.hover(stamp);
-  await expect.element(page.getByText("v0.1.17", { exact: true })).toBeVisible();
   await expect.element(page.getByText("v0.1.18", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("v0.1.19", { exact: true })).toBeVisible();
   const menu = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
   await act(async () => {
     stamp.element().dispatchEvent(menu);
   });
   expect(menu.defaultPrevented).toBe(true);
-  const popup = page.getByRole("dialog", { name: "青凌 Harness 1.0.1" });
+  const popup = page.getByRole("dialog", { name: "青凌 Harness 1.2.0" });
   await expect.element(popup).toBeVisible();
-  expect(popup.element().textContent).toContain("v0.1.17");
   expect(popup.element().textContent).toContain("v0.1.18");
+  expect(popup.element().textContent).toContain("v0.1.19");
   expect(popup.element().textContent).toContain("Different from the T3 base");
   await userEvent.keyboard("{Escape}");
   await expect.element(popup).not.toBeInTheDocument();
@@ -62,13 +63,13 @@ it("reports failed checks even when the last known T3 version matched, retaining
   localStorage.setItem(
     "qh.officialRelease.v1",
     JSON.stringify({
-      tag: "v0.1.17",
+      tag: "v0.1.18",
       checkedAt: 1_780_000_000_000 - 2000,
       failedAt: 1_780_000_000_000,
     }),
   );
   const copy = vi.fn();
-  await using screen = await render(<QhVersionLabel version="1.0.1-qh.22" onCopy={copy} />);
+  await using screen = await render(<QhVersionLabel version="1.2.0-qh.26" onCopy={copy} />);
   const button = screen.getByRole("button");
   await userEvent.hover(button);
   await expect.element(page.getByText(/Latest check failed/)).toBeVisible();

@@ -1,12 +1,7 @@
-import {
-  AuthOrchestrationOperateScope,
-  buildRemoteOpenUrl,
-  EDITORS,
-  type ContextMenuItem,
-  type EditorId,
-  type EnvironmentId,
-  type ContextMenuSource,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { buildRemoteOpenUrl, EDITORS, type EditorId } from "@t3tools/contracts/editor";
+import type { ContextMenuItem, ContextMenuSource } from "@t3tools/contracts/ipc";
 
 import { contextMenuSourceOf } from "./contextMenuSource";
 import { canOpenDocumentByDefault } from "@t3tools/shared/fileLinks";
@@ -16,6 +11,7 @@ import {
   revealInFileExplorerLabelForKind,
   revealInFileExplorerLabelForOs,
 } from "~/components/preview/fileExplorerLabel";
+import { useFileCopy } from "./components/files/useFileCopy";
 import { useEditorMenuIcons } from "./editorMenuIcons";
 import { readLocalApi } from "./localApi";
 import {
@@ -153,7 +149,7 @@ export function useFileContextMenu(
     editorIds: availableEditors,
   };
   const editorIcons = useEditorMenuIcons(availableEditors);
-  const canCopy = (target: FileContextMenuTarget) =>
+  const canPresentCopy = (target: FileContextMenuTarget) =>
     mode !== null &&
     mode !== "local-exec" &&
     download !== null &&
@@ -165,7 +161,7 @@ export function useFileContextMenu(
     return (
       path !== null &&
       target.environmentId === environmentId &&
-      (canCopy(target) ||
+      (canPresentCopy(target) ||
         (capabilities.canOpenDefault &&
           (target.isDirectory ||
             canOpenDocumentByDefault(path) ||
@@ -186,7 +182,7 @@ export function useFileContextMenu(
       editorIcons,
       resolve,
     });
-    if (!canCopy(target)) return items;
+    if (!canPresentCopy(target)) return items;
     return [
       ...(canOpenDocumentByDefault(path)
         ? [{ id: "open-copy" as const, label: resolve(msg("Open a local copy")) }]
@@ -203,6 +199,8 @@ export function useFileContextMenu(
   const editorFailureTitle = (editor: EditorId) =>
     resolve(msg`Could not open in ${{ editor: EDITOR_LABEL_BY_ID.get(editor) ?? editor }}`);
 
+  const copyFile = useFileCopy(environmentId);
+
   const activate = async (
     action: FileContextMenuAction,
     target: FileContextMenuTarget,
@@ -211,7 +209,11 @@ export function useFileContextMenu(
     if (absolutePath === null || environmentId === null || target.environmentId !== environmentId)
       return;
     if (action === "open-copy" || action === "reveal-copy") {
-      if (canCopy(target) && target.workspaceRoot) {
+      if (
+        canPresentCopy(target) &&
+        target.workspaceRoot &&
+        (action === "reveal-copy" || canOpenDocumentByDefault(absolutePath))
+      ) {
         download?.(target.workspaceRoot, absolutePath, action === "open-copy" ? "open" : "reveal");
       }
       return;
@@ -268,7 +270,7 @@ export function useFileContextMenu(
     const path = resolveFileContextMenuAbsolutePath(target);
     if (!path || !canOpenDefault(target)) return false;
     const open = target.isDirectory || canOpenDocumentByDefault(path);
-    const action = canCopy(target)
+    const action = canPresentCopy(target)
       ? open
         ? "open-copy"
         : "reveal-copy"
@@ -285,16 +287,29 @@ export function useFileContextMenu(
     source?: ContextMenuSource,
     onSidebar?: (() => void) | undefined,
   ): Promise<void> => {
+    if (target.environmentId !== environmentId) return;
     const api = readLocalApi();
-    const items = [
-      ...(onSidebar ? [{ id: "open-in-sidebar", label: resolve(msg("Open in sidebar")) }] : []),
+    const absolutePath = resolveFileContextMenuAbsolutePath(target);
+    const canCopyToClipboard =
+      copyFile !== null && absolutePath !== null && target.isDirectory !== true;
+    const menu = [
+      ...(onSidebar
+        ? [{ id: "open-in-sidebar" as const, label: resolve(msg("Open in sidebar")) }]
+        : []),
       ...buildItems(target),
+      ...(canCopyToClipboard
+        ? [{ id: "copy-file" as const, label: resolve(msg("Copy file")) }]
+        : []),
     ];
-    if (items.length === 0 || api === undefined) return;
-    const clicked = await api.contextMenu.show(items, position, source);
+    if (menu.length === 0 || api === undefined) return;
+    const clicked = await api.contextMenu.show(menu, position, source);
     if (clicked === null) return;
     if (clicked === "open-in-sidebar") return onSidebar?.();
-    await activate(clicked as FileContextMenuAction, target);
+    if (clicked === "copy-file") {
+      if (canCopyToClipboard) copyFile(target.workspaceRoot ?? absolutePath, absolutePath);
+      return;
+    }
+    await activate(clicked, target);
   };
 
   return {

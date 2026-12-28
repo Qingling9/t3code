@@ -1,5 +1,6 @@
 import { connectLinkedEnvironment } from "@t3tools/client-runtime/linked-thread";
-import type { EnvironmentId, PeerLinkSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import { useGT } from "gt-react";
 import { toastManager } from "../components/ui/toast";
 import { environmentCatalog } from "../connection/catalog";
