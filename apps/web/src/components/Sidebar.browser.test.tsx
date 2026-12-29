@@ -176,6 +176,51 @@ describe("sidebar header new thread", () => {
   );
 });
 
+it("keeps enlarged project icons and shows to-do and settled states instead of ages", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+  const local = project("web");
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(local.id, 0), settledOverride: "active" },
+    makeThreadFixture({
+      environmentId: local.environmentId,
+      projectId: local.id,
+      id: ThreadId.make("thread-1"),
+      title: "Thread 1",
+      settledOverride: "settled",
+      settledAt: "2026-01-02T00:00:00.000Z",
+    }),
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const folder = screen.getByTestId("sidebar-project-folder").first().element();
+  const icon = folder.querySelector(".size-5");
+  expect(icon?.getBoundingClientRect().width).toBeGreaterThanOrEqual(19);
+  const resting = (title: string) =>
+    screen
+      .getByText(title, { exact: true })
+      .first()
+      .element()
+      .closest('[role="button"]')
+      ?.querySelector("[data-qh-resting-status]")?.textContent;
+  expect(resting("Thread 0")).toBe("To do");
+  const shelf = screen.getByTestId("sidebar-settled-shelf-toggle");
+  const collapsed = shelf.element().getAttribute("aria-expanded") !== "true";
+  if (collapsed) await userEvent.click(shelf);
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "true");
+  await expect.element(screen.getByText("Thread 1", { exact: true }).first()).toBeInTheDocument();
+  expect(resting("Thread 1")).toBe("Settled");
+  if (collapsed) await userEvent.click(shelf);
+});
+
 it("moves temporary threads out of ordinary rows and starts the group collapsed", async () => {
   using stack = new DisposableStack();
   const local = project("web");

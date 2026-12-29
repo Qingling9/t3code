@@ -249,7 +249,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               <ProjectFavicon
                 project={props.project}
                 fallbackProjects={props.projectIconFallbacks}
-                className="size-4 shrink-0"
+                className="size-[1.125rem] shrink-0"
               />
             ) : null}
             <span

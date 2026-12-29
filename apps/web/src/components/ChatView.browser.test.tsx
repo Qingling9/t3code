@@ -223,7 +223,39 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   const currentModel = document.querySelector<HTMLElement>("[data-qh-current-model]")!;
   expect(currentModel.textContent).toContain("6.3 Astra");
   const controls = currentModel.closest("[data-qh-floating]")!;
-  expect(currentModel.nextElementSibling?.hasAttribute("data-qh-panel-effort")).toBe(true);
+  const active = currentModel.closest("[data-qh-current-settings]")!;
+  const modes = controls.querySelector("[data-qh-mode-group]")!;
+  expect(active.nextElementSibling).toBe(modes);
+  expect(active.querySelector("[data-qh-panel-effort]")).not.toBeNull();
+  const currentSpeed = () => active.querySelector("[data-qh-current-speed]");
+  const presetSpeed = () =>
+    controls.querySelector(
+      '[data-ql-model-choice][aria-pressed="true"] [data-qh-model-traits] svg',
+    );
+  expect(currentSpeed()?.querySelector("svg")).not.toBeNull();
+  expect(currentSpeed()?.textContent).toBe("");
+  expect(currentModel.textContent).not.toContain("Fast");
+  expect(
+    currentModel.querySelector("button[data-qh-model-current-choice]")?.getAttribute("aria-label"),
+  ).toContain("Fast");
+  expect(presetSpeed()).not.toBeNull();
+  expect(modes.contains(mode())).toBe(true);
+  expect(modes.contains(toggle())).toBe(true);
+  expect(modes.nextElementSibling?.hasAttribute("data-qh-panel-models")).toBe(true);
+  expect(controls.querySelector("[data-qh-favorites-toggle]")).toBeNull();
+  expect(controls.querySelector("[data-qh-inline-note-text]")).toBeNull();
+  const fast = () => modes.querySelector<HTMLButtonElement>("button[data-ql-speed-choice]")!;
+  await userEvent.click(fast());
+  await vi.waitFor(() => expect(fast().getAttribute("aria-pressed")).toBe("false"));
+  expect(currentSpeed()).toBeNull();
+  expect(presetSpeed()).toBeNull();
+  expect(currentModel.textContent).not.toContain("Fast");
+  expect(mode().getAttribute("aria-checked")).toBe("true");
+  expect(session()?.qhTemporary).toBe(true);
+  await userEvent.click(fast());
+  await vi.waitFor(() => expect(fast().getAttribute("aria-pressed")).toBe("true"));
+  expect(currentSpeed()?.getAttribute("data-qh-current-speed")).toBe("Fast");
+  expect(presetSpeed()).not.toBeNull();
   expect(controls.querySelectorAll("button[data-qh-temporary]")).toHaveLength(1);
   expect(document.querySelector("form button[data-qh-temporary]")).toBeNull();
   expect(document.querySelectorAll("button[data-qh-mode-switch]")).toHaveLength(1);
@@ -1090,11 +1122,31 @@ it("inspects recorded skill activity without sending the thread note or changing
     await userEvent.click(el(selector)!);
   };
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
-  await click("[data-qh-note]");
-  await click("[data-qh-note-text]");
+  const note = () => document.querySelector<HTMLTextAreaElement>("[data-qh-inline-note-text]")!;
+  const favorites = () => el("[data-qh-favorites-toggle]")!;
+  await vi.waitFor(() => expect(note()).not.toBeNull());
+  expect(favorites().getAttribute("aria-expanded")).toBe("false");
+  expect(el("[data-qh-model-rows]")?.hidden).toBe(true);
+  await userEvent.click(note());
   await insertText("Private local checklist");
-  await userEvent.keyboard("{Escape}");
+  await userEvent.keyboard("{Enter}");
+  await insertText("Second line");
+  expect(note().value).toContain("Private local checklist\nSecond line");
+  await expect.element(page.getByTestId("composer-editor")).not.toHaveTextContent("Private local");
+  await userEvent.click(favorites());
+  expect(favorites().getAttribute("aria-expanded")).toBe("true");
+  expect(el("[data-qh-model-rows]")?.hidden).toBe(false);
+  await userEvent.click(favorites());
+  expect(note().value).toContain("Second line");
+  await click("[data-qh-note]");
+  await vi.waitFor(() => expect(document.activeElement).toBe(el("[data-qh-note-text]")));
+  await userEvent.keyboard("{Control>}{End}{/Control}{Enter}");
+  await insertText("Another item\n".repeat(10));
+  await click("[data-qh-note-shrink]");
   await vi.waitFor(() => expect(el("[data-qh-note-text]")).toBeNull());
+  expect(note().value).toContain("Another item");
+  expect(note().scrollHeight).toBeGreaterThan(note().clientHeight);
+  expect(note().scrollTop).toBe(0);
   await click("[data-qh-note]");
   await vi.waitFor(() =>
     expect(document.querySelector<HTMLTextAreaElement>("[data-qh-note-text]")?.value).toContain(

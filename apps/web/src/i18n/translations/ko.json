@@ -12826,7 +12826,6 @@
   "1b89fb536e0c457a": "Enter a project name",
   "1fbed84616c93ddd": "Source folder",
   "2a8a775041a05483": "Mark read",
-  "eb6351560fe5f0c2": "Fast off",
   "1bf32244434308d3": "Model in use",
   "4b06085e58bfb1cb": "This environment cannot preserve the Qingling mode setting. Choose an updated QH environment or turn the mode back on.",
   "4d0d36d07f957634": "Could not change Qingling mode in this conversation.",
@@ -12873,5 +12872,10 @@
   "5737fa185fbf1796": "Prompt files",
   "efd22160d2a11d99": "Loaded",
   "7610f9d5a26948e6": "Favorite models",
-  "561832eb43595418": "Qingling mode"
+  "561832eb43595418": "Qingling mode",
+  "48cdd2ee82bffc95": "중단됨",
+  "0db87bbf84f140d5": "취소됨",
+  "334d04a702b73f71": "되돌림",
+  "55fa429e46bdb2f1": "할 일",
+  "9fe82cc5ff72fe82": "접기"
 }

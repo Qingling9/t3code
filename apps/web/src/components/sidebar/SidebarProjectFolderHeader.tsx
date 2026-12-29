@@ -146,7 +146,7 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
         <ProjectFavicon
           project={group}
           fallbackProjects={groupIconFallbacks(group.memberProjects, group)}
-          className="pointer-events-none size-4 shrink-0"
+          className="pointer-events-none size-5 shrink-0"
         />
         <SharedTooltipTrigger
           render={

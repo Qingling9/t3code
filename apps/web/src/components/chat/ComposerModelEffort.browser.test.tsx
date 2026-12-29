@@ -176,13 +176,13 @@ const quickProvider = ProviderDriverKind.make("codex");
 const quickModel = "gpt-6.3-astra";
 const quickDraft = DraftId.make("quick-traits");
 const effortLevels = [
-  ["low", "低"],
-  ["medium", "中"],
-  ["high", "高"],
-  ["xhigh", "极高"],
-  ["max", "最大"],
-  ["ultra", "超强"],
-  ["persistent", "持续"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra High"],
+  ["max", "Max"],
+  ["ultra", "Ultra"],
+  ["persistent", "Persistent"],
 ] as const;
 
 function quickModels(withSpeed: boolean) {
@@ -192,7 +192,7 @@ function quickModels(withSpeed: boolean) {
       type: "select",
       label: "Reasoning",
       currentValue: "medium",
-      options: effortLevels.map(([id]) => ({ id, label: id })),
+      options: effortLevels.map(([id, label]) => ({ id, label })),
     },
   ];
   if (withSpeed) {
@@ -276,7 +276,7 @@ it("keeps each quick effort and the provider's actual Fast tier together in the 
   const previous = useComposerDraftStore.getState();
   using _restore = { [Symbol.dispose]: () => useComposerDraftStore.setState(previous, true) };
   await using screen = await render(<QuickBar />, { locale: "zh" });
-  const fast = screen.getByRole("button", { name: "快速", exact: true });
+  const fast = screen.getByRole("button", { name: "Fast", exact: true });
   const levels = screen.getByRole("radiogroup", { name: "推理强度" });
   const dispatchOptions = () =>
     getComposerProviderState({
@@ -305,10 +305,10 @@ it("keeps each quick effort and the provider's actual Fast tier together in the 
   ]);
   await screen.rerender(<QuickBar busy />);
   await expect.element(fast).toBeDisabled();
-  await expect.element(levels.getByRole("radio", { name: "持续" })).toBeDisabled();
+  await expect.element(levels.getByRole("radio", { name: "Persistent" })).toBeDisabled();
   await screen.rerender(<QuickBar withSpeed={false} />);
   await expect.element(fast).not.toBeInTheDocument();
-  await expect.element(levels.getByRole("radio", { name: "持续" })).toBeEnabled();
+  await expect.element(levels.getByRole("radio", { name: "Persistent" })).toBeEnabled();
   await screen.rerender(<QuickBar sharing />);
   await expect.element(fast).not.toBeInTheDocument();
 });

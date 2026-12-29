@@ -21,10 +21,6 @@ import {
   hasQueuedTurnStart,
   QUEUED_TURN_START_GRACE_MS,
 } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  resolveSettledThreadTimestamp,
-  resolveThreadActivityTimestamp,
-} from "@t3tools/client-runtime/state/thread-sort";
 import { type EnvironmentThreadSearchMatch } from "@t3tools/client-runtime/state/thread-search";
 import {
   formatWorkingDurationLabel,
@@ -782,7 +778,25 @@ export function resolveThreadStatusPresentation(
               : null;
 }
 
-/** Resolves a thread row's status and top-right badge; null `topStatus` leaves the slot to time. */
+// Resolution is separate from unread state. A completed turn need not be a settled thread.
+function restingLabel(
+  gt: ReturnType<typeof useGT>,
+  thread: SidebarThreadSummary,
+  settled: boolean,
+) {
+  if (settled) return gt({ context: "thread status" })`Settled`;
+  if (thread.latestRun?.status === "failed") return gt({ context: "thread status" })`Failed`;
+  if (thread.latestRun?.status === "interrupted")
+    return gt({ context: "thread status" })`Interrupted`;
+  if (thread.latestRun?.status === "cancelled") return gt({ context: "thread status" })`Cancelled`;
+  if (thread.latestRun?.status === "rolled_back")
+    return gt({ context: "thread status" })`Rolled back`;
+  if (thread.settledOverride === "active") return gt({ context: "thread status" })`To do`;
+  if (thread.latestRun?.status === "completed") return gt({ context: "thread status" })`Done`;
+  return null;
+}
+
+/** Resolves a thread row's live status and unread badge. */
 export function resolveSidebarThreadStatus(
   thread: SidebarThreadSummary,
   lastVisitedAt: string | undefined,
@@ -1339,6 +1353,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </span>
     ) : null;
 
+  const rest =
+    !pendingSync && !topStatus && status === "ready"
+      ? restingLabel(gt, thread, variantAction === "unsettle")
+      : null;
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
     statusLabel: pendingSync ? gt`Pending` : (topStatus?.label ?? null),
@@ -1540,7 +1558,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       project={props.project}
       fallbackProjects={projectIconFallbacks}
       className={cn(
-        "size-4 shrink-0",
+        "size-[1.125rem] shrink-0",
         variant === "outline" &&
           variantAction === "unsettle" &&
           `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
@@ -1591,7 +1609,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       providerEntryByInstanceId={props.providerEntryByInstanceId}
     />
   );
-  const activityTime = <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />;
+  const restNode = rest ? (
+    <span data-qh-resting-status="" className="text-xs text-muted-foreground">
+      {rest}
+    </span>
+  ) : null;
   const runningSubagents = thread.runningSubagentCount ?? 0;
   const subagentsLabel = gt`${plural(
     { count: runningSubagents },
@@ -1617,7 +1639,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         {runningSubagents}
       </SharedTooltipTrigger>
     ) : null;
-  // The status takes the time's place, wherever the layout puts the time.
+  // The existing layout token still positions the status, with no clock on idle rows.
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
@@ -1699,7 +1721,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         return (
           // Inline, the status shrinks last rather than spilling, and its icon matches the line's text.
           <span className="min-w-0 shrink-[0.01] truncate text-secondary-label text-xs tabular-nums [&_svg]:size-3.5">
-            {statusNode ?? activityTime}
+            {statusNode ?? restNode}
           </span>
         );
       case "title":
@@ -1929,6 +1951,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               data-sidebar-row={threadKey}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
+              aria-description={rest ?? undefined}
               aria-current={accessibility.current}
               data-testid={
                 outline
@@ -1971,7 +1994,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   <ProjectFavicon
                     project={props.project}
                     fallbackProjects={projectIconFallbacks}
-                    className="size-4"
+                    className="size-[1.125rem]"
                   />
                 ) : null}
               </span>
@@ -2049,15 +2072,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       {outline ? null : topStatus.label}
                     </span>
                   ) : outline ? null : (
-                    <span className="text-xs">
-                      <RelativeTimeLabel
-                        timestamp={
-                          variantAction === "unsettle"
-                            ? resolveSettledThreadTimestamp(thread)
-                            : resolveThreadActivityTimestamp(thread)
-                        }
-                      />
-                    </span>
+                    restNode
                   )}
                 </span>
                 {!hoverControlRenders ? null : variantAction === "unsnooze" ? (
@@ -2177,6 +2192,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             data-sidebar-row={threadKey}
             data-sidebar-parent={props.navigationParent}
             aria-label={accessibility.label}
+            aria-description={rest ?? undefined}
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
@@ -2246,11 +2262,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     "flex items-center self-center justify-self-end tabular-nums text-secondary-label",
                   )}
                 >
-                  {statusInSlot && statusNode !== null ? (
-                    statusNode
-                  ) : timeInStatusSlot ? (
-                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-                  ) : null}
+                  {statusInSlot ? (statusNode ?? restNode) : null}
                 </span>
                 {hasStatusSlotControls ? (
                   <span
@@ -2377,9 +2389,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
   const thread =
     useQuietThreadShell(scopeThreadRef(props.thread.environmentId, props.thread.id)) ??
     props.thread;
+  const gt = useGT();
+  const { topStatus, status } = resolveSidebarThreadStatus(thread, undefined, null, gt);
+  const rest = topStatus ? null : restingLabel(gt, thread, props.isSettled);
   const accessibility = resolveSidebarRowAccessibility({
     title: thread.title,
-    statusLabel: null,
+    statusLabel: topStatus?.label ?? null,
     projectDisplayName: props.projectDisplayName,
     isActive: props.isRouteActive,
   });
@@ -2484,6 +2499,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             aria-current={accessibility.current}
             aria-describedby={`${props.resultId}-pr`}
             aria-label={accessibility.label}
+            aria-description={rest ?? undefined}
             {...dragListeners}
             onMouseMove={() => props.onHighlight(props.resultIndex)}
             // Focus stays in the search box, as for Enter. A focused result would lose focus as
@@ -2522,7 +2538,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             project={props.project}
             fallbackProjects={projectIconFallbacks}
             className={cn(
-              "size-4 shrink-0 transition-opacity",
+              "size-[1.125rem] shrink-0 transition-opacity",
               props.isSettled &&
                 !props.isRouteActive &&
                 !props.isHighlighted &&
@@ -2559,9 +2575,15 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
                 settled={props.isSettled}
               />
             </span>
-            <span className="min-w-8 shrink-0 text-right text-xs text-muted-foreground/55 tabular-nums">
-              <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
-            </span>
+            {topStatus ? (
+              <span className="shrink-0 text-xs">
+                <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+              </span>
+            ) : rest ? (
+              <span data-qh-resting-status="" className="shrink-0 text-xs text-muted-foreground">
+                {rest}
+              </span>
+            ) : null}
           </span>
           {props.searchMatch ? (
             <ThreadSearchMatchExcerpt

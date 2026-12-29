@@ -4,6 +4,7 @@ import {
   serviceTierSpeed,
   selectableProviderOptionChoices,
 } from "@t3tools/client-runtime/model-traits";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -53,13 +54,18 @@ const PREFERRED_DEFAULT_MODELS = [
 
 interface PanelControls {
   readonly controls: React.ReactNode;
-  readonly shortcuts?: React.ReactNode;
   readonly mode?: React.ReactNode;
   readonly temporary: React.ReactNode;
   readonly attachment: React.ReactNode;
   readonly project?: React.ReactNode;
   readonly note?: React.ReactNode;
+  readonly inlineNote: boolean;
   readonly contextMeter?: React.ReactNode;
+}
+
+interface QuickModelPanel extends PanelControls {
+  readonly currentModel: React.ReactNode;
+  readonly shortcuts: React.ReactNode;
 }
 
 function providerRank(driver: ProviderDriverKind) {
@@ -115,11 +121,7 @@ function describeShortcut(
       : options?.some((o) => o.id === "fastMode" && o.value === true) && traits.fastModeDescriptor
         ? "fast"
         : null;
-  const offersFast =
-    !usesChatGptSharing(entry.snapshot) &&
-    (Boolean(traits.fastModeDescriptor) ||
-      Boolean(tier?.options.some((option) => serviceTierSpeed(option))));
-  return { label, speed, offersFast };
+  return { label, speed };
 }
 
 function compactModelName(option: AppModelOption): string {
@@ -262,7 +264,7 @@ function QuickModelTraits({
   allowSpeed,
   panel,
 }: {
-  readonly panel?: PanelControls | undefined;
+  readonly panel?: QuickModelPanel | undefined;
   readonly traitsInput: TraitsSelectionInput;
   readonly disabledReason: string | null;
   readonly allowSpeed: boolean;
@@ -411,18 +413,21 @@ function QuickModelTraits({
     ) : null;
   if (panel)
     return (
-      <>
-        {rail && (
-          <div data-qh-panel-effort="" data-qh-effort-band={effortBand(current)}>
-            <div data-qh-panel-title="">
-              <span>{gt`推理强度`}</span>
-              <strong>{effort?.options.find((o) => o.id === current)?.label}</strong>
+      <PanelActions
+        panel={panel}
+        speedButtons={speedButtons}
+        effort={
+          rail && (
+            <div data-qh-panel-effort="" data-qh-effort-band={effortBand(current)}>
+              <div data-qh-panel-title="">
+                <span>{gt`推理强度`}</span>
+                <strong>{effort?.options.find((o) => o.id === current)?.label}</strong>
+              </div>
+              <div data-qh-recess="">{rail}</div>
             </div>
-            <div data-qh-recess="">{rail}</div>
-          </div>
-        )}
-        <PanelActions panel={panel} speedButtons={speedButtons} />
-      </>
+          )
+        }
+      />
     );
   return (
     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 @max-[916px]/quick-model:gap-x-1">
@@ -435,22 +440,31 @@ function QuickModelTraits({
 function PanelActions({
   panel,
   speedButtons,
+  effort,
 }: {
-  readonly panel: PanelControls;
+  readonly panel: QuickModelPanel;
   readonly speedButtons?: React.ReactNode;
+  readonly effort?: React.ReactNode;
 }) {
   return (
     <>
-      <div data-qh-panel-toggles="">
-        {speedButtons}
-        {panel.temporary}
+      <div data-qh-current-settings="">
+        {panel.currentModel}
+        {effort}
       </div>
-      {panel.mode}
+      <div data-qh-mode-group="">
+        <div data-qh-panel-toggles="">
+          {speedButtons}
+          {panel.temporary}
+        </div>
+        {panel.mode}
+      </div>
       {panel.shortcuts}
-      {panel.attachment || panel.note ? (
+      {panel.inlineNote && panel.note}
+      {panel.attachment || (!panel.inlineNote && panel.note) ? (
         <div data-qh-panel-attach="">
           {panel.attachment}
-          {panel.note}
+          {!panel.inlineNote && panel.note}
         </div>
       ) : null}
       {panel.contextMeter}
@@ -490,6 +504,13 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     readStoredFavorites(),
   );
   const [configOpen, setConfigOpen] = useState(false);
+  const favoritesId = useId();
+  const [expandedThread, setExpandedThread] = useState<string | null>(null);
+  const threadKey =
+    props.panel?.inlineNote && props.routeKind === "server"
+      ? scopedThreadKey(props.routeThreadRef)
+      : null;
+  const expanded = !threadKey || expandedThread === threadKey;
   const remembered = useComposerDraftStore((state) => state.stickyOptionsByModelByProvider);
   const panel = props.panel;
 
@@ -605,91 +626,100 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     >
       {panel && (
         <div data-qh-panel-title="">
-          <span>{gt`Favorite models`}</span>
+          {threadKey ? (
+            <button
+              type="button"
+              data-qh-favorites-toggle=""
+              aria-controls={favoritesId}
+              aria-expanded={expanded}
+              onClick={() => setExpandedThread(expanded ? null : threadKey)}
+            >
+              <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+              {gt`Favorite models`}
+            </button>
+          ) : (
+            <span>{gt`Favorite models`}</span>
+          )}
         </div>
       )}
-      <div data-qh-model-rows={panel ? "" : undefined} className={panel ? undefined : "contents"}>
-        {resolvedFavoriteItems.map((item, index) => {
-          const isActive =
-            item.instanceId === props.selectedInstanceId &&
-            item.option.slug === props.selectedModel;
-          const entry = entryById.get(item.instanceId);
-          const previous = resolvedFavoriteItems[index - 1];
-          const isGroupStart = previous && previous.instanceId !== item.instanceId;
-          const options = isActive
-            ? traitsInput?.modelOptions
-            : (remembered[item.instanceId]?.[item.option.slug] ??
-              (props.threadSelection?.instanceId === item.instanceId &&
-              props.threadSelection.model === item.option.slug
-                ? props.threadSelection.options
-                : undefined));
-          const summary =
-            entry && panel
-              ? describeShortcut(
-                  entry,
-                  item.option.slug,
-                  options ?? undefined,
-                  isActive ? props.reportedModelSelection : null,
-                  isActive ? props.promptUltrathink : "none",
-                )
-              : null;
-          const disabledReason = props.disabledReason ?? item.disabledReason;
-          const shortcutBase = disabledReason
-            ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
-            : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
-          const speedLabel =
-            summary?.speed === "ultrafast" ? "Ultrafast" : summary?.speed ? "Fast" : null;
-          const shortcutLabel = [
-            shortcutBase,
-            summary?.label,
-            speedLabel ?? (summary?.offersFast ? gt`Fast off` : null),
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          return (
-            <SharedTooltipTrigger
-              key={`${item.instanceId}:${item.option.slug}`}
-              label={shortcutLabel}
-              render={
-                <span
-                  data-provider-start={isGroupStart ? "" : undefined}
-                  className="inline-flex max-w-full"
-                />
-              }
-            >
-              <button
-                type="button"
-                aria-label={shortcutLabel}
-                aria-pressed={isActive}
-                disabled={Boolean(disabledReason)}
-                onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
-                data-ql-model-choice=""
-                className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
+      <div
+        id={favoritesId}
+        hidden={!expanded}
+        data-qh-model-rows={panel ? "" : undefined}
+        className={panel ? undefined : "contents"}
+      >
+        {expanded &&
+          resolvedFavoriteItems.map((item, index) => {
+            const isActive =
+              item.instanceId === props.selectedInstanceId &&
+              item.option.slug === props.selectedModel;
+            const entry = entryById.get(item.instanceId);
+            const previous = resolvedFavoriteItems[index - 1];
+            const isGroupStart = previous && previous.instanceId !== item.instanceId;
+            const options = isActive
+              ? traitsInput?.modelOptions
+              : (remembered[item.instanceId]?.[item.option.slug] ??
+                (props.threadSelection?.instanceId === item.instanceId &&
+                props.threadSelection.model === item.option.slug
+                  ? props.threadSelection.options
+                  : undefined));
+            const summary =
+              entry && panel
+                ? describeShortcut(
+                    entry,
+                    item.option.slug,
+                    options ?? undefined,
+                    isActive ? props.reportedModelSelection : null,
+                    isActive ? props.promptUltrathink : "none",
+                  )
+                : null;
+            const disabledReason = props.disabledReason ?? item.disabledReason;
+            const shortcutBase = disabledReason
+              ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
+              : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
+            const speedLabel =
+              summary?.speed === "ultrafast" ? "Ultrafast" : summary?.speed ? "Fast" : null;
+            const shortcutLabel = [shortcutBase, summary?.label, speedLabel]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <SharedTooltipTrigger
+                key={`${item.instanceId}:${item.option.slug}`}
+                label={shortcutLabel}
+                render={
+                  <span
+                    data-provider-start={isGroupStart ? "" : undefined}
+                    className="inline-flex max-w-full"
+                  />
+                }
               >
-                <ProviderInstanceIcon
-                  driverKind={item.driverKind}
-                  displayName={item.displayName}
-                  indicatorBackground="var(--background)"
-                  className="size-3.5 shrink-0"
-                  iconClassName="size-3.5"
-                />
-                <span className="truncate">{compactModelName(item.option)}</span>
-                {panel && (
-                  <span data-qh-model-traits="" aria-hidden="true">
-                    {summary?.label && <span className="truncate">{summary.label}</span>}
-                    {speedLabel ? (
-                      <FastBolt ultra={summary?.speed === "ultrafast"} />
-                    ) : summary?.offersFast ? (
-                      <span data-qh-fast-off="">
-                        <FastBolt ultra={false} />
-                      </span>
-                    ) : null}
-                  </span>
-                )}
-              </button>
-            </SharedTooltipTrigger>
-          );
-        })}
+                <button
+                  type="button"
+                  aria-label={shortcutLabel}
+                  aria-pressed={isActive}
+                  disabled={Boolean(disabledReason)}
+                  onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
+                  data-ql-model-choice=""
+                  className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
+                >
+                  <ProviderInstanceIcon
+                    driverKind={item.driverKind}
+                    displayName={item.displayName}
+                    indicatorBackground="var(--background)"
+                    className="size-3.5 shrink-0"
+                    iconClassName="size-3.5"
+                  />
+                  <span className="truncate">{compactModelName(item.option)}</span>
+                  {panel && (
+                    <span data-qh-model-traits="" aria-hidden="true">
+                      {summary?.label && <span className="truncate">{summary.label}</span>}
+                      {speedLabel && <FastBolt ultra={summary?.speed === "ultrafast"} />}
+                    </span>
+                  )}
+                </button>
+              </SharedTooltipTrigger>
+            );
+          })}
       </div>
       <div
         data-qh-model-edit={panel ? "" : undefined}
@@ -792,7 +822,52 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       </div>
     </div>
   );
-  const actions = panel ? { ...panel, shortcuts } : undefined;
+  const currentModel = panel && (
+    <div data-qh-current-model="">
+      <div data-qh-panel-title="">
+        <span>{gt`Model in use`}</span>
+        {panel.controls}
+      </div>
+      <SharedTooltipTrigger
+        label={[selectedEntry?.displayName, currentLabel, currentSummary?.label, currentSpeed]
+          .filter(Boolean)
+          .join(" · ")}
+        render={<span className="block min-w-0" />}
+      >
+        <button
+          type="button"
+          data-qh-model-current-choice=""
+          disabled={Boolean(props.disabledReason)}
+          aria-label={[gt`Model in use`, currentLabel, currentSpeed].filter(Boolean).join(" · ")}
+          onClick={props.onOpenAllModels}
+        >
+          {selectedEntry && (
+            <ProviderInstanceIcon
+              driverKind={selectedEntry.driverKind}
+              displayName={selectedEntry.displayName}
+              indicatorBackground="var(--background)"
+              className="size-4 shrink-0"
+              iconClassName="size-4"
+            />
+          )}
+          <strong className="min-w-0">
+            {currentLabel.replace(/^(GPT-\d+(?:\.\d+)*)-(Astra|Sol)$/i, "$1 $2")}
+          </strong>
+          {currentSpeed && (
+            <span
+              data-qh-current-speed={currentSpeed}
+              aria-hidden="true"
+              className="inline-flex shrink-0"
+            >
+              <FastBolt ultra={currentSpeed === "Ultrafast"} />
+            </span>
+          )}
+          <ChevronDownIcon className="size-3 shrink-0" />
+        </button>
+      </SharedTooltipTrigger>
+    </div>
+  );
+  const actions = panel ? { ...panel, currentModel, shortcuts } : undefined;
   return (
     <div
       data-qh-floating={panel ? "" : undefined}
@@ -805,51 +880,6 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     >
       {panel?.project}
       {!panel && shortcuts}
-      {panel && (
-        <div data-qh-current-model="">
-          <div data-qh-panel-title="">
-            <span>{gt`Model in use`}</span>
-            {panel.controls}
-          </div>
-          <SharedTooltipTrigger
-            label={[selectedEntry?.displayName, currentLabel, currentSummary?.label, currentSpeed]
-              .filter(Boolean)
-              .join(" · ")}
-            render={<span className="block min-w-0" />}
-          >
-            <button
-              type="button"
-              data-qh-model-current-choice=""
-              disabled={Boolean(props.disabledReason)}
-              aria-label={gt`Model in use` + " · " + currentLabel}
-              onClick={props.onOpenAllModels}
-            >
-              {selectedEntry && (
-                <ProviderInstanceIcon
-                  driverKind={selectedEntry.driverKind}
-                  displayName={selectedEntry.displayName}
-                  indicatorBackground="var(--background)"
-                  className="size-4 shrink-0"
-                  iconClassName="size-4"
-                />
-              )}
-              <strong className="min-w-0">
-                {currentLabel.replace(/^(GPT-\d+(?:\.\d+)*)-(Astra|Sol)$/i, "$1 $2")}
-              </strong>
-              {currentSpeed && (
-                <span
-                  data-qh-current-speed=""
-                  className="ms-auto inline-flex shrink-0 items-center gap-0.5 text-2xs font-semibold"
-                >
-                  <FastBolt ultra={currentSpeed === "Ultrafast"} />
-                  {currentSpeed}
-                </span>
-              )}
-              <ChevronDownIcon className="size-3 shrink-0" />
-            </button>
-          </SharedTooltipTrigger>
-        </div>
-      )}
       {traitsInput ? (
         <QuickModelTraits
           traitsInput={traitsInput}

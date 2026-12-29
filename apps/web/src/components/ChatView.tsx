@@ -4361,10 +4361,20 @@ export default function ChatView(props: ChatViewProps) {
   const currentProjectLabel = activeProject?.isScratch
     ? gt`No project`
     : (activeProject?.title ?? gt`Project`);
+  // Starting the desktop app in a folder can pre-create a server thread before its first turn.
+  const showInlineNote = Boolean(
+    controlPanelHost &&
+    isServerThread &&
+    (activeMessageCount > 0 ||
+      activeLatestRun ||
+      activeActivityRun ||
+      serverProjection?.runs.length),
+  );
   const threadNote = !embedded ? (
     <QhThreadNote
       noteKey={composerTargetKey(baseComposerDraftTarget)}
       compact={!controlPanelHost}
+      inline={showInlineNote}
     />
   ) : null;
   const projectControl =
@@ -4943,6 +4953,7 @@ export default function ChatView(props: ChatViewProps) {
                                 qhPanelHost={controlPanelHost}
                                 qhProjectControl={projectControl}
                                 qhThreadNote={threadNote}
+                                qhShowInlineNote={showInlineNote}
                                 qhContextMeter={qhMeter}
                                 qhModeControl={
                                   temporaryControl && !serverThread?.archivedAt ? (

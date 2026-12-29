@@ -527,6 +527,7 @@ export interface ChatComposerProps {
   qhTemporaryControl?: React.ReactNode;
   qhProjectControl?: React.ReactNode;
   qhThreadNote?: React.ReactNode;
+  qhShowInlineNote?: boolean;
   qhContextMeter?: React.ReactNode;
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
@@ -5112,6 +5113,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               ),
               project: props.qhProjectControl,
               note: props.qhThreadNote,
+              inlineNote: props.qhShowInlineNote === true,
               contextMeter: props.qhContextMeter,
               mode: props.qhModeControl,
               temporary: props.qhTemporaryControl,
