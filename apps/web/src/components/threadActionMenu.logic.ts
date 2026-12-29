@@ -25,6 +25,7 @@ export type ThreadActionMenuId =
   | GroupMenuId
   | "rename"
   | "regenerate-title"
+  | "mark-read"
   | "mark-unread"
   | "organize"
   | "hand-off"
@@ -156,6 +157,7 @@ export type SidebarThreadMenuState = Omit<
 > & {
   readonly supports: Omit<ThreadActionMenuState["supports"], "autoSettleOptOut">;
   /** Delete asks first only while the confirm setting is on, so only then does it read Delete…. */
+  readonly unread?: boolean;
   readonly confirmsDelete: boolean;
 };
 
@@ -171,6 +173,7 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
     "popout",
     "new-thread-on-branch",
     "project-settings",
+    "mark-read",
     "mark-unread",
     "share-guest",
     "copy",
@@ -414,9 +417,11 @@ export function buildSidebarThreadMenuItems(
               },
         ]
       : []),
-    ...(state.hasCompletedRun && !state.isRunning
-      ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
-      : []),
+    ...(state.unread === true
+      ? [{ id: "mark-read" as const, label: resolve(msg("Mark read")) }]
+      : state.unread === false || (state.hasCompletedRun && !state.isRunning)
+        ? [{ id: "mark-unread" as const, label: resolve(msg("Mark unread")) }]
+        : []),
   ];
   const organize: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     ...(state.grouped !== undefined

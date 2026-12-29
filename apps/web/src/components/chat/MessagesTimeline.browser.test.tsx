@@ -37,6 +37,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
+import "~/custom/QhWorkspace.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
@@ -1045,7 +1046,39 @@ describe("MessagesTimeline work rows", () => {
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it("shows empty answers to a question in the row and its details", async () => {
+  it("keeps the main messages prominent by folding long answers in place", async () => {
+    setup();
+    const full = "A separate short line.\n".repeat(12) + "Last visible detail.";
+    await using screen = await renderTimeline(
+      deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: [
+          v2Item("user_input_request", {
+            updatedAt: DateTime.makeUnsafe(CREATED_AT),
+            requestId: "decision",
+            questions: [{ id: "a", header: "Source", question: "Which source?", options: [] }],
+            questionAnswer: {
+              requestId: "decision",
+              answers: { a: full },
+              attachmentsByQuestionId: {},
+              questionTextById: { a: "Which source?" },
+            },
+          }),
+        ],
+        optimisticMessages: [],
+      }),
+    );
+    const answer = () => document.querySelector<HTMLElement>("[data-qh-answer] p")!;
+    await vi.waitFor(() => expect(answer()?.textContent).toContain("Last visible detail."));
+    await vi.waitFor(() => expect(answer().scrollHeight).toBeGreaterThan(answer().clientHeight));
+    const collapsed = answer().clientHeight;
+    await screen.getByRole("button", { name: "Show more" }).click();
+    await vi.waitFor(() => expect(answer().clientHeight).toBeGreaterThan(collapsed * 2));
+    await screen.getByRole("button", { name: "Show less" }).click();
+    await vi.waitFor(() => expect(answer().clientHeight).toBe(collapsed));
+    expect(document.querySelector("[data-qh-question] button")).toBeNull();
+  });
+
+  it("pairs questions with answers including empty selections without needing a click", async () => {
     setup();
     await using screen = await renderTimeline(
       deriveTimelineEntriesFromVisibleTurnItems({
@@ -1079,10 +1112,15 @@ describe("MessagesTimeline work rows", () => {
         optimisticMessages: [],
       }),
     );
-    const row = screen.button(/Which target\?/);
-    expect(row.textContent).toContain("Submit empty value · None selected");
-    await click(row);
-    await vi.waitFor(() => expect(screen.text()).toContain("Which extras?None selected"));
+    await vi.waitFor(() => expect(screen.text()).toContain("Which extras?"));
+    const pairs = Array.from(document.querySelectorAll("[data-qh-exchange]")).map((pair) => [
+      pair.querySelector("[data-qh-question] p")?.textContent,
+      pair.querySelector("[data-qh-answer] p")?.textContent,
+    ]);
+    expect(pairs).toEqual([
+      ["Which target?", "Submit empty value"],
+      ["Which extras?", "None selected"],
+    ]);
   });
 });
 
@@ -2271,6 +2309,8 @@ it("labels the true start only once the conversation overview has older history"
       timelineEntries={partial ? entries.slice(12) : entries}
       evolution={{
         host,
+        title: "History",
+        titleFocus: false,
         loading: false,
         thread: null,
         onNavigate,
@@ -2378,6 +2418,8 @@ it("requests the opening and middle of a long conversation on its own host and c
       }
       evolution={{
         host,
+        title: "History",
+        titleFocus: false,
         loading: false,
         thread: { environmentId, threadId },
         onNavigate: () => {},

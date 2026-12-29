@@ -1,3 +1,4 @@
+import { writeQhNote } from "../custom/qhThreadNotes";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { getMessages, msg } from "gt-react";
 
@@ -56,6 +57,8 @@ export function discardComposerDraft(target: ComposerThreadTarget): void {
   }
 
   const releaseDiscardedDraft = () => {
+    if (discardsSession && !useComposerDraftStore.getState().draftThreadsByThreadKey[key])
+      writeQhNote(key, "");
     if (!draft) return;
     releaseDraftAttachments([...draft.images, ...draft.files]);
     // Draft-session removal already revoked these previews.

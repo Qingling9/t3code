@@ -1,5 +1,6 @@
 import { useGT } from "gt-react";
-import { SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
+import { openCommandPalette } from "../../commandPaletteBus";
+import { FolderPlusIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
   type ComponentProps,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -62,7 +63,10 @@ export function SidebarThreadHeader({
 
   return (
     <div className="isolate flex items-center gap-1">
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+      <div
+        data-qh-search=""
+        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70"
+      >
         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
         <SidebarSearchInput
           inputRef={searchInputRef}
@@ -92,6 +96,13 @@ export function SidebarThreadHeader({
       </div>
       <div className="flex shrink-0 items-center">
         {hasProjects ? projectScope : null}
+        <SidebarHeaderIconButton
+          label={gt`Create project`}
+          data-qh-create-project=""
+          onClick={() => openCommandPalette({ open: "add-project" })}
+        >
+          <FolderPlusIcon />
+        </SidebarHeaderIconButton>
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={

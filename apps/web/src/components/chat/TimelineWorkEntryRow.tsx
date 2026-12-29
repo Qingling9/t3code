@@ -42,7 +42,6 @@ import {
 import ChatMarkdown from "../ChatMarkdown";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
-import { findRevealRef } from "./markdownFindContext";
 import { workGroupImageGallery } from "./markdownImageGallery";
 import { McpSignInAction } from "./McpSignInAction";
 import { useMcpServerIcon } from "./McpServerIconsContext";
@@ -602,13 +601,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
     showWarningIndicator || showDestructiveRowStyle
       ? undefined
       : (workEntry.toolIcon ?? workEntry.toolSource?.icon ?? serverIcon);
-  const answerPreview = workEntry.questionAnswer
-    ? getQuestionAnswerHistory(
-        workEntry.questionAnswer,
-        userInputRequestQuestions(workEntry.structuredPayload),
-        m,
-      ).preview
-    : null;
   const viewedImagePath = workEntryViewedImagePath(workEntry);
   const payload = workEntry.structuredPayload;
   const mcpSignIn =
@@ -708,9 +700,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         ? "text-secondary-label"
         : "text-foreground/80";
   const threadLabel = isReasoning ? null : threadReadLabel(previewText, workEntry, threadTarget, m);
-  const accessiblePreview = [threadLabel?.text ?? previewText, answerPreview]
-    .filter(Boolean)
-    .join(": ");
+  const accessiblePreview = threadLabel?.text ?? previewText;
   const accessibleDisplayText = showFailedIndicator
     ? gt`${{ label: accessiblePreview }}, tool call failed`
     : accessiblePreview;
@@ -736,6 +726,38 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
         },
       }
     : undefined;
+
+  if (workEntry.questionAnswer) {
+    return (
+      <section
+        data-qh-answered=""
+        data-work-entry-id={workEntry.id}
+        data-v2-item-type={workEntry.projectedItem?.item.type}
+        data-v2-item-visibility={workEntry.projectedItem?.visibility}
+        className="group/timeline-row relative min-w-0 select-text"
+      >
+        <QuestionAnswerHistory
+          answer={workEntry.questionAnswer}
+          questions={userInputRequestQuestions(workEntry.structuredPayload)}
+          fallback={previewText}
+        />
+        <div className="flex flex-wrap items-center justify-end gap-x-2 text-xs text-muted-foreground">
+          {threadNames.unnamed.map((reference) => (
+            <span className="flex min-w-0 items-center gap-1" key={reference.threadId}>
+              <T context="the thread's name follows">
+                <span className="shrink-0">answered by</span> <Var>{threadLink(reference)}</Var>
+              </T>
+            </span>
+          ))}
+          <TimelineRowTimestamp
+            createdAt={workEntry.createdAt}
+            timestampFormat={timestampFormat}
+            className="leading-5"
+          />
+        </div>
+      </section>
+    );
+  }
 
   return (
     <WorkLogRow
@@ -783,7 +805,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             <span
               ref={commandNotice ? undefined : labelRef}
               className={cn(
-                answerPreview || mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
+                mcpSignIn ? "min-w-0" : "min-w-0 flex-1",
                 wrapLabel
                   ? "whitespace-pre-wrap wrap-anywhere"
                   : commandNotice
@@ -821,17 +843,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
                 )
               )}
             </span>
-            {answerPreview ? (
-              <span
-                dir="auto"
-                className={cn(
-                  "min-w-0 truncate",
-                  expanded ? "text-muted-foreground" : "text-foreground",
-                )}
-              >
-                {answerPreview}
-              </span>
-            ) : null}
             {mcpSignIn}
           </p>
         </div>
@@ -932,16 +943,6 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           />
         </WorkLogDetails>
       ) : null}
-      {(expanded || ctx.findActive) && workEntry.questionAnswer ? (
-        <QuestionAnswerHistory
-          answer={workEntry.questionAnswer}
-          questions={userInputRequestQuestions(workEntry.structuredPayload)}
-          hidden={!expanded}
-          revealRef={findRevealRef(() => {
-            if (!expanded) toggleExpanded();
-          })}
-        />
-      ) : null}
       {expanded && isReasoning ? <ReasoningTraceContent entries={[workEntry]} /> : null}
       {expanded &&
       !isReasoning &&
@@ -984,18 +985,53 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
   );
 }
 
+function QhExchangeText({ text, find }: { text: string; find: boolean }) {
+  const element = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const syncLayout = useSyncLayout();
+  const gt = useGT();
+  const open = expanded || find;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- offer a disclosure only for text actually clipped at this width.
+  useLayoutEffect(() => {
+    const target = element.current;
+    if (!target || open || !text) return;
+    const measure = () => setClipped(target.scrollHeight > target.clientHeight + 1);
+    measure();
+    return observeResize(target, measure);
+  }, [open, text]);
+  return (
+    <div className="min-w-0">
+      <p dir="auto" ref={element} className={open ? undefined : "line-clamp-2"}>
+        {text}
+      </p>
+      {!find && (expanded || clipped) && (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          className="mt-0.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:underline"
+          onClick={() => {
+            setExpanded(!expanded);
+            syncLayout();
+          }}
+        >
+          {expanded ? gt`Show less` : gt`Show more`}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function QuestionAnswerHistory({
   answer,
   questions,
-  hidden,
-  revealRef,
+  fallback,
 }: {
   answer: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
   questions: ReturnType<typeof userInputRequestQuestions>;
-  hidden: boolean;
-  revealRef: ReturnType<typeof findRevealRef>;
+  fallback: string;
 }) {
-  const { activeThreadEnvironmentId } = use(TimelineRowCtx);
+  const { activeThreadEnvironmentId, findActive } = use(TimelineRowCtx);
   const { entries } = getQuestionAnswerHistory(answer, questions, useMessages());
   const attachments = Object.values(answer.attachmentsByQuestionId).flat();
   const resources = attachments.map((attachment) => ({
@@ -1004,48 +1040,49 @@ function QuestionAnswerHistory({
   }));
   const urls = useAssetUrls(activeThreadEnvironmentId, resources);
   return (
-    // Mounted while find is open so a collapsed card's matches exist; `beforematch` does not bubble.
-    <div
-      ref={revealRef}
-      hidden={hidden}
-      className="ms-7.5 mt-2 space-y-2"
-      onClick={stopRowToggle}
-      data-thread-find-text="true"
-    >
-      {entries.map((entry) => {
+    <div data-thread-find-text="true" onClick={stopRowToggle}>
+      {!entries.length && <p>{fallback}</p>}
+      {entries.map((entry, index) => {
         return (
-          <div key={entry.id} className="space-y-1">
-            {answer.questionTextById?.[entry.id] ? (
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                {answer.questionTextById[entry.id]}
-              </p>
-            ) : null}
-            {entry.text ? (
-              <p className="ms-3 whitespace-pre-wrap text-sm text-muted-foreground">{entry.text}</p>
-            ) : null}
-            <div className="flex flex-wrap gap-2">
-              {entry.attachments.map((attachment) => {
-                const url = urls[attachments.indexOf(attachment)];
-                return (
-                  <a
-                    key={attachment.id}
-                    href={url ?? undefined}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-sm underline"
-                  >
-                    {attachment.type === "image" && url ? (
-                      <img
-                        src={url}
-                        alt={attachment.name}
-                        className="h-20 max-w-32 rounded object-contain"
-                      />
-                    ) : (
-                      attachment.name
-                    )}
-                  </a>
-                );
-              })}
+          <div key={entry.id} data-qh-exchange="">
+            <div data-qh-question="">
+              <span data-qh-exchange-label="">
+                <T>Question</T>
+                {entries.length > 1 && " " + (index + 1)}
+              </span>
+              <QhExchangeText text={entry.question || fallback} find={Boolean(findActive)} />
+            </div>
+            <div data-qh-answer="">
+              <span data-qh-exchange-label="">
+                <T>Reply</T>
+              </span>
+              {entry.text ? <QhExchangeText text={entry.text} find={Boolean(findActive)} /> : null}
+              {entry.attachments.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {entry.attachments.map((attachment) => {
+                    const url = urls[attachments.indexOf(attachment)];
+                    return (
+                      <a
+                        key={attachment.id}
+                        href={url ?? undefined}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-sm underline"
+                      >
+                        {attachment.type === "image" && url ? (
+                          <img
+                            src={url}
+                            alt={attachment.name}
+                            className="h-12 max-w-24 rounded object-contain"
+                          />
+                        ) : (
+                          attachment.name
+                        )}
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
         );

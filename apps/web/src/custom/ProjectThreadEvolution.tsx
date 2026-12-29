@@ -14,10 +14,14 @@ import { useClientSettings } from "../hooks/useSettings";
 import type { ThreadHistoryMeta } from "@t3tools/client-runtime/state/threads";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
+import { QhTitleHistory } from "./QhTitleHistory";
 import { formatShortTimestamp } from "../timestampFormat";
 
 export interface EvolutionTarget {
   readonly host: HTMLDivElement;
+  readonly title: string;
+  readonly titleFocus: boolean;
+  readonly contextFocus?: import("./QhMonitor").QhContextState | undefined;
   readonly thread: ScopedThreadRef | null;
   readonly runs: ReadonlyArray<
     Pick<
@@ -37,7 +41,7 @@ export interface EvolutionTarget {
   readonly onNavigate: () => void;
 }
 
-interface EvolutionProps {
+export interface EvolutionProps {
   readonly target: EvolutionTarget;
   readonly rows: readonly MessagesTimelineRow[];
   readonly items: readonly TimelineMinimapItem[];
@@ -97,77 +101,86 @@ export function ProjectThreadEvolution(props: EvolutionProps) {
     }
   };
   return (
-    <section className="mb-3 rounded-lg border border-border bg-card text-xs" data-qh-evolution>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => {
-          if (expanded) request.current?.abort();
-          else void loadOverview();
-          setExpanded(!expanded);
-        }}
-        className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium hover:bg-muted/50"
-      >
-        <HistoryIcon className="size-3.5 text-primary" aria-hidden />
-        {gt`当前对话演变`}
-        {expanded ? (
-          <ChevronDownIcon className="ms-auto size-4" />
-        ) : (
-          <ChevronRightIcon className="ms-auto size-4" />
-        )}
-      </button>
-      {expanded && (
-        <div className="space-y-2 px-2.5 pb-2">
-          {loading || history.loading ? (
-            <p role="status" className="text-muted-foreground">{gt`正在加载对话记录…`}</p>
-          ) : null}
-          {(history.error || loadError) && (
-            <p role="status" className="wrap-anywhere text-destructive">
-              {loadError ?? history.error}
-            </p>
-          )}
-          {!loading && !loadError && (
-            <EvolutionBranches
-              {...props}
-              hasEarlier={history.hasMoreHistory}
-              middleId={middle?.userMessageId}
-              gaps={history.gaps ?? []}
-            />
-          )}
-          {!loading && !loadError && (history.hasMoreHistory || gap) && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-2xs text-muted-foreground">{gt`部分记录尚未加载`}</span>
-              {history.hasMoreHistory ? (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={history.loading}
-                  onClick={() => void loadOverview()}
-                >
-                  {gt`加载开头`}
-                </Button>
-              ) : thread && gap ? (
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="ghost"
-                  disabled={history.loading}
-                  onClick={() =>
-                    void load({
-                      environmentId: thread.environmentId,
-                      input: { threadId: thread.threadId, gapSeamItemId: gap.seamItemId },
-                    })
-                  }
-                >
-                  {gt`补载中间记录`}
-                </Button>
-              ) : null}
-            </div>
-          )}
-        </div>
+    <>
+      {thread && (
+        <QhTitleHistory
+          key={props.target.titleFocus ? "titles" : "tree"}
+          thread={thread}
+          {...props}
+        />
       )}
-    </section>
+      <section className="mb-3 rounded-lg border border-border bg-card text-xs" data-qh-evolution>
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => {
+            if (expanded) request.current?.abort();
+            else void loadOverview();
+            setExpanded(!expanded);
+          }}
+          className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left font-medium hover:bg-muted/50"
+        >
+          <HistoryIcon className="size-3.5 text-primary" aria-hidden />
+          {gt`当前对话演变`}
+          {expanded ? (
+            <ChevronDownIcon className="ms-auto size-4" />
+          ) : (
+            <ChevronRightIcon className="ms-auto size-4" />
+          )}
+        </button>
+        {expanded && (
+          <div className="space-y-2 px-2.5 pb-2">
+            {loading || history.loading ? (
+              <p role="status" className="text-muted-foreground">{gt`正在加载对话记录…`}</p>
+            ) : null}
+            {(history.error || loadError) && (
+              <p role="status" className="wrap-anywhere text-destructive">
+                {loadError ?? history.error}
+              </p>
+            )}
+            {!loading && !loadError && (
+              <EvolutionBranches
+                {...props}
+                hasEarlier={history.hasMoreHistory}
+                middleId={middle?.userMessageId}
+                gaps={history.gaps ?? []}
+              />
+            )}
+            {!loading && !loadError && (history.hasMoreHistory || gap) && (
+              <div className="flex flex-wrap items-center gap-1">
+                <span className="text-2xs text-muted-foreground">{gt`部分记录尚未加载`}</span>
+                {history.hasMoreHistory ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={history.loading}
+                    onClick={() => void loadOverview()}
+                  >
+                    {gt`加载开头`}
+                  </Button>
+                ) : thread && gap ? (
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={history.loading}
+                    onClick={() =>
+                      void load({
+                        environmentId: thread.environmentId,
+                        input: { threadId: thread.threadId, gapSeamItemId: gap.seamItemId },
+                      })
+                    }
+                  >
+                    {gt`补载中间记录`}
+                  </Button>
+                ) : null}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 

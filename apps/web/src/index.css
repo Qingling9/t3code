@@ -1676,10 +1676,6 @@ html[data-theme-id] [data-chat-header] {
 }
 
 /* Keep the reading surface neutral. Only the non-interactive perimeter catches the light. */
-div[data-qh-temporary="true"] {
-  --qh-temporary-accent: light-dark(#a36932, #d2a771);
-}
-
 [data-qh-temporary-body] {
   background-color: light-dark(white, var(--background));
 }
@@ -1690,19 +1686,60 @@ div[data-qh-temporary="true"] {
 }
 
 div[data-qh-temporary="true"]::after {
+  content: "";
   position: absolute;
   z-index: 45;
   inset: 0;
   pointer-events: none;
+  border: 4px solid transparent;
+  border-radius: 15px;
+  background: linear-gradient(
+      132deg,
+      light-dark(#acc9ee, #9bbbd8),
+      light-dark(#f0f7ff, #c5e3ef) 15%,
+      light-dark(#9ab3db, #8099cb) 38%,
+      light-dark(#a4acd0, #9ca9d6) 60%,
+      light-dark(#eff4ff, #a9c7e0) 87%,
+      light-dark(#91adce, #8199c4)
+    )
+    border-box;
+  mask:
+    linear-gradient(#000 0 0) padding-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+div[data-qh-temporary="true"]::before {
+  position: absolute;
   content: "";
-  border: 2px solid var(--qh-temporary-accent);
-  border-inline: 2px solid color-mix(in srgb, var(--qh-temporary-accent) 88%, transparent);
+  inset: 0;
+  pointer-events: none;
+  z-index: 44;
+  border-radius: 15px;
   box-shadow:
-    inset 0 0 0 1px light-dark(#fff9, #fff2),
-    inset 0 0 0 2px color-mix(in srgb, var(--qh-temporary-accent) 32%, transparent),
-    inset 0 0 9px color-mix(in srgb, var(--qh-temporary-accent) 18%, transparent);
+    inset 0 0 0 1px light-dark(#98afce, #99b8de),
+    inset 0 0 0 5px light-dark(#dfeafa64, #deeaff30),
+    inset 0 0 9px 4px light-dark(#789acf65, #87a6df43),
+    inset 0 0 22px 4px light-dark(#8daadd34, #87a6df1a);
 }
 
+[data-chat-header] button[data-qh-temporary="true"],
+[data-chat-composer-footer] button[data-qh-temporary="true"] {
+  --control-icon-color: currentColor;
+  color: light-dark(#3d5987, #c1d5f4);
+  border: 1px solid light-dark(#c5d2e9, #637796);
+  background: linear-gradient(158deg, light-dark(#f6f9fe, #273342), light-dark(#e5eaf5, #30394f));
+  box-shadow:
+    inset 0 1px 2px light-dark(#fff, #f1f6ff1f),
+    0 1px 3px #25396011;
+}
+@media (forced-colors: active) {
+  div[data-qh-temporary="true"]::after {
+    border-color: Highlight;
+    mask: none;
+    background: none;
+    box-shadow: none;
+  }
+}
 html[data-theme-id] [data-chat-header] [data-slot="button"],
 html[data-theme-id] [data-chat-header] [data-slot="menu-trigger"],
 html[data-theme-id] [data-chat-header] [data-toolbar-control] {

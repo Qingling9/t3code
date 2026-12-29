@@ -1,3 +1,4 @@
+import { promoteQhNote } from "./custom/qhThreadNotes";
 import {
   composerFileAttachmentMimeType,
   composerImageDedupKey,
@@ -493,6 +494,7 @@ const PersistedDraftThreadState = Schema.Struct({
   projectId: ProjectId,
   logicalProjectKey: Schema.optionalKey(Schema.String),
   qhTemporary: Schema.optionalKey(Schema.Boolean),
+  qhDraftTitle: Schema.optionalKey(Schema.String),
   environmentSelection: Schema.optionalKey(Schema.Literals(["auto", "manual"])),
   loadBalancedEnvironmentId: Schema.optionalKey(Schema.NullOr(Schema.String)),
   createdAt: Schema.String,
@@ -595,6 +597,7 @@ export function composerDraftHasUserContent(
 }
 
 export interface DraftSessionState {
+  qhDraftTitle?: string;
   qhTemporary?: boolean;
   threadId: ThreadId;
   environmentId: EnvironmentId;
@@ -728,6 +731,7 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     options: {
       qhTemporary?: boolean;
+      qhDraftTitle?: string;
       branch?: string | null;
       worktreePath?: string | null;
       projectRef?: ScopedProjectRef;
@@ -1913,6 +1917,7 @@ function createDraftThreadState(
         : {}),
     createdAt: options?.createdAt ?? existingThread?.createdAt ?? new Date().toISOString(),
     ...(existingThread?.qhTemporary ? { qhTemporary: true } : {}),
+    ...(existingThread?.qhDraftTitle ? { qhDraftTitle: existingThread.qhDraftTitle } : {}),
     runtimeMode: options?.runtimeMode ?? existingThread?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
     interactionMode:
       options?.interactionMode ?? existingThread?.interactionMode ?? DEFAULT_INTERACTION_MODE,
@@ -1981,6 +1986,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.projectId === right.projectId &&
     left.logicalProjectKey === right.logicalProjectKey &&
     left.qhTemporary === right.qhTemporary &&
+    left.qhDraftTitle === right.qhDraftTitle &&
     left.environmentSelection === right.environmentSelection &&
     left.loadBalancedEnvironmentId === right.loadBalancedEnvironmentId &&
     left.createdAt === right.createdAt &&
@@ -2158,6 +2164,10 @@ function normalizePersistedDraftThreads(
             ? createdAt
             : new Date().toISOString(),
         ...(candidateDraftThread.qhTemporary === true ? { qhTemporary: true } : {}),
+        ...(typeof candidateDraftThread.qhDraftTitle === "string" &&
+        candidateDraftThread.qhDraftTitle.trim()
+          ? { qhDraftTitle: candidateDraftThread.qhDraftTitle.trim() }
+          : {}),
         runtimeMode: isRuntimeMode(candidateDraftThread.runtimeMode)
           ? candidateDraftThread.runtimeMode
           : DEFAULT_RUNTIME_MODE,
@@ -3020,6 +3030,9 @@ function toHydratedDraftThreadState(
       ),
     createdAt: persistedDraftThread.createdAt,
     ...(persistedDraftThread.qhTemporary ? { qhTemporary: true } : {}),
+    ...(persistedDraftThread.qhDraftTitle
+      ? { qhDraftTitle: persistedDraftThread.qhDraftTitle }
+      : {}),
     runtimeMode: persistedDraftThread.runtimeMode,
     interactionMode: persistedDraftThread.interactionMode,
     branch: persistedDraftThread.branch,
@@ -3334,6 +3347,9 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? existing.createdAt
                   : options.createdAt || existing.createdAt,
               ...((options.qhTemporary ?? existing.qhTemporary) ? { qhTemporary: true } : {}),
+              ...((options.qhDraftTitle ?? existing.qhDraftTitle)?.trim()
+                ? { qhDraftTitle: (options.qhDraftTitle ?? existing.qhDraftTitle ?? "").trim() }
+                : {}),
               runtimeMode: options.runtimeMode ?? existing.runtimeMode,
               interactionMode: options.interactionMode ?? existing.interactionMode,
               branch: nextBranch,
@@ -3357,6 +3373,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.loadBalancedEnvironmentId === existing.loadBalancedEnvironmentId &&
               nextDraftThread.createdAt === existing.createdAt &&
               nextDraftThread.qhTemporary === existing.qhTemporary &&
+              nextDraftThread.qhDraftTitle === existing.qhDraftTitle &&
               nextDraftThread.runtimeMode === existing.runtimeMode &&
               nextDraftThread.interactionMode === existing.interactionMode &&
               nextDraftThread.branch === existing.branch &&
@@ -3486,6 +3503,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               },
             };
           });
+          if (promotedTo !== null) promoteQhNote(threadKey, composerTargetKey(promotedTo));
           if (wasFollowUp && promotedTo !== null) markFollowUpDraft(promotedTo);
         },
         clearDraftThread: (threadRef) => {

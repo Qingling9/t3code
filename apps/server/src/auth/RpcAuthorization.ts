@@ -61,6 +61,11 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadFamily]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadTitles]: AuthOrchestrationReadScope,
+  [ORCHESTRATION_V2_WS_METHODS.getQhTitleHistory]: AuthOrchestrationOperateScope,
+  [ORCHESTRATION_V2_WS_METHODS.getQhInstructions]: AuthEnvironmentMaintainScope,
+  [ORCHESTRATION_V2_WS_METHODS.getQhContext]: AuthEnvironmentMaintainScope,
+  [ORCHESTRATION_V2_WS_METHODS.getQhDeletedThreads]: AuthOrchestrationReadScope,
+  [ORCHESTRATION_V2_WS_METHODS.reviewQhGuide]: AuthEnvironmentMaintainScope,
   [ORCHESTRATION_V2_WS_METHODS.getThreadLinkMetadata]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.getOlderSettledThreads]: AuthOrchestrationReadScope,
@@ -346,6 +351,24 @@ const requiredScopesForRpcCall = (
   method: string,
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
+  if (method === ORCHESTRATION_V2_WS_METHODS.getQhDeletedThreads) {
+    return [AuthOrchestrationOperateScope, AuthOrchestrationReadScope];
+  }
+  if (method === ORCHESTRATION_V2_WS_METHODS.reviewQhGuide) {
+    return [
+      AuthEnvironmentMaintainScope,
+      AuthFilesystemReadScope,
+      AuthFilesystemWriteScope,
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ];
+  }
+  if (
+    method === ORCHESTRATION_V2_WS_METHODS.getQhInstructions ||
+    method === ORCHESTRATION_V2_WS_METHODS.getQhContext
+  ) {
+    return [AuthEnvironmentMaintainScope, AuthFilesystemReadScope, AuthOrchestrationReadScope];
+  }
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }

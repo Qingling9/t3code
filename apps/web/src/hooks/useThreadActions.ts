@@ -1,3 +1,4 @@
+import { writeQhNote } from "../custom/qhThreadNotes";
 import {
   gitCommandErrorDetail,
   markedTextEnglish,
@@ -593,6 +594,7 @@ export function useThreadActions() {
         ]) {
           releaseComposerDraftUploads(ref);
           clearComposerDraftForThread(ref);
+          writeQhNote(scopedThreadKey(ref), "");
           removeThreadDetailsExpanded(ref);
         }
         expireThreadUndos(target, [...LIST_PLACEMENT_UNDO_KINDS, "archive"]);
@@ -803,6 +805,7 @@ export function useThreadActions() {
     refreshArchivedThreadsForEnvironment(threadRef.environmentId);
     releaseComposerDraftUploads(threadRef);
     clearComposerDraftForThread(threadRef);
+    writeQhNote(scopedThreadKey(threadRef), "");
     // The server deletes the thread's side chats with it.
     const cleanedSideChats = new Set<ThreadId>();
     for (const entry of entries) {
@@ -817,6 +820,7 @@ export function useThreadActions() {
       const sideChatRef = scopeThreadRef(threadRef.environmentId, entry.id);
       releaseComposerDraftUploads(sideChatRef);
       clearComposerDraftForThread(sideChatRef);
+      writeQhNote(scopedThreadKey(sideChatRef), "");
       removeThreadDetailsExpanded(sideChatRef);
     }
     clearProjectDraftThreadById(

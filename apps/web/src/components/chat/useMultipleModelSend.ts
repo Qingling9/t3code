@@ -1,3 +1,4 @@
+import { suggestQhRule } from "../../custom/qhRuleSuggestions";
 import { useMessages, msg, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -99,6 +100,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     attachmentsPromise,
     usesAttachmentUploads,
     qhTemporary,
+    qhDraftTitle,
     readBlockReason,
     buildOutgoingMessageContext,
     isCurrentSend,
@@ -114,6 +116,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
     readonly qhTemporary: boolean;
+    readonly qhDraftTitle: string | undefined;
     readonly readBlockReason: () => string | null;
     readonly buildOutgoingMessageContext: (
       attachmentIds: ReadonlyArray<string>,
@@ -141,7 +144,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       const context = buildOutgoingMessageContext(
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
-      const title = deriveComposerSendTitle(sendSnapshot, m);
+      const title = qhDraftTitle ?? deriveComposerSendTitle(sendSnapshot, m);
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -166,6 +169,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
       );
       const starts = Promise.all(
         targets.map(async (target) => {
+          let submitted: ThreadId | undefined;
           const started = await startFanoutThread({
             retryKey: JSON.stringify([
               routeThreadKey,
@@ -178,6 +182,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
             model: target.selection.model,
             uncertainSubmissions: uncertainSubmissionsRef.current,
             start: (targetThreadId) => {
+              submitted = targetThreadId;
               return startThreadTurn({
                 environmentId,
                 input: {
@@ -192,7 +197,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     }),
                   },
                   modelSelection: target.selection,
-                  titleSeed: title,
+                  ...(qhDraftTitle ? {} : { titleSeed: title }),
                   runtimeMode,
                   interactionMode: DEFAULT_INTERACTION_MODE,
                   bootstrap: {
@@ -227,8 +232,15 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                 params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
               }),
           });
-          if (started) startedCount += 1;
-          else failedSelections.push(target.selection);
+          if (started) {
+            if (!startedCount && submitted && !qhTemporary && !project.isScratch)
+              suggestQhRule(
+                scopeThreadRef(environmentId, submitted),
+                project.id,
+                sendSnapshot.draftText,
+              );
+            startedCount += 1;
+          } else failedSelections.push(target.selection);
         }),
       );
       sendInFlightRef.current = false;

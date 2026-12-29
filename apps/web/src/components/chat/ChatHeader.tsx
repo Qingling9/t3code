@@ -15,7 +15,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { scratchProjectDefaultLabel } from "@t3tools/client-runtime/state/scratch-project-title";
-import { ChevronDownIcon } from "lucide-react";
+import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
+import { ChevronDownIcon, PencilIcon } from "lucide-react";
 import {
   memo,
   useEffect,
@@ -56,9 +57,11 @@ import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 interface ChatHeaderProps {
+  runContext?: React.ReactNode;
   activeThreadEnvironmentId: EnvironmentId;
   activeThreadId: ThreadId;
   activeThreadTitle: string;
+  draftTitleId?: DraftId | null;
   activeThreadLinkOrigin?: string | null | undefined;
   isServerThread: boolean;
   activeProject: EnvironmentProject | null;
@@ -88,9 +91,11 @@ function resolveRenameCommit(input: {
 }
 
 export const ChatHeader = memo(function ChatHeader({
+  runContext,
   activeThreadEnvironmentId,
   activeThreadId,
   activeThreadTitle,
+  draftTitleId,
   activeThreadLinkOrigin,
   isServerThread,
   activeProject,
@@ -198,7 +203,7 @@ export const ChatHeader = memo(function ChatHeader({
   const titleButtonRef = useRef<HTMLButtonElement>(null);
   const startRename = () => {
     if (
-      !isServerThread ||
+      (!isServerThread && !draftTitleId) ||
       !readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)
     )
       return;
@@ -206,7 +211,9 @@ export const ChatHeader = memo(function ChatHeader({
     setRenaming({
       environmentId: activeThreadEnvironmentId,
       threadId: activeThreadId,
-      title: activeThreadTitle,
+      title: draftTitleId
+        ? (useComposerDraftStore.getState().getDraftSession(draftTitleId)?.qhDraftTitle ?? "")
+        : activeThreadTitle,
     });
   };
   const closeRename = () => {
@@ -216,6 +223,13 @@ export const ChatHeader = memo(function ChatHeader({
   const commitRename = (title: string) => {
     setRenaming(null);
     if (!readEnvironmentScope(activeThreadEnvironmentId, AuthOrchestrationOperateScope)) return;
+    if (draftTitleId && !isServerThread) {
+      const drafts = useComposerDraftStore.getState();
+      if (drafts.getDraftSession(draftTitleId)?.threadId === activeThreadId) {
+        drafts.setDraftThreadContext(draftTitleId, { qhDraftTitle: title.trim() });
+      }
+      return;
+    }
     const resolution = resolveRenameCommit({
       title,
       originalTitle: renamingTitle ?? activeThreadTitle,
@@ -338,8 +352,17 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        // The files control joins the project hierarchy and panel controls at sm and above.
-        rightPanelOpen ? "pr-10" : activeProject ? "pr-36 sm:pr-44" : "pr-24",
+        // Fixed controls are out of flow. Reserve 2rem per icon plus a small gap.
+        // Saved conversations also have context and (with a project) title history.
+        rightPanelOpen
+          ? "pr-10"
+          : activeProject
+            ? isServerThread
+              ? "pr-50 sm:pr-58"
+              : "pr-36 sm:pr-44"
+            : isServerThread
+              ? "pr-34"
+              : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -429,6 +452,7 @@ export const ChatHeader = memo(function ChatHeader({
               dir="auto"
               aria-label={gt`Thread title`}
               className="min-w-0 flex-1 rounded-sm bg-transparent text-sm font-medium text-foreground outline-none ring-1 ring-inset ring-ring/50 focus:ring-ring"
+              placeholder={draftTitleId ? gt`Automatic title` : undefined}
               defaultValue={renamingTitle}
               onBlur={(event) => {
                 if (renameCommittedRef.current) return;
@@ -469,6 +493,25 @@ export const ChatHeader = memo(function ChatHeader({
                 className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/thread-title:opacity-100 group-focus-visible/thread-title:opacity-100"
               />
             </SharedTooltipTrigger>
+          ) : draftTitleId && canOperateThread ? (
+            <SharedTooltipTrigger
+              label={gt`Edit thread title`}
+              render={
+                <button
+                  type="button"
+                  ref={titleButtonRef}
+                  data-qh-edit-draft-title=""
+                  onClick={startRename}
+                  aria-label={gt`Edit thread title`}
+                  className="inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                />
+              }
+            >
+              <WorkspaceBreadcrumbText dir={textDirection(activeThreadTitle)}>
+                {activeThreadTitle}
+              </WorkspaceBreadcrumbText>
+              <PencilIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+            </SharedTooltipTrigger>
           ) : (
             <SharedTooltipTrigger
               render={
@@ -502,6 +545,11 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {runContext ? (
+        <div className="@container/composer-surface" data-qh-run-context="">
+          {runContext}
+        </div>
+      ) : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
       {guides.dialog}
     </div>

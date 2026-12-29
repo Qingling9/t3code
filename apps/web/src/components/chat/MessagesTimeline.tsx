@@ -39,6 +39,8 @@ import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
 import { createPortal } from "react-dom";
+import { QhContextDetails } from "../../custom/QhContextDetails";
+import { QhSkillPlacement } from "../../custom/QhMonitor";
 import { ProjectThreadEvolution, type EvolutionTarget } from "../../custom/ProjectThreadEvolution";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -1865,10 +1867,11 @@ const ConversationTimeline = memo(function ConversationTimeline({
       viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
     });
   };
+  const EvolutionView = evolution?.contextFocus ? QhContextDetails : ProjectThreadEvolution;
   const evolutionTree =
     evolution &&
     createPortal(
-      <ProjectThreadEvolution
+      <EvolutionView
         key={routeThreadKey}
         target={evolution}
         rows={rows}
@@ -1914,95 +1917,97 @@ const ConversationTimeline = memo(function ConversationTimeline({
   }
 
   return (
-    <TooltipProvider>
-      {evolutionTree}
-      {activityAnnouncer}
-      <MarkdownFindContext value={findActive}>
-        <TimelineRowActivityCtx value={activityState}>
-          <TooltipScrollDismissArea
-            ref={attachTimelineViewportElement}
-            className="relative h-full min-h-0 @container-size"
-            data-assistant-citation-viewport="true"
-            data-thread-find-key={listIdentityKey}
-            data-timeline-loading={loading ? "true" : undefined}
-            // Scopes the find ::highlight rules in index.css to a timeline that is searching.
-            data-thread-find-highlights={findActive ? "" : undefined}
-          >
-            {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
-            citationThreadRef ? (
-              <AssistantSelectionToolbar
-                isWorking={isWorking}
-                viewport={timelineViewportElement}
-                threadRef={citationThreadRef}
-                {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
-                {...(getShortcutContext ? { getShortcutContext } : {})}
-                {...(onAskAssistantTextInSideChat
-                  ? { onAskInSideChat: onAskAssistantTextInSideChat }
-                  : {})}
-                {...(readFromHere ? { readFromHere } : {})}
+    <QhSkillPlacement entries={timelineEntries}>
+      <TooltipProvider>
+        {evolutionTree}
+        {activityAnnouncer}
+        <MarkdownFindContext value={findActive}>
+          <TimelineRowActivityCtx value={activityState}>
+            <TooltipScrollDismissArea
+              ref={attachTimelineViewportElement}
+              className="relative h-full min-h-0 @container-size"
+              data-assistant-citation-viewport="true"
+              data-thread-find-key={listIdentityKey}
+              data-timeline-loading={loading ? "true" : undefined}
+              // Scopes the find ::highlight rules in index.css to a timeline that is searching.
+              data-thread-find-highlights={findActive ? "" : undefined}
+            >
+              {(onCiteAssistantText || onAskAssistantTextInSideChat || readFromHere) &&
+              citationThreadRef ? (
+                <AssistantSelectionToolbar
+                  isWorking={isWorking}
+                  viewport={timelineViewportElement}
+                  threadRef={citationThreadRef}
+                  {...(onCiteAssistantText ? { onCite: onCiteAssistantText } : {})}
+                  {...(getShortcutContext ? { getShortcutContext } : {})}
+                  {...(onAskAssistantTextInSideChat
+                    ? { onAskInSideChat: onAskAssistantTextInSideChat }
+                    : {})}
+                  {...(readFromHere ? { readFromHere } : {})}
+                />
+              ) : null}
+              <LegendList<MessagesTimelineRow>
+                ref={setTimelineList}
+                data={rows}
+                extraData={listExtraData}
+                keyExtractor={keyExtractor}
+                getItemType={getItemType}
+                renderItem={renderItem}
+                estimatedItemSize={90}
+                initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
+                // Legend needs a data refresh to mount new pins without a scroll event.
+                dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
+                {...(alwaysRender ? { alwaysRender } : {})}
+                onLoad={handleListLoad}
+                {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
+                contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
+                maintainScrollAtEnd={maintainScrollAtEnd}
+                onLayout={pinEndOnViewportResize}
+                // A restore owns the scroll position until it lands. Anchoring would
+                // move it for the previous thread's header as the list swaps threads.
+                maintainVisibleContentPosition={
+                  findActive || citationPositioning || restoringThreadPosition
+                    ? false
+                    : maintainVisibleContentPosition
+                }
+                maintainScrollAtEndThreshold={1}
+                onScroll={handleScroll}
+                onItemSizeChanged={handleItemSizeChanged}
+                onMetricsChange={handleListMetricsChange}
+                // Keyboard scrolling only moves the focused element; F6 and clicks land here.
+                tabIndex={-1}
+                data-workspace-focus-default
+                // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
+                showsHorizontalScrollIndicator={false}
+                className={cn(
+                  "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
+                  topFadeEnabled && "topbar-scroll-fade",
+                  // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
+                  restoringThreadPosition &&
+                    anchorLastUserMessage &&
+                    restoreRowIndex >= 0 &&
+                    alignedThreadKey !== listIdentityKey &&
+                    "invisible",
+                )}
+                ListHeaderComponent={listHeader}
+                ListFooterComponent={timelineListFooter}
               />
-            ) : null}
-            <LegendList<MessagesTimelineRow>
-              ref={setTimelineList}
-              data={rows}
-              extraData={listExtraData}
-              keyExtractor={keyExtractor}
-              getItemType={getItemType}
-              renderItem={renderItem}
-              estimatedItemSize={90}
-              initialScrollAtEnd={!findActive && citationRequest === null && !opensAwayFromEnd}
-              // Legend needs a data refresh to mount new pins without a scroll event.
-              dataVersion={`${readyCitationRequest?.key ?? listIdentityKey}:${alwaysRenderKeys.join(",")}`}
-              {...(alwaysRender ? { alwaysRender } : {})}
-              onLoad={handleListLoad}
-              {...(anchoredEndSpace ? { anchoredEndSpace } : {})}
-              contentInsetEndAdjustment={anchoredEndSpace ? contentInsetEndAdjustment : 0}
-              maintainScrollAtEnd={maintainScrollAtEnd}
-              onLayout={pinEndOnViewportResize}
-              // A restore owns the scroll position until it lands. Anchoring would
-              // move it for the previous thread's header as the list swaps threads.
-              maintainVisibleContentPosition={
-                findActive || citationPositioning || restoringThreadPosition
-                  ? false
-                  : maintainVisibleContentPosition
-              }
-              maintainScrollAtEndThreshold={1}
-              onScroll={handleScroll}
-              onItemSizeChanged={handleItemSizeChanged}
-              onMetricsChange={handleListMetricsChange}
-              // Keyboard scrolling only moves the focused element; F6 and clicks land here.
-              tabIndex={-1}
-              data-workspace-focus-default
-              // LegendList defaults this to true and writes inline overflowX: "auto", overriding overflow-x-hidden.
-              showsHorizontalScrollIndicator={false}
-              className={cn(
-                "messages-timeline-scroll scrollbar-gutter-both h-full min-h-0 overflow-x-hidden overscroll-y-contain [overflow-anchor:none]",
-                topFadeEnabled && "topbar-scroll-fade",
-                // Scrolling to an unmeasured row lands a frame late; don't paint the rows it passes.
-                restoringThreadPosition &&
-                  anchorLastUserMessage &&
-                  restoreRowIndex >= 0 &&
-                  alignedThreadKey !== listIdentityKey &&
-                  "invisible",
-              )}
-              ListHeaderComponent={listHeader}
-              ListFooterComponent={timelineListFooter}
-            />
-            {timelineScrollNode ? (
-              <TimelineMinimap
-                ref={minimapRef}
-                scrollNode={timelineScrollNode}
-                items={minimapItems}
-                hasPersistentGutter={minimapHasPersistentGutter}
-                hitStrip={minimapHitStrip}
-                stripMap={minimapStripMap}
-                onSelect={navigateToTurn}
-              />
-            ) : null}
-          </TooltipScrollDismissArea>
-        </TimelineRowActivityCtx>
-      </MarkdownFindContext>
-    </TooltipProvider>
+              {timelineScrollNode ? (
+                <TimelineMinimap
+                  ref={minimapRef}
+                  scrollNode={timelineScrollNode}
+                  items={minimapItems}
+                  hasPersistentGutter={minimapHasPersistentGutter}
+                  hitStrip={minimapHitStrip}
+                  stripMap={minimapStripMap}
+                  onSelect={navigateToTurn}
+                />
+              ) : null}
+            </TooltipScrollDismissArea>
+          </TimelineRowActivityCtx>
+        </MarkdownFindContext>
+      </TooltipProvider>
+    </QhSkillPlacement>
   );
 });
 

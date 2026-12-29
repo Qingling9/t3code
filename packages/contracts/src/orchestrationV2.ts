@@ -55,7 +55,7 @@ import { ChatAttachment } from "./chatAttachment.ts";
 import { ThreadGuestShare } from "./guestShare.ts";
 import { StoredThreadTags, ThreadTag } from "./threadTags.ts";
 import { ThreadTitleRegenerationOutcome } from "./threadTitle.ts";
-import { ThreadToolOverrides } from "./agentTools.ts";
+import { AgentToolsSkill, ThreadToolOverrides } from "./agentTools.ts";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationSearchThreadsResult,
@@ -4571,6 +4571,11 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getArchivedShellSnapshot: "orchestration.getArchivedShellSnapshot",
   getThreadFamily: "orchestration.getThreadFamily",
   getThreadTitles: "orchestration.getThreadTitles",
+  getQhTitleHistory: "orchestration.getQhTitleHistory",
+  getQhInstructions: "orchestration.getQhInstructions",
+  reviewQhGuide: "orchestration.reviewQhGuide",
+  getQhDeletedThreads: "orchestration.getQhDeletedThreads",
+  getQhContext: "orchestration.getQhContext",
   getThreadLinkMetadata: "orchestration.getThreadLinkMetadata",
   getWorktreeThreadIds: "orchestration.getWorktreeThreadIds",
   getOlderSettledThreads: "orchestration.getOlderSettledThreads",
@@ -4789,6 +4794,118 @@ export const OrchestrationV2ThreadFamily = withCompactShellWire(
 );
 export type OrchestrationV2ThreadFamily = typeof OrchestrationV2ThreadFamily.Type;
 
+// QH desktop reads aggregate provenance, never raw agent logs or arbitrary paths.
+export const QhInstructionEntry = Schema.Struct({
+  category: Schema.Literals(["md", "injection", "hook"]),
+  label: Schema.String,
+  source: Schema.String,
+  text: Schema.String,
+  clipped: Schema.Boolean,
+});
+export type QhInstructionEntry = typeof QhInstructionEntry.Type;
+export const QhInstructions = Schema.Struct({
+  providerId: Schema.NullOr(Schema.String),
+  busy: Schema.Boolean,
+  title: Schema.NullOr(Schema.String),
+  entries: Schema.Array(QhInstructionEntry),
+  skills: Schema.Array(AgentToolsSkill),
+  overrides: ThreadToolOverrides,
+  providers: Schema.Array(
+    Schema.Struct({ id: Schema.String, driver: Schema.String, name: Schema.String }),
+  ),
+  partial: Schema.Boolean,
+});
+export type QhInstructions = typeof QhInstructions.Type;
+export const QhGuideReview = Schema.Struct({
+  status: Schema.Literals(["preview", "exists", "changed", "unavailable", "saved"]),
+  path: Schema.String,
+  revision: Schema.String,
+  exists: Schema.Boolean,
+});
+export type QhGuideReview = typeof QhGuideReview.Type;
+
+export const QhParts = Schema.Struct({
+  system: Schema.Int,
+  rules: Schema.Int,
+  skills: Schema.Int,
+  user: Schema.Int,
+  assistant: Schema.Int,
+  definitions: Schema.Int,
+  calls: Schema.Int,
+  results: Schema.Int,
+  environment: Schema.Int,
+});
+export type QhParts = typeof QhParts.Type;
+export const QhContextSample = Schema.Struct({
+  at: Schema.String,
+  runId: Schema.NullOr(Schema.String),
+  kind: Schema.Literals(["usage", "compact", "prune", "rollback"]),
+  model: Schema.NullOr(Schema.String),
+  used: Schema.NullOr(Schema.Int),
+  capacity: Schema.NullOr(Schema.Int),
+  previous: Schema.NullOr(Schema.Int),
+  following: Schema.optionalKey(Schema.Int),
+  input: Schema.NullOr(Schema.Int),
+  cached: Schema.NullOr(Schema.Int),
+  output: Schema.NullOr(Schema.Int),
+  parts: QhParts,
+  additions: QhParts,
+  skills: Schema.Array(Schema.String),
+  reads: Schema.Int,
+  steps: Schema.Array(Schema.String),
+  history: Schema.NullOr(
+    Schema.Struct({
+      previous: Schema.Int,
+      kept: Schema.Int,
+      after: Schema.Int,
+      user: Schema.Int,
+      assistant: Schema.Int,
+      tools: Schema.Int,
+      keptRuns: Schema.Array(Schema.String),
+    }),
+  ),
+  incomplete: Schema.Boolean,
+});
+export type QhContextSample = typeof QhContextSample.Type;
+export const QhMeter = Schema.Struct({
+  threadId: Schema.String,
+  agent: Schema.String,
+  model: Schema.String,
+  runs: Schema.Int,
+  missing: Schema.Int,
+  partial: Schema.Int,
+  input: Schema.Int,
+  output: Schema.Int,
+  cached: Schema.NullOr(Schema.Int),
+  extra: Schema.NullOr(Schema.Int),
+  workMs: Schema.NullOr(Schema.Int),
+  elapsedMs: Schema.NullOr(Schema.Int),
+});
+export type QhMeter = typeof QhMeter.Type;
+export const QhSkillMark = Schema.Struct({
+  runId: Schema.String,
+  skill: Schema.String,
+  at: Schema.String,
+  evidence: Schema.Literals(["load", "read", "invoke"]),
+});
+export type QhSkillMark = typeof QhSkillMark.Type;
+export const QhContextDetail = Schema.Struct({
+  samples: Schema.Array(QhContextSample),
+  total: Schema.Int,
+  next: Schema.NullOr(Schema.Int),
+  usage: Schema.Array(QhMeter),
+  marks: Schema.Array(QhSkillMark),
+  status: Schema.Literals(["ready", "missing", "partial", "unsupported", "pending"]),
+  checkedAt: Schema.String,
+});
+export type QhContextDetail = typeof QhContextDetail.Type;
+
+export const QhTitleRevision = Schema.Struct({
+  sequence: Schema.Int,
+  title: Schema.String,
+  changedAt: Schema.NullOr(Schema.String),
+});
+export type QhTitleRevision = typeof QhTitleRevision.Type;
 export const OrchestrationV2GetThreadTitlesInput = Schema.Struct({
   threadIds: Schema.Array(ThreadId),
 });
@@ -5424,6 +5541,38 @@ export const OrchestrationV2RpcSchemas = {
   getThreadFamily: {
     input: OrchestrationV2GetThreadFamilyInput,
     output: OrchestrationV2ThreadFamily,
+  },
+  getQhInstructions: {
+    input: Schema.Struct({
+      threadId: Schema.optionalKey(ThreadId),
+      projectId: Schema.optionalKey(ProjectId),
+    }),
+    output: QhInstructions,
+  },
+  getQhDeletedThreads: {
+    input: Schema.Struct({ ids: Schema.Array(ThreadId).check(Schema.isMaxLength(128)) }),
+    output: Schema.Array(ThreadId),
+  },
+  reviewQhGuide: {
+    input: Schema.Struct({
+      threadId: ThreadId,
+      projectId: ProjectId,
+      text: Schema.NonEmptyString.check(Schema.isMaxLength(320)),
+      expectedRevision: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+    }),
+    output: QhGuideReview,
+  },
+  getQhContext: {
+    input: Schema.Struct({
+      threadId: ThreadId,
+      before: Schema.optionalKey(Schema.Int),
+      badgesOnly: Schema.optionalKey(Schema.Boolean),
+    }),
+    output: QhContextDetail,
+  },
+  getQhTitleHistory: {
+    input: Schema.Struct({ threadId: ThreadId, before: Schema.optionalKey(Schema.Int) }),
+    output: Schema.Struct({ entries: Schema.Array(QhTitleRevision), hasMore: Schema.Boolean }),
   },
   getThreadTitles: {
     input: OrchestrationV2GetThreadTitlesInput,

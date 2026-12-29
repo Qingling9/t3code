@@ -1,3 +1,5 @@
+import "~/index.css";
+
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -208,12 +210,64 @@ vi.mock("./settings/useAvailableSettingsSearchItems", () => ({
 
 async function submitProjectAdd(source: string, input: string, draftId?: DraftId) {
   await act(() => openCommandPalette({ open: "add-project", ...(draftId && { draftId }) }));
+  await page.getByRole("button", { name: "More options", exact: true }).click();
   await page.getByText(source, { exact: true }).click();
   await page.getByRole("combobox").fill(input);
   await userEvent.keyboard("{Enter}");
 }
 
 const environmentId = EnvironmentId.make("local");
+
+it("creates a local named project without opening the native folder picker", async () => {
+  setup();
+  const pickFolder = vi.fn();
+  using _bridge = stubGlobal("desktopBridge", { getWslState: async () => null, pickFolder });
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await vi.waitFor(() => expect(document.querySelector("[data-qh-project-name]")).not.toBeNull());
+  const create = () => document.querySelector<HTMLButtonElement>("[data-qh-save-project]")!;
+  expect(create()).toBeDisabled();
+  await userEvent.fill(
+    document.querySelector<HTMLInputElement>("[data-qh-project-name]")!,
+    "  January notes  ",
+  );
+  expect(create()).toBeEnabled();
+  await userEvent.click(create());
+  await vi.waitFor(() =>
+    expect(scopes.createNewProject).toHaveBeenCalledWith(
+      expect.objectContaining({ environmentId, input: { name: "January notes" } }),
+    ),
+  );
+  expect(scopes.createNewProject).toHaveBeenCalledTimes(1);
+  expect(pickFolder).not.toHaveBeenCalled();
+});
+
+it("can use an existing folder in the form without moving its contents or opening another window", async () => {
+  setup(undefined, { parentPath: "/workspace/gallery", entries: [] });
+  const pickFolder = vi.fn();
+  using _bridge = stubGlobal("desktopBridge", { getWslState: async () => null, pickFolder });
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await vi.waitFor(() => expect(document.querySelector("[data-qh-project-name]")).not.toBeNull());
+  await userEvent.fill(
+    document.querySelector<HTMLInputElement>("[data-qh-project-name]")!,
+    "Gallery",
+  );
+  await page.getByRole("button", { name: "Add folder", exact: true }).click();
+  await page.getByRole("textbox", { name: "Folder path" }).fill("/workspace/gallery/");
+  await page.getByRole("button", { name: "Use this folder", exact: true }).click();
+  await page.getByRole("button", { name: "Create project", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(scopes.addProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId,
+        input: expect.objectContaining({ title: "Gallery", workspaceRoot: "/workspace/gallery" }),
+      }),
+    ),
+  );
+  expect(scopes.createNewProject).not.toHaveBeenCalled();
+  expect(pickFolder).not.toHaveBeenCalled();
+});
 
 it("rejects a picked POSIX folder whose name ends in a space instead of adding its sibling", async () => {
   setup();
@@ -236,6 +290,7 @@ it("rejects a picked POSIX folder whose name ends in a space instead of adding i
   await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
   using toast = vi.spyOn(toastManager, "add");
   await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByRole("button", { name: "More options", exact: true }).click();
   await page.getByText("Local folder", { exact: true }).click();
   await act(() =>
     (page.getByRole("button", { name: /Open in/ }).element() as HTMLButtonElement).click(),

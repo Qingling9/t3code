@@ -231,3 +231,48 @@ it("previews the action the held modifier selects after paste resets shortcut st
   await act(() => window.dispatchEvent(new KeyboardEvent("keyup", { key })));
   expect(send()).toHaveAccessibleName("Steer message");
 });
+
+it("offers steering and a one-off queue on the running send button without resubmitting the form", async () => {
+  const props = { ...setup(), hasSendableContent: true, onDispatchMessage: vi.fn() };
+  await using screen = await render(<ComposerPrimaryActions {...props} runId="first" />);
+  const send = () =>
+    screen.getByRole("button", { name: /(Steer|Queue) message/ }).element() as HTMLButtonElement;
+  const open = async () => {
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    await act(() => {
+      send().dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    return Array.from(
+      document.querySelectorAll<HTMLElement>("[data-qh-dispatch-menu] [role=menuitem]"),
+    );
+  };
+  const options = await open();
+  expect(options).toHaveLength(2);
+  expect(props.onSubmitMessage).not.toHaveBeenCalled();
+  expect(props.onDispatchMessage).not.toHaveBeenCalled();
+  await act(() => options[1]!.click());
+  expect(props.onDispatchMessage.mock.calls).toEqual([["queue"]]);
+  expect(send()).toHaveAccessibleName("Steer message");
+  const steer = (await open())[0]!;
+  await act(() => steer.click());
+  expect(props.onDispatchMessage.mock.calls).toEqual([["queue"], ["steer"]]);
+  await act(() => send().click());
+  expect(props.onSubmitMessage).toHaveBeenCalledTimes(1);
+  await open();
+  await screen.rerender(<ComposerPrimaryActions {...props} runId="second" canSteer={false} />);
+  expect(document.querySelector("[data-qh-dispatch-menu]")).toBeNull();
+  expect(send()).toHaveAccessibleName("Queue message");
+  const disabled = (await open())[0]!;
+  expect(disabled).toHaveAttribute("aria-disabled", "true");
+  await act(() => disabled.click());
+  expect(props.onDispatchMessage).toHaveBeenCalledTimes(2);
+  await screen.rerender(
+    <ComposerPrimaryActions {...props} runId="second" isRunning={false} canInterrupt={false} />,
+  );
+  expect(document.querySelector("[data-qh-dispatch-menu]")).toBeNull();
+  expect(screen.getByRole("button", { name: "Submit message" }).element()).not.toHaveAttribute(
+    "aria-haspopup",
+  );
+  expect(props.onInterrupt).not.toHaveBeenCalled();
+});

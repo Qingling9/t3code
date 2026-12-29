@@ -2441,6 +2441,45 @@ const WsOrchestrationV2GetThreadFamilyRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS
   error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
 });
 
+const WsOrchestrationV2GetQhTitleHistoryRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getQhTitleHistory,
+  {
+    payload: OrchestrationV2RpcSchemas.getQhTitleHistory.input,
+    success: OrchestrationV2RpcSchemas.getQhTitleHistory.output,
+    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2GetQhInstructionsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getQhInstructions,
+  {
+    payload: OrchestrationV2RpcSchemas.getQhInstructions.input,
+    success: OrchestrationV2RpcSchemas.getQhInstructions.output,
+    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2GetQhContextRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getQhContext, {
+  payload: OrchestrationV2RpcSchemas.getQhContext.input,
+  success: OrchestrationV2RpcSchemas.getQhContext.output,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+});
+
+const WsOrchestrationV2GetQhDeletedThreadsRpc = Rpc.make(
+  ORCHESTRATION_V2_WS_METHODS.getQhDeletedThreads,
+  {
+    payload: OrchestrationV2RpcSchemas.getQhDeletedThreads.input,
+    success: OrchestrationV2RpcSchemas.getQhDeletedThreads.output,
+    error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+  },
+);
+
+const WsOrchestrationV2ReviewQhGuideRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.reviewQhGuide, {
+  payload: OrchestrationV2RpcSchemas.reviewQhGuide.input,
+  success: OrchestrationV2RpcSchemas.reviewQhGuide.output,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+});
+
 const WsOrchestrationV2GetThreadTitlesRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.getThreadTitles, {
   payload: OrchestrationV2RpcSchemas.getThreadTitles.input,
   success: OrchestrationV2RpcSchemas.getThreadTitles.output,
@@ -3078,6 +3117,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SearchThreadStreamRpc,
   WsOrchestrationV2GetArchivedShellSnapshotRpc,
   WsOrchestrationV2GetThreadFamilyRpc,
+  WsOrchestrationV2GetQhTitleHistoryRpc,
+  WsOrchestrationV2GetQhInstructionsRpc,
+  WsOrchestrationV2GetQhContextRpc,
+  WsOrchestrationV2GetQhDeletedThreadsRpc,
+  WsOrchestrationV2ReviewQhGuideRpc,
   WsOrchestrationV2GetThreadTitlesRpc,
   WsOrchestrationV2GetThreadLinkMetadataRpc,
   WsOrchestrationV2GetWorktreeThreadIdsRpc,

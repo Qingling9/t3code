@@ -350,6 +350,16 @@ import * as PullRequestReviewGuideService from "./pullRequest/PullRequestReviewG
 import { listLinkedPullRequestThreads } from "./pullRequest/linkedThreads.ts";
 import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { getQhCodexSource } from "./provider/QhCodexSources.ts";
+import { collectQhInstructions, qhPreview } from "./orchestration-v2/QhInstructions.ts";
+import {
+  qhGuideRoot,
+  qhGuideUnavailable,
+  reviewQhGuide,
+} from "./orchestration-v2/QhProjectGuide.ts";
+import { readQhContext } from "./orchestration-v2/QhContext.ts";
+import { readQhTitleHistory } from "./orchestration-v2/QhTitleHistory.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
@@ -2460,6 +2470,10 @@ export const layerServerConfigWsRpc = (options: {
           shellThreadFamilies: true,
           threadLinkMetadata: true,
           qhTemporaryThreads: true,
+          qhTitleHistory: true,
+          qhContext: true,
+          qhNoteCleanup: true,
+          qhGuideReview: true,
           shellOlderSettled: true,
           threadResumeCompletionMarker: true,
           threadSnapshotPagination: true,
@@ -3797,6 +3811,205 @@ const layerWsRpc = (
                 (cause) =>
                   new OrchestrationV2GetShellSnapshotError({
                     message: "Failed to load thread link metadata",
+                    cause,
+                  }),
+              ),
+            ),
+          [ORCHESTRATION_V2_WS_METHODS.getQhDeletedThreads]: Effect.fnUntraced(
+            function* (input) {
+              if (!input.ids.length) return [];
+              const rows = yield* sql<{
+                thread_id: ThreadId;
+              }>`SELECT thread_id FROM orchestration_v2_projection_threads WHERE deleted_at IS NOT NULL AND thread_id IN ${sql.in(input.ids)}`;
+              return rows.map((row) => row.thread_id);
+            },
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  cause,
+                  message: "Cannot verify deleted conversations",
+                }),
+            ),
+          ),
+          [ORCHESTRATION_V2_WS_METHODS.reviewQhGuide]: Effect.fnUntraced(
+            function* (input) {
+              const records = yield* threadManagement.getThreadRecords(input.threadId, []);
+              const thread = records.thread;
+              if (
+                !thread ||
+                thread.deletedAt != null ||
+                thread.archivedAt != null ||
+                thread.qhTemporarySince != null ||
+                thread.projectId !== input.projectId
+              )
+                return qhGuideUnavailable;
+              const project = Option.getOrUndefined(yield* projectService.getById(input.projectId));
+              if (!project || project.archivedAt != null) return qhGuideUnavailable;
+              return yield* Effect.promise(() =>
+                reviewQhGuide({
+                  workspace: project.workspaceRoot,
+                  stateDir: config.stateDir,
+                  text: input.text,
+                  expectedRevision: input.expectedRevision,
+                }),
+              );
+            },
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  cause,
+                  message: "Project guide unavailable",
+                }),
+            ),
+          ),
+          [ORCHESTRATION_V2_WS_METHODS.getQhContext]: (input) =>
+            readQhContext(sql, input).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationV2GetShellSnapshotError({
+                    cause,
+                    message: "Unable to inspect this thread's usage",
+                  }),
+              ),
+            ),
+          [ORCHESTRATION_V2_WS_METHODS.getQhInstructions]: Effect.fnUntraced(
+            function* (input) {
+              const records =
+                input.threadId === undefined
+                  ? undefined
+                  : yield* threadManagement.getThreadRecords(input.threadId, [
+                      "runs",
+                      "runtimeRequests",
+                    ]);
+              const thread = records?.thread;
+              if (thread?.deletedAt != null)
+                return yield* new OrchestrationV2GetShellSnapshotError({
+                  message: "Thread unavailable",
+                });
+              const projectId = thread ? thread.projectId : (input.projectId ?? null);
+              const project =
+                projectId === null
+                  ? undefined
+                  : Option.getOrUndefined(yield* projectService.getById(projectId));
+              const root = project?.workspaceRoot;
+              const cwd = thread?.worktreePath ?? root;
+              const userHome = yield* HostProcess.HomeDirectory;
+              const paths = yield* Path.Path;
+              const settings = yield* serverSettings.getSettings;
+              const active = resolveProjectSettings(settings, projectId).settings;
+              const enabled = (yield* providerRegistry.getProviders).filter(
+                (provider) => provider.enabled,
+              );
+              const scanCwd =
+                cwd === undefined ? undefined : yield* projectService.workspaceScanDirectory(cwd);
+              const homes = new Set<string>();
+              for (const provider of enabled) {
+                const ref = getQhCodexSource(provider.instanceId);
+                if (provider.driver === "codex" && ref) homes.add(ref.home);
+              }
+              if (!homes.size)
+                homes.add(
+                  (yield* HostProcess.Environment).CODEX_HOME?.trim() ||
+                    paths.join(userHome, ".codex"),
+                );
+              const guide = root
+                ? yield* Effect.promise(() => qhGuideRoot(root, config.stateDir).catch(() => null))
+                : null;
+              const result = yield* Effect.promise(() =>
+                collectQhInstructions({
+                  mappedGuide: guide && guide !== root ? guide : undefined,
+                  userHome,
+                  codexHomes: [...homes],
+                  project: root,
+                  workspace: cwd,
+                }),
+              );
+              const refresh = yield* Effect.forEach(
+                enabled,
+                (provider) =>
+                  Effect.gen(function* () {
+                    const codex =
+                      provider.driver === "codex"
+                        ? getQhCodexSource(provider.instanceId)
+                        : undefined;
+                    const probe =
+                      cwd === undefined || scanCwd === undefined
+                        ? Effect.succeed(true)
+                        : providerRegistry
+                            .refreshWorkspaceSnapshot({
+                              instanceId: provider.instanceId,
+                              cwd,
+                              scanCwd,
+                            })
+                            .pipe(
+                              Effect.timeout("7 seconds"),
+                              Effect.as(true),
+                              Effect.orElseSucceed(() => false),
+                            );
+                    const ok = yield* probe;
+                    const listed = codex ? yield* codex.hooks(cwd ?? userHome) : null;
+                    if (listed) {
+                      result.entries.push(...listed.entries.slice(0, 128));
+                    }
+                    return ok && (!codex || (listed !== null && !listed.partial));
+                  }),
+                { concurrency: 3 },
+              );
+              const prompts = [
+                ["threadTitleInstructions", active.threadTitleInstructions],
+                ["reviewGuideInstructions", active.reviewGuideInstructions],
+                ["branchNameInstructions", active.branchNameInstructions],
+                ["sourceControlWritingStyle", active.sourceControlWritingStyle.customInstructions],
+              ] as const;
+              for (const [label, text] of prompts) {
+                if (text?.trim())
+                  result.entries.push({
+                    category: "injection",
+                    label,
+                    source: "QH",
+                    text: qhPreview(text),
+                    clipped: text.length > 24000,
+                  });
+              }
+              const providers = (yield* providerRegistry.getProviders).filter(
+                (provider) => provider.enabled,
+              );
+              const tools = listAgentTools({
+                settings,
+                projectId,
+                overrides: thread?.toolOverrides,
+                providers,
+                cwd,
+              });
+              return {
+                providerId: thread?.providerInstanceId ?? null,
+                busy: records ? Orchestrator.threadHasUnfinishedWork(records) : false,
+                title: thread?.title ?? null,
+                entries: result.entries,
+                skills: tools.skills,
+                overrides: thread?.toolOverrides ?? {},
+                partial: result.partial || refresh.includes(false),
+                providers: providers.map((provider) => ({
+                  id: provider.instanceId,
+                  driver: provider.driver,
+                  name: provider.displayName ?? provider.driver,
+                })),
+              };
+            },
+            Effect.mapError(
+              (cause) =>
+                new OrchestrationV2GetShellSnapshotError({
+                  cause,
+                  message: "Unable to inspect the current instruction sources",
+                }),
+            ),
+          ),
+          [ORCHESTRATION_V2_WS_METHODS.getQhTitleHistory]: (input) =>
+            readQhTitleHistory(sql, input.threadId, input.before).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new OrchestrationV2GetShellSnapshotError({
+                    message: "Failed to load thread title history",
                     cause,
                   }),
               ),

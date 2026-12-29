@@ -1,4 +1,5 @@
 import {
+  getDescriptorStringValue,
   isReasoningSelect,
   serviceTierSpeed,
   selectableProviderOptionChoices,
@@ -17,6 +18,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { FastBolt } from "../components/chat/EffortGlyph";
 import { ProviderInstanceIcon } from "../components/chat/ProviderInstanceIcon";
 import {
+  getTraitsSectionVisibility,
   ULTRATHINK_IN_BODY_NOTE,
   type PromptUltrathink,
   type TraitsSelectionInput,
@@ -29,9 +31,10 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
 import type { AppModelOption } from "../modelSelection";
 import type { ProviderInstanceEntry } from "../providerInstances";
-import type { DraftId } from "../composerDraftStore";
+import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
 
 import "./QuickModelEffortBar.css";
+import "./QhWorkspace.css";
 
 const FAVORITES_STORAGE_KEY = "ql.favoriteModels.v1";
 
@@ -41,19 +44,89 @@ interface FavoriteModelRef {
 }
 
 const PREFERRED_DEFAULT_MODELS = [
+  "gpt-6.3-astra",
+  "gpt-6.2-sol",
   "gemini-4-neon",
   "claude-opus-5-5",
-  "gpt-6.3-astra",
   "claude-sonnet-5-5",
-  "gpt-6.2-sol",
 ];
+
+interface PanelControls {
+  readonly controls: React.ReactNode;
+  readonly temporary: React.ReactNode;
+  readonly attachment: React.ReactNode;
+  readonly project?: React.ReactNode;
+  readonly note?: React.ReactNode;
+  readonly contextMeter?: React.ReactNode;
+}
+
+function providerRank(driver: ProviderDriverKind) {
+  switch (String(driver)) {
+    case "codex":
+      return 0;
+    case "antigravity":
+      return 1;
+    case "claudeAgent":
+      return 2;
+    default:
+      return String(driver).toLowerCase().includes("claude") ? 2 : 3;
+  }
+}
+function family(slug: string) {
+  const key = slug.toLowerCase().split("/").at(-1) ?? slug;
+  if (key.startsWith("gpt-")) return "0";
+  if (key.startsWith("gemini-")) return "1";
+  if (key.startsWith("claude-")) return "2";
+  return key.split("-")[0] ?? key;
+}
+
+// Read inactive shortcuts from the same per-instance, per-model memory as the full picker.
+// Reported values (and prompt-controlled effort) apply only to the currently shown model.
+function describeShortcut(
+  entry: ProviderInstanceEntry,
+  model: string,
+  options: ReadonlyArray<ProviderOptionSelection> | undefined,
+  reported: ModelSelection | null | undefined,
+  prompt: PromptUltrathink,
+) {
+  const traits = getTraitsSectionVisibility({
+    provider: entry.driverKind,
+    models: entry.models,
+    model,
+    modelOptions: options,
+    promptUltrathink: prompt,
+  });
+  const selection = { instanceId: entry.instanceId, model, options: options ?? [] };
+  const effort = traits.selectDescriptors.find(isReasoningSelect);
+  const id =
+    effort &&
+    (traits.ultrathinkPromptControlled && effort === traits.primarySelectDescriptor
+      ? "ultrathink"
+      : getDescriptorStringValue(effort, selection, reported));
+  const label = effort?.options.find((o) => o.id === id)?.label;
+  const tier = traits.selectDescriptors.find((d) => d.id === "serviceTier");
+  const value = tier && getDescriptorStringValue(tier, selection, reported);
+  const speed = usesChatGptSharing(entry.snapshot)
+    ? null
+    : tier
+      ? serviceTierSpeed(tier.options.find((o) => o.id === value))
+      : options?.some((o) => o.id === "fastMode" && o.value === true) && traits.fastModeDescriptor
+        ? "fast"
+        : null;
+  const offersFast =
+    !usesChatGptSharing(entry.snapshot) &&
+    (Boolean(traits.fastModeDescriptor) ||
+      Boolean(tier?.options.some((option) => serviceTierSpeed(option))));
+  return { label, speed, offersFast };
+}
 
 function compactModelName(option: AppModelOption): string {
   const base = (option.shortName || option.name || option.slug).trim();
   return base
     .replace(/^Gemini\s+/i, "G")
     .replace(/^Claude\s+/i, "")
-    .replace(/^GPT-/i, "GPT-");
+    .replace(/^GPT-(\d+(?:\.\d+)*)[- ](Astra|Sol)$/i, "$1 $2")
+    .replace(/^GNeon$/i, "Neon");
 }
 
 function readStoredFavorites(): readonly FavoriteModelRef[] | null {
@@ -150,7 +223,9 @@ function QuickModelTraits({
   traitsInput,
   disabledReason,
   allowSpeed,
+  panel,
 }: {
+  readonly panel?: PanelControls | undefined;
   readonly traitsInput: TraitsSelectionInput;
   readonly disabledReason: string | null;
   readonly allowSpeed: boolean;
@@ -159,7 +234,7 @@ function QuickModelTraits({
   const m = useMessages();
   const name = useId();
   const traits = useTraitsSelection(traitsInput);
-  if (traits.modelIsUnavailable) return null;
+  if (traits.modelIsUnavailable) return panel ? <PanelActions panel={panel} /> : null;
 
   const effort = traits.selectDescriptors.find(isReasoningSelect);
   const levels = effort ? selectableProviderOptionChoices(effort) : [];
@@ -199,94 +274,143 @@ function QuickModelTraits({
             },
           ]
         : [];
-  if (levels.length < 2 && !speeds.length) return null;
+  if (levels.length < 2 && !speeds.length) return panel ? <PanelActions panel={panel} /> : null;
 
+  const speedButtons = speeds.map(({ id, ultra, active, description, toggle }) => {
+    const label = ultra ? "Ultrafast" : "Fast";
+    return (
+      <SharedTooltipTrigger
+        key={id}
+        label={disabledReason ?? description ?? label}
+        render={<span className="inline-flex" />}
+      >
+        <button
+          type="button"
+          aria-pressed={active}
+          disabled={Boolean(disabledReason)}
+          onClick={toggle}
+          data-ql-speed-choice=""
+          className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 @max-[916px]/quick-model:px-1.5"
+        >
+          <FastBolt ultra={ultra} />
+          {label}
+        </button>
+      </SharedTooltipTrigger>
+    );
+  });
+  const rail =
+    effort && levels.length >= 2 ? (
+      <div
+        role="radiogroup"
+        aria-label={gt`推理强度`}
+        data-ql-effort-slider="1"
+        className={cn(
+          "relative grid max-w-full select-none has-disabled:opacity-50",
+          panel ? "touch-pan-x" : "touch-pan-y grid-flow-col auto-cols-fr",
+        )}
+        style={
+          {
+            "--qh-levels": levels.length,
+            "--qh-selected": selectedIndex,
+          } as CSSProperties
+        }
+        onPointerDown={(event) => {
+          if (effortDisabled || !event.isPrimary || event.button !== 0) return;
+          // Keep the drag in this group, even over a disabled neighbor or outside the composer.
+          event.currentTarget.setPointerCapture(event.pointerId);
+          selectEffortAtPointer(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) selectEffortAtPointer(event);
+        }}
+      >
+        {selectedIndex >= 0 ? <span aria-hidden="true" data-ql-effort-thumb="" /> : null}
+        {levels.map((option, index) => {
+          const label = option.label;
+          const checked = index === selectedIndex;
+          return (
+            <SharedTooltipTrigger
+              key={option.id}
+              label={
+                effortDisabled ??
+                option.description ??
+                gt`推理强度：${{ level: label }}（可拖动或点击刻度切换）`
+              }
+              render={
+                <label
+                  data-ql-effort-step=""
+                  className={cn(
+                    "relative flex min-w-0 text-muted-foreground",
+                    !panel && "h-10 flex-col items-center justify-end text-xs leading-4",
+                  )}
+                />
+              }
+            >
+              <input
+                type="radio"
+                name={name}
+                value={option.id}
+                checked={checked}
+                disabled={Boolean(effortDisabled)}
+                onChange={() => traits.changeSelect(effort, option.id)}
+                className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
+              />
+              <span className="pointer-events-none whitespace-nowrap">{label}</span>
+            </SharedTooltipTrigger>
+          );
+        })}
+      </div>
+    ) : null;
+  if (panel)
+    return (
+      <>
+        {rail && (
+          <div data-qh-panel-effort="">
+            <div data-qh-panel-title="">
+              <span>{gt`推理强度`}</span>
+              <strong>{effort?.options.find((o) => o.id === current)?.label}</strong>
+            </div>
+            <div data-qh-recess="">{rail}</div>
+          </div>
+        )}
+        <PanelActions panel={panel} speedButtons={speedButtons} />
+      </>
+    );
   return (
     <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 @max-[916px]/quick-model:gap-x-1">
-      {speeds.map(({ id, ultra, active, description, toggle }) => {
-        const label = ultra ? "Ultrafast" : "Fast";
-        return (
-          <SharedTooltipTrigger
-            key={id}
-            label={disabledReason ?? description ?? label}
-            render={<span className="inline-flex" />}
-          >
-            <button
-              type="button"
-              aria-pressed={active}
-              disabled={Boolean(disabledReason)}
-              onClick={toggle}
-              data-ql-speed-choice=""
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 @max-[916px]/quick-model:px-1.5"
-            >
-              <FastBolt ultra={ultra} />
-              {label}
-            </button>
-          </SharedTooltipTrigger>
-        );
-      })}
-      {effort && levels.length >= 2 ? (
-        <div
-          role="radiogroup"
-          aria-label={gt`推理强度`}
-          data-ql-effort-slider="1"
-          className="relative grid max-w-full touch-pan-y grid-flow-col auto-cols-fr select-none has-disabled:opacity-50"
-          style={
-            {
-              "--qh-levels": levels.length,
-              "--qh-selected": selectedIndex,
-            } as CSSProperties
-          }
-          onPointerDown={(event) => {
-            if (effortDisabled || !event.isPrimary || event.button !== 0) return;
-            // Keep the drag in this group, even over a disabled neighbor or outside the composer.
-            event.currentTarget.setPointerCapture(event.pointerId);
-            selectEffortAtPointer(event);
-          }}
-          onPointerMove={(event) => {
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              selectEffortAtPointer(event);
-          }}
-        >
-          {selectedIndex >= 0 ? <span aria-hidden="true" data-ql-effort-thumb="" /> : null}
-          {levels.map((option, index) => {
-            const label = option.label;
-            const checked = index === selectedIndex;
-            return (
-              <SharedTooltipTrigger
-                key={option.id}
-                label={
-                  effortDisabled ??
-                  option.description ??
-                  gt`推理强度：${{ level: label }}（可拖动或点击刻度切换）`
-                }
-                render={
-                  <label
-                    data-ql-effort-step=""
-                    className="relative flex h-10 min-w-0 flex-col items-center justify-end text-xs leading-4 text-muted-foreground"
-                  />
-                }
-              >
-                <input
-                  type="radio"
-                  name={name}
-                  value={option.id}
-                  checked={checked}
-                  disabled={Boolean(effortDisabled)}
-                  onChange={() => traits.changeSelect(effort, option.id)}
-                  className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
-                />
-                <span className="pointer-events-none whitespace-nowrap">{label}</span>
-              </SharedTooltipTrigger>
-            );
-          })}
-        </div>
-      ) : null}
+      {speedButtons}
+      {rail}
     </div>
   );
 }
 
+function PanelActions({
+  panel,
+  speedButtons,
+}: {
+  readonly panel: PanelControls;
+  readonly speedButtons?: React.ReactNode;
+}) {
+  return (
+    <>
+      <div data-qh-panel-toggles="">
+        {speedButtons}
+        {panel.temporary}
+      </div>
+      {panel.attachment || panel.note ? (
+        <div data-qh-panel-attach="">
+          {panel.attachment}
+          {panel.note}
+        </div>
+      ) : null}
+      {panel.contextMeter}
+    </>
+  );
+}
+
 export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
+  readonly panel?: PanelControls | undefined;
+  readonly threadSelection?: ModelSelection | null | undefined;
   readonly routeKind: "server" | "draft";
   readonly routeThreadRef: ScopedThreadRef;
   readonly draftId?: DraftId | null | undefined;
@@ -316,6 +440,8 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     readStoredFavorites(),
   );
   const [configOpen, setConfigOpen] = useState(false);
+  const remembered = useComposerDraftStore((state) => state.stickyOptionsByModelByProvider);
+  const panel = props.panel;
 
   const applyThreadModelPick = useApplyThreadModelPick();
   const applyRouteThreadModelPick = useStableCallback(() =>
@@ -353,7 +479,16 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     readonly option: AppModelOption;
     readonly disabledReason: string | null | undefined;
   }> = [];
-  for (const fav of effectiveFavorites) {
+  const shortcuts = [...effectiveFavorites];
+  if (
+    panel &&
+    !shortcuts.some(
+      (f) => f.instanceId === props.selectedInstanceId && f.model === props.selectedModel,
+    )
+  ) {
+    shortcuts.push({ instanceId: props.selectedInstanceId, model: props.selectedModel });
+  }
+  for (const fav of shortcuts) {
     const entry = entryById.get(fav.instanceId as ProviderInstanceId);
     if (!entry || !entry.enabled) continue;
     const models = props.modelOptionsByInstance.get(entry.instanceId) ?? [];
@@ -369,6 +504,12 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       disabledReason: lockedOut ? gt`当前对话已锁定提供商` : customReason,
     });
   }
+  resolvedFavoriteItems.sort(
+    (a, b) =>
+      providerRank(a.driverKind) - providerRank(b.driverKind) ||
+      a.instanceId.localeCompare(b.instanceId) ||
+      family(a.option.slug).localeCompare(family(b.option.slug)),
+  );
   const favoriteKeySet = new Set(effectiveFavorites.map((fav) => `${fav.instanceId}:${fav.model}`));
 
   const toggleFavorite = (instanceId: ProviderInstanceId, model: string) => {
@@ -386,57 +527,129 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
     writeStoredFavorites(null);
   };
 
-  const availableProviders = props.providerInstanceEntries.filter(
-    (entry) =>
-      entry.enabled && (props.modelOptionsByInstance.get(entry.instanceId)?.length ?? 0) > 0,
-  );
+  const availableProviders = props.providerInstanceEntries
+    .toSorted((a, b) => providerRank(a.driverKind) - providerRank(b.driverKind))
+    .filter(
+      (entry) =>
+        entry.enabled && (props.modelOptionsByInstance.get(entry.instanceId)?.length ?? 0) > 0,
+    );
 
-  if (availableProviders.length === 0) return null;
+  if (availableProviders.length === 0 && !panel) return null;
   const selectedEntry = entryById.get(props.selectedInstanceId);
 
   return (
     <div
+      data-qh-floating={panel ? "" : undefined}
       data-ql-quick-model-bar="1"
-      className="@container/quick-model flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/40 px-2.5 py-1.5"
+      className={
+        panel
+          ? undefined
+          : "@container/quick-model flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/40 px-2.5 py-1.5"
+      }
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[916px]/quick-model:gap-0.5">
-        {resolvedFavoriteItems.map((item) => {
-          const isActive =
-            item.instanceId === props.selectedInstanceId &&
-            item.option.slug === props.selectedModel;
-          const disabledReason = props.disabledReason ?? item.disabledReason;
-          const shortcutLabel = disabledReason
-            ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
-            : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
-          return (
-            <SharedTooltipTrigger
-              key={`${item.instanceId}:${item.option.slug}`}
-              label={shortcutLabel}
-              render={<span className="inline-flex max-w-full" />}
-            >
-              <button
-                type="button"
-                aria-label={shortcutLabel}
-                aria-pressed={isActive}
-                disabled={Boolean(disabledReason)}
-                onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
-                data-ql-model-choice=""
-                className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
+      {panel?.project}
+      <div
+        data-qh-panel-models={panel ? "" : undefined}
+        className={
+          panel
+            ? undefined
+            : "flex min-w-0 flex-wrap items-center gap-1 @max-[916px]/quick-model:gap-0.5"
+        }
+      >
+        {panel && (
+          <div data-qh-panel-title="">
+            <span>{gt`Models`}</span>
+            {panel.controls}
+          </div>
+        )}
+        <div data-qh-model-rows={panel ? "" : undefined} className={panel ? undefined : "contents"}>
+          {resolvedFavoriteItems.map((item, index) => {
+            const isActive =
+              item.instanceId === props.selectedInstanceId &&
+              item.option.slug === props.selectedModel;
+            const entry = entryById.get(item.instanceId);
+            const previous = resolvedFavoriteItems[index - 1];
+            const isGroupStart = previous && previous.instanceId !== item.instanceId;
+            const options = isActive
+              ? traitsInput?.modelOptions
+              : (remembered[item.instanceId]?.[item.option.slug] ??
+                (props.threadSelection?.instanceId === item.instanceId &&
+                props.threadSelection.model === item.option.slug
+                  ? props.threadSelection.options
+                  : undefined));
+            const summary =
+              entry && panel
+                ? describeShortcut(
+                    entry,
+                    item.option.slug,
+                    options ?? undefined,
+                    isActive ? props.reportedModelSelection : null,
+                    isActive ? props.promptUltrathink : "none",
+                  )
+                : null;
+            const disabledReason = props.disabledReason ?? item.disabledReason;
+            const shortcutBase = disabledReason
+              ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
+              : gt`切换至 ${{ provider: item.displayName }} · ${{ model: item.option.name }}`;
+            const speedLabel =
+              summary?.speed === "ultrafast" ? "Ultrafast" : summary?.speed ? "Fast" : null;
+            const shortcutLabel = [
+              shortcutBase,
+              summary?.label,
+              speedLabel ?? (summary?.offersFast ? gt`Fast off` : null),
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            return (
+              <SharedTooltipTrigger
+                key={`${item.instanceId}:${item.option.slug}`}
+                label={shortcutLabel}
+                render={
+                  <span
+                    data-provider-start={isGroupStart ? "" : undefined}
+                    className="inline-flex max-w-full"
+                  />
+                }
               >
-                <ProviderInstanceIcon
-                  driverKind={item.driverKind}
-                  displayName={item.displayName}
-                  indicatorBackground="var(--background)"
-                  className="size-3.5 shrink-0"
-                  iconClassName="size-3.5"
-                />
-                <span className="truncate">{compactModelName(item.option)}</span>
-              </button>
-            </SharedTooltipTrigger>
-          );
-        })}
-
-        <div className="inline-flex items-center">
+                <button
+                  type="button"
+                  aria-label={shortcutLabel}
+                  aria-pressed={isActive}
+                  disabled={Boolean(disabledReason)}
+                  onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
+                  data-ql-model-choice=""
+                  className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
+                >
+                  <ProviderInstanceIcon
+                    driverKind={item.driverKind}
+                    displayName={item.displayName}
+                    indicatorBackground="var(--background)"
+                    className="size-3.5 shrink-0"
+                    iconClassName="size-3.5"
+                  />
+                  <span className="truncate">{compactModelName(item.option)}</span>
+                  {panel && (
+                    <span data-qh-model-traits="" aria-hidden="true">
+                      {summary?.label && <span className="truncate">{summary.label}</span>}
+                      {speedLabel ? (
+                        <FastBolt ultra={summary?.speed === "ultrafast"} />
+                      ) : summary?.offersFast ? (
+                        <span data-qh-fast-off="">
+                          <FastBolt ultra={false} />
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
+                  {panel && isActive && <CheckIcon aria-hidden className="size-3.5 shrink-0" />}
+                </button>
+              </SharedTooltipTrigger>
+            );
+          })}
+        </div>
+        <div
+          data-qh-model-edit={panel ? "" : undefined}
+          className={panel ? undefined : "inline-flex items-center"}
+        >
           <Popover open={configOpen} onOpenChange={setConfigOpen}>
             <SharedTooltipTrigger
               label={gt`自定义常用模型列表`}
@@ -515,26 +728,28 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
             </PopoverPopup>
           </Popover>
 
-          <SharedTooltipTrigger
-            label={props.disabledReason ?? gt`展开全部模型与详细设置`}
-            render={<span className="inline-flex" />}
-          >
-            <button
-              type="button"
-              disabled={Boolean(props.disabledReason)}
-              onClick={props.onOpenAllModels}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 @max-[916px]/quick-model:px-1"
+          {!panel && (
+            <SharedTooltipTrigger
+              label={props.disabledReason ?? gt`展开全部模型与详细设置`}
+              render={<span className="inline-flex" />}
             >
-              <span>{gt`全部`}</span>
-              <ChevronDownIcon className="size-3" />
-            </button>
-          </SharedTooltipTrigger>
+              <button
+                type="button"
+                disabled={Boolean(props.disabledReason)}
+                onClick={props.onOpenAllModels}
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 @max-[916px]/quick-model:px-1"
+              >
+                <span>{gt`全部`}</span>
+                <ChevronDownIcon className="size-3" />
+              </button>
+            </SharedTooltipTrigger>
+          )}
         </div>
       </div>
-
       {traitsInput ? (
         <QuickModelTraits
           traitsInput={traitsInput}
+          panel={panel}
           disabledReason={props.disabledReason}
           allowSpeed={Boolean(
             selectedEntry?.enabled &&
@@ -542,6 +757,8 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
             !usesChatGptSharing(selectedEntry.snapshot),
           )}
         />
+      ) : panel ? (
+        <PanelActions panel={panel} />
       ) : null}
     </div>
   );

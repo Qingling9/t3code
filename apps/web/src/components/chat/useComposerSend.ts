@@ -1,3 +1,4 @@
+import { suggestQhRule } from "../../custom/qhRuleSuggestions";
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -633,10 +634,17 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const qhTemporary = isLocalDraftThread && draftThread?.qhTemporary === true;
+    const qhDraftTitle =
+      isLocalDraftThread && draftId
+        ? useComposerDraftStore.getState().getDraftSession(draftId)?.qhDraftTitle
+        : undefined;
     const temporaryBlockReason = () => {
       if (!isLocalDraftThread || !draftId) return null;
       const liveDraft = useComposerDraftStore.getState().getDraftSession(draftId);
-      if ((liveDraft?.qhTemporary === true) !== qhTemporary) {
+      if (
+        (liveDraft?.qhTemporary === true) !== qhTemporary ||
+        liveDraft?.qhDraftTitle !== qhDraftTitle
+      ) {
         return m(msg("Draft changed while preparing this message. Review it and send again."));
       }
       if (
@@ -1570,6 +1578,7 @@ export function useComposerSend(input: ComposerSendInput) {
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         qhTemporary,
+        qhDraftTitle,
         readBlockReason: () =>
           temporaryBlockReason() ?? readLiveAttachmentCapabilities().fileBlockReason,
         buildOutgoingMessageContext,
@@ -1634,7 +1643,7 @@ export function useComposerSend(input: ComposerSendInput) {
     clearComposerDraftContent(composerDraftTarget, { keepSavedUntil: messageSent.promise });
     writeToEditor("");
 
-    const title = deriveComposerSendTitle(sendSnapshot, m);
+    const title = qhDraftTitle ?? deriveComposerSendTitle(sendSnapshot, m);
     const threadCreateModelSelection = createModelSelection(
       ctxSelectedModelSelection.instanceId,
       ctxSelectedModel || activeProjectDefaultModelSelection?.model || DEFAULT_MODEL,
@@ -1779,7 +1788,7 @@ export function useComposerSend(input: ComposerSendInput) {
             }),
           },
           modelSelection: ctxSelectedModelSelection,
-          titleSeed: title,
+          ...(qhDraftTitle ? {} : { titleSeed: title }),
           runtimeMode: sendRuntimeMode,
           interactionMode: DEFAULT_INTERACTION_MODE,
           dispatchMode: turnDispatchMode,
@@ -1819,6 +1828,20 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
+        if (
+          !activeProjectIsScratch &&
+          !qhTemporary &&
+          activeThread?.qhTemporarySince == null &&
+          !directAnnotation &&
+          appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.qhGuideReview ===
+            true
+        ) {
+          suggestQhRule(
+            scopeThreadRef(environmentId, threadIdForSend),
+            activeProject.id,
+            draftPrompt,
+          );
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,

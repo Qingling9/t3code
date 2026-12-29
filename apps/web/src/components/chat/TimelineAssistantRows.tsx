@@ -1,3 +1,4 @@
+import { QhSkillBadges } from "../../custom/QhMonitor";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
 import {
@@ -55,6 +56,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
     <>
       <div className="relative min-w-0 px-1 py-0.5">
         <MessageAuthorHeading>T3 Code</MessageAuthorHeading>
+        <QhSkillBadges messageId={row.message.id} />
         <div
           data-thread-find-text="true"
           ref={readAloudHighlightRoot(readAloudId)}

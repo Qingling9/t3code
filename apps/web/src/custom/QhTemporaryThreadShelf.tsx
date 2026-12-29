@@ -8,8 +8,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
-import { ArchiveRestoreIcon, LoaderCircleIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { ArchiveRestoreIcon, BotIcon, TimerIcon, LoaderCircleIcon } from "lucide-react";
+import { qhDeletedThreadsRead } from "../state/orchestration";
+import { useAtomCommand } from "../state/use-atom-command";
+import { qhNoteThreadIds, writeQhNote } from "./qhThreadNotes";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { ThreadRequestBadge, threadRequestLabel } from "../components/ThreadRequestBadge";
 import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
@@ -25,6 +28,7 @@ import { cn } from "../lib/utils";
 import { environmentServerConfigsAtom } from "../state/server";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../state/session";
 import { QhTemporaryThreadControl } from "./QhTemporaryThreadControl";
+import { QhReadToggle } from "./QhSidebarRead";
 import { temporaryRows } from "./qhTemporaryThreadList";
 
 interface Props {
@@ -57,6 +61,34 @@ export function QhTemporaryThreadShelf(props: Props) {
   const operable = useEnvironmentsWithScope(capable, AuthOrchestrationOperateScope);
   // The same compact, tag-filtered archive query as Settings. The shell invalidates it on change.
   const archive = useArchivedThreadSnapshots([...readable]);
+  const checkDeleted = useAtomCommand(qhDeletedThreadsRead, { reportFailure: false });
+  // Archiving removes a row too. Only confirmed tombstones may remove local notes.
+  // Use the existing archive refresh, not a timer or one call per conversation.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reconcile device-only storage with host-confirmed deletions after archive refreshes.
+  useEffect(() => {
+    if (archive.isLoading || archive.error) return;
+    const controller = new AbortController();
+    for (const { environmentId } of archive.snapshots) {
+      if (!configs.get(environmentId)?.qhNoteCleanup || !operable.has(environmentId)) continue;
+      const ids = qhNoteThreadIds(environmentId);
+      if (!ids.length) continue;
+      void (async () => {
+        for (let i = 0; i < ids.length && !controller.signal.aborted; i += 128) {
+          const group = ids.slice(i, i + 128);
+          const result = await checkDeleted(
+            { environmentId, input: { ids: group } },
+            { signal: controller.signal },
+          );
+          if (controller.signal.aborted || result._tag !== "Success") return;
+          for (const id of result.value) {
+            if (group.includes(id))
+              writeQhNote(scopedThreadKey(scopeThreadRef(environmentId, id)), "");
+          }
+        }
+      })();
+    }
+    return () => controller.abort();
+  }, [archive.snapshots, archive.error, archive.isLoading, configs, operable, checkDeleted]);
   const rows = temporaryRows(props.active, archive.snapshots, readable, props.projectScope);
   const empty = rows.length + (props.drafts?.count ?? 0) + props.automatic.length === 0;
   if (empty) {
@@ -159,7 +191,16 @@ function ThreadShelf({
           </>
         }
       >
-        {automatic ? gt`Automatically created` : gt`Temporary threads`}
+        <span className="flex min-w-0 items-center gap-2">
+          {automatic ? (
+            <BotIcon className="size-4 shrink-0" aria-hidden />
+          ) : (
+            <TimerIcon className="size-4 shrink-0" aria-hidden />
+          )}
+          <span className="truncate">
+            {automatic ? gt`Automatically created` : gt`Temporary threads`}
+          </span>
+        </span>
       </CollapsibleSectionHeader>
       {expanded && (
         <ul className="min-w-0 space-y-0.5">
@@ -185,6 +226,7 @@ function ThreadShelf({
                   props.routeKey === key && "bg-sidebar-row-active",
                 )}
               >
+                {!archived && <QhReadToggle thread={thread} />}
                 <SharedTooltipTrigger
                   label={archived && canRestore ? `${label} · ${thread.title}` : thread.title}
                   render={

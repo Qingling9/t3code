@@ -1,3 +1,5 @@
+import { QhGuidePrompt } from "../custom/QhGuidePrompt";
+import { QhThreadNote } from "../custom/QhThreadNote";
 import {
   dispatchNotices,
   LaunchedModelNotice,
@@ -138,8 +140,13 @@ import {
   selectThreadStartCheckpointInPagedHistory,
 } from "./chat/threadSelections";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
-import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
-import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
+import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { SharedTooltipTrigger } from "./ui/shared-tooltip";
+import {
+  threadCanChangeProject,
+  threadCanStartHandoff,
+} from "@t3tools/client-runtime/state/peerLinks";
+import { canMoveThreadWorkspaceAtom, openThreadWorkspaceDialog } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Option from "effect/Option";
@@ -407,6 +414,8 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { QhContextToggle, QhContextAside, QhContextMeter, QhMonitor } from "../custom/QhMonitor";
+import { TitleHistoryToggle } from "../custom/QhTitleHistory";
 import { QhTemporaryThreadControl } from "../custom/QhTemporaryThreadControl";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -1006,6 +1015,21 @@ export default function ChatView(props: ChatViewProps) {
   const isMobileViewport = useMediaQuery("max-sm");
   // Focusing the composer without a tap raises the on-screen keyboard on touch devices.
   const isCoarsePointer = useMediaQuery({ pointer: "coarse" });
+  const [controlPanelHost, setControlPanelHost] = useState<HTMLDivElement | null>(null);
+  // Observe the available canvas, not the window or the editor narrowed by the panel.
+  const attachControlPanel = useStableCallback((node: HTMLDivElement | null) => {
+    const lane = node?.parentElement;
+    if (!node || !lane) return;
+    const measure = () => {
+      setControlPanelHost(lane.clientWidth >= 820 && lane.clientHeight >= 395 ? node : null);
+    };
+    measure();
+    const disconnect = observeResize(lane, measure);
+    return () => {
+      disconnect();
+      setControlPanelHost((current) => (current === node ? null : current));
+    };
+  });
   const [workspaceLayoutElement, setWorkspaceLayoutElement] = useState<HTMLDivElement | null>(null);
   const threadPanelPopoverAnchorRef = useRef<HTMLElement | null>(null);
   const [terminalUiLaunchContext, setTerminalUiLaunchContext] =
@@ -1319,6 +1343,11 @@ export default function ChatView(props: ChatViewProps) {
     readonly messageId: MessageId | null;
   }>({ threadKey: activeThreadKey, messageId: null });
   const [hierarchyPanelOpen, setHierarchyPanelOpen] = useState(false);
+  const [contextKey, setContextKey] = useState<string | null>(null);
+  const contextOpen =
+    !!activeThreadKey && contextKey === activeThreadKey && !embedded && isServerThread;
+  const [contextHost, setContextHost] = useState<HTMLDivElement | null>(null);
+  const [titleFocus, setTitleFocus] = useState(false);
   const [evolutionHost, setEvolutionHost] = useState<HTMLDivElement | null>(null);
   if (timelineAnchor.threadKey !== activeThreadKey) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
@@ -4127,9 +4156,24 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommand: runSideChatShellCommandStable,
   };
 
-  const toggleHierarchyPanel = useStableCallback(() => setHierarchyPanelOpen((open) => !open));
+  const toggleHierarchyPanel = useStableCallback(() => {
+    setContextKey(null);
+    setHierarchyPanelOpen(!hierarchyPanelOpen || titleFocus);
+    setTitleFocus(false);
+  });
+  const toggleTitleHistory = useStableCallback(() => {
+    setContextKey(null);
+    setHierarchyPanelOpen(!hierarchyPanelOpen || !titleFocus);
+    setTitleFocus(true);
+  });
+  const toggleQhContext = useStableCallback(() => {
+    setHierarchyPanelOpen(false);
+    if (!contextOpen && rightPanelOpen) closePreviewPanelStable();
+    setContextKey(contextOpen ? null : activeThreadKey);
+  });
   const filesVisible = rightPanelOpen && activeRightPanelSurface?.kind === "files";
   const openProjectFiles = () => {
+    setContextKey(null);
     setHierarchyPanelOpen(false);
     addFilesSurfaceStable();
   };
@@ -4139,7 +4183,10 @@ export default function ChatView(props: ChatViewProps) {
     else openProjectFiles();
   });
   const closeHierarchyOnNarrowScreen = useStableCallback(() => {
-    if (!view.matchMedia("(min-width: 64rem)").matches) setHierarchyPanelOpen(false);
+    if (!view.matchMedia("(min-width: 64rem)").matches) {
+      setHierarchyPanelOpen(false);
+      setContextKey(null);
+    }
   });
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
@@ -4217,18 +4264,42 @@ export default function ChatView(props: ChatViewProps) {
     rightPanelShortcutLabel: shortcutLabelForCommand(keybindings, "rightPanel.toggle"),
     onToggleTerminal: toggleTerminalVisibilityStable,
     onToggleThreadPanel: toggleThreadPanelStable,
-    onToggleRightPanel: toggleRightPanelStable,
+    onToggleRightPanel: () => {
+      setContextKey(null);
+      toggleRightPanelStable();
+    },
   } satisfies PanelLayoutControlsProps;
   const rightPanelMaximizeShortcutLabel = shortcutLabelForCommand(
     keybindings,
     "rightPanel.toggleMaximized",
   );
+  const qhMeter =
+    !embedded && isServerThread ? (
+      <QhContextMeter
+        snapshot={activeContextWindow}
+        open={contextOpen}
+        onToggle={toggleQhContext}
+      />
+    ) : null;
   const panelToggleControls = (
     <div className="flex h-full shrink-0 items-center gap-1">
+      {!embedded && isServerThread && (
+        <QhContextToggle open={contextOpen} onToggle={toggleQhContext} />
+      )}
       {!embedded && activeProject ? (
         <>
           <ProjectFilesToggleButton open={filesVisible} onToggle={toggleProjectFiles} />
-          <ProjectHierarchyToggleButton open={hierarchyPanelOpen} onToggle={toggleHierarchyPanel} />
+          {isServerThread && (
+            <TitleHistoryToggle
+              thread={routeThreadRef}
+              open={hierarchyPanelOpen && titleFocus}
+              onToggle={toggleTitleHistory}
+            />
+          )}
+          <ProjectHierarchyToggleButton
+            open={hierarchyPanelOpen && !titleFocus}
+            onToggle={toggleHierarchyPanel}
+          />
         </>
       ) : null}
       <PanelLayoutControls
@@ -4275,6 +4346,148 @@ export default function ChatView(props: ChatViewProps) {
           disabled: isLocalDraftThread && (isSendBusy || Boolean(draftThread?.promotedTo)),
         }
       : null;
+  const projectBusy = isWorking || isSendBusy || threadRuntimeIsActive(serverThreadShell?.runtime);
+  const allowProjectChange =
+    canMoveWorkspace &&
+    canOperateThread &&
+    !projectBusy &&
+    activeThreadShell?.archivedAt === null &&
+    threadCanChangeProject(activeThreadShell);
+  const currentProjectLabel = activeProject?.isScratch
+    ? gt`No project`
+    : (activeProject?.title ?? gt`Project`);
+  const threadNote = !embedded ? (
+    <QhThreadNote
+      noteKey={composerTargetKey(baseComposerDraftTarget)}
+      compact={!controlPanelHost}
+    />
+  ) : null;
+  const projectControl =
+    isLocalDraftThread && draftId ? (
+      <div data-qh-project-field="" inert={isSendBusy || Boolean(draftThread?.promotedTo)}>
+        <DraftHeroHeadline
+          panel
+          draftId={draftId}
+          activeProjectRef={activeProjectRef}
+          activeProjectTitle={activeProject?.title ?? null}
+        />
+      </div>
+    ) : isServerThread ? (
+      <div data-qh-project-field="">
+        <SharedTooltipTrigger
+          label={
+            projectBusy
+              ? gt`Change the project when this run finishes`
+              : allowProjectChange
+                ? gt`Move thread to project`
+                : currentProjectLabel
+          }
+          render={
+            <button
+              type="button"
+              data-qh-project-selector=""
+              aria-label={gt`Project: ${{ project: currentProjectLabel }}`}
+              aria-disabled={!allowProjectChange}
+              onClick={() => {
+                if (allowProjectChange) openThreadWorkspaceDialog(routeThreadRef, "project");
+              }}
+            />
+          }
+        >
+          <FolderIcon aria-hidden className="size-4 shrink-0" />
+          <span className="min-w-0 truncate">{currentProjectLabel}</span>
+          {allowProjectChange && (
+            <ChevronDownIcon aria-hidden className="ms-auto size-3.5 shrink-0" />
+          )}
+        </SharedTooltipTrigger>
+      </div>
+    ) : null;
+  const runContextStrip =
+    showComposerContextStrip &&
+    (() => {
+      const branchToolbarElement = (
+        <div className="pointer-events-auto">
+          <BranchToolbar
+            forceNewWorktree={multipleModelSelections !== null}
+            ref={branchToolbarRef}
+            environmentId={activeThread.environmentId}
+            threadId={activeThread.id}
+            projectId={activeThread.projectId}
+            worktreePath={activeThread.worktreePath}
+            isServerThread={isServerThread}
+            showGitControls={workspaceModesOffered}
+            showBranchControls={isGitRepo}
+            {...(routeKind === "draft" && draftId ? { draftId } : {})}
+            onEnvModeChange={onEnvModeChangeStable}
+            startFromOrigin={startFromOrigin}
+            onStartFromOriginChange={onStartFromOriginChange}
+            envMode={envMode}
+            {...(canOverrideServerThreadEnvMode
+              ? {
+                  activeThreadBranchOverride: activeThreadBranch,
+                  onActiveThreadBranchOverrideChange: setPendingServerThreadBranch,
+                }
+              : {})}
+            envLocked={workspaceLocked}
+            machineLocked={machineLocked}
+            onComposerFocusRequest={scheduleComposerFocusStable}
+            {...(canCheckoutPullRequestIntoThread
+              ? {
+                  onCheckoutPullRequestRequest: openPullRequestDialogStable,
+                }
+              : {})}
+            {...(canChangeEnvironment ? { onEnvironmentChange: onEnvironmentChangeStable } : {})}
+            autoEnvironmentLabel={autoEnvironmentLabel}
+            onAutoEnvironment={
+              draftId &&
+              !machineLocked &&
+              canAutoBalanceEnvironments &&
+              loadBalancingSettings.loadBalancingEnabled
+                ? onAutoEnvironmentStable
+                : undefined
+            }
+            availableEnvironments={
+              isServerThread
+                ? logicalProjectEnvironments
+                : mapCustomDraftEnvironments(logicalProjectEnvironments)
+            }
+            {...(isServerThread
+              ? {}
+              : {
+                  trailing: (
+                    <ComposerContextPermissions
+                      environmentId={environmentId}
+                      runtimeMode={runtimeMode}
+                      supportedRuntimeModes={draftSupportedRuntimeModes(
+                        activeProviderStatus?.supportedRuntimeModes,
+                        multipleModelSelections,
+                        providerStatuses,
+                      )}
+                      instanceId={draftRuntimeModeLimitsInstance(
+                        activeProviderStatus?.instanceId,
+                        multipleModelSelections,
+                      )}
+                      cwd={gitCwd}
+                      onRuntimeModeChange={handleRuntimeModeChangeStable}
+                    />
+                  ),
+                })}
+          />
+        </div>
+      );
+      if (isServerThread && activeThreadShell) {
+        return (
+          <CurrentDeviceHandoffStrip
+            thread={activeThreadShell}
+            host={activeEnvironment}
+            runtime={serverRuntime}
+          >
+            {showNativeComposerContextStrip ? branchToolbarElement : null}
+          </CurrentDeviceHandoffStrip>
+        );
+      }
+      return branchToolbarElement;
+    })();
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
@@ -4333,10 +4546,14 @@ export default function ChatView(props: ChatViewProps) {
               />
             )}
             <ChatHeader
+              runContext={controlPanelHost ? runContextStrip : null}
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
               isServerThread={isServerThread}
-              activeThreadTitle={activeThread.title}
+              activeThreadTitle={
+                (isLocalDraftThread && draftThread?.qhDraftTitle) || activeThread.title
+              }
+              draftTitleId={isLocalDraftThread && draftId ? draftId : null}
               activeThreadLinkOrigin={
                 activeThreadShell?.linkOrigin == null
                   ? null
@@ -4412,136 +4629,171 @@ export default function ChatView(props: ChatViewProps) {
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
-                <ThreadTimeline
-                  turnNavigationRef={turnNavigationRef}
-                  evolution={
-                    hierarchyPanelOpen && evolutionHost && !embedded
-                      ? {
-                          host: evolutionHost,
-                          history: serverThreadHistory,
-                          thread: routeThreadDetailRef,
-                          runs: serverProjection?.runs ?? EMPTY_RUNS,
-                          loading: threadSyncPhase === "loading",
-                          loadError: threadLoadError?.message,
-                          onNavigate: closeHierarchyOnNarrowScreen,
-                        }
-                      : null
-                  }
-                  pendingApprovals={pendingApprovals}
-                  heldApprovalRequestIds={heldApprovalRequestIds}
-                  respondingRequestIds={respondingRequestIds}
-                  onRespondToApproval={onRespondToApprovalStable}
-                  canOperateThread={canOperateThread}
-                  threadDetailRef={routeThreadDetailRef}
-                  entriesInput={timelineEntriesInput}
-                  draftEntries={isServerThread ? null : draftTimelineEntries}
-                  activeThreadKey={activeThreadKey}
-                  syncing={threadSyncPhase !== null}
-                  detailLoading={threadDetailLoading}
-                  citationRequest={citationRequest}
-                  citationHistory={citationHistory}
-                  onCiteAssistantText={citeAssistantTextStable}
-                  getShortcutContext={getShortcutContextStable}
-                  {...(sideChat.available && sideChatDisabledReason === null
-                    ? { onAskAssistantTextInSideChat: askInSideChatStable }
-                    : {})}
-                  onReplyToResponse={replyToResponseStable}
-                  {...(activeProject && !runsOutsideHostCheckout
-                    ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
-                    : {})}
-                  isWorking={isWorking}
-                  runlessWorkActive={runlessWorkStartedAt !== null}
-                  isCompacting={isCompacting}
-                  awaitingUser={
-                    activePendingApproval !== null
-                      ? "approval"
-                      : activePendingUserInput !== null ||
-                          // A secret request has no runtime request; the shell carries it.
-                          activeThreadShell?.hasPendingUserInput === true
-                        ? "input"
+                <QhMonitor
+                  key={routeThreadKey}
+                  thread={routeThreadRef}
+                  enabled={!embedded && isServerThread}
+                  open={contextOpen}
+                  version={JSON.stringify([
+                    activeContextWindow?.updatedAt,
+                    activeActivityRun?.runId,
+                    isWorking,
+                    serverCompactionRows.length,
+                  ])}
+                >
+                  <ThreadTimeline
+                    turnNavigationRef={turnNavigationRef}
+                    evolution={
+                      ((hierarchyPanelOpen && evolutionHost) || (contextOpen && contextHost)) &&
+                      !embedded
+                        ? {
+                            host: contextOpen ? contextHost! : evolutionHost!,
+                            contextFocus: contextOpen
+                              ? {
+                                  snapshot: activeContextWindow,
+                                  limits: activeProviderStatus?.usageLimits?.windows ?? [],
+                                  checkedAt: activeProviderStatus?.usageLimits?.checkedAt,
+                                  summaries: serverCompactionRows.flatMap(({ item }) =>
+                                    item.type === "compaction" &&
+                                    item.status === "completed" &&
+                                    item.summary?.trim()
+                                      ? [{ runId: item.runId, text: item.summary }]
+                                      : [],
+                                  ),
+                                }
+                              : undefined,
+                            titleFocus,
+                            title: temporary
+                              ? activeThread.title.replace(/^【临时】/u, "")
+                              : activeThread.title,
+                            history: serverThreadHistory,
+                            thread: routeThreadDetailRef,
+                            runs: serverProjection?.runs ?? EMPTY_RUNS,
+                            loading: threadSyncPhase === "loading",
+                            loadError: threadLoadError?.message,
+                            onNavigate: closeHierarchyOnNarrowScreen,
+                          }
                         : null
-                  }
-                  awaitingRequestId={
-                    activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
-                  }
-                  activeTurnStartedAt={activeWorkStartedAt}
-                  providerStartingLabel={
-                    providerStartingRun?.providerStartingLabelMsg
-                      ? messages(providerStartingRun.providerStartingLabelMsg)
-                      : null
-                  }
-                  providerStarting={
-                    providerStartingRun?.providerStartingLabelMsg
-                      ? (providerStartingRun.providerStarting ?? null)
-                      : null
-                  }
-                  worktreeSetup={worktreeSetup}
-                  onCancelWorktreeSetup={onCancelWorktreeSetupStable}
-                  retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
-                  onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
-                  {...(draftId
-                    ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
-                    : {})}
-                  {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
-                  isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
-                  footerStatus={
-                    shownThreadSyncPhase === null ? null : (
-                      <ThreadSyncStatus phase={shownThreadSyncPhase} loadError={threadLoadError} />
-                    )
-                  }
-                  listRef={legendListRef}
-                  runs={serverProjection?.runs ?? []}
-                  latestRun={activeActivityRun}
-                  announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
-                  detailBehindShell={isDetailBehindShell(
-                    activeLatestRun,
-                    activeThreadShell?.latestRun ?? null,
-                  )}
-                  runningRunId={activeRunningTurnId}
-                  turnDiffSummaries={turnDiffSummaries}
-                  activeThreadEnvironmentId={
-                    displayedThreadRef?.environmentId ?? activeThread.environmentId
-                  }
-                  routeThreadKey={displayedTimelineKey}
-                  displayThreadKey={displayedTimelineKey}
-                  announceTurnStatus={!isProviderSubagent}
-                  onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
-                  {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
-                  onOpenThread={onOpenRelatedThreadStable}
-                  subagentRequests={subagentRequests}
-                  parentThreadLink={timelineOriginLink}
-                  workflowOpening={workflowOpening}
-                  supportsConversationRollback={supportsConversationRollback}
-                  threadStartCheckpointAvailable={threadStartCheckpointAvailable}
-                  availableRevertTurnCounts={availableRevertTurnCounts}
-                  onRevertToTurnCount={onRevertTimelineTurnStable}
-                  onUseArtifactTemplate={insertArtifactTemplateStable}
-                  onSendAppMessage={sendAppMessageStable}
-                  isRevertingCheckpoint={isRevertingCheckpoint}
-                  onImageExpand={onExpandTimelineImageStable}
-                  onFileOpen={openFileAttachmentStable}
-                  onFileDownload={downloadFileAttachmentStable}
-                  markdownCwd={gitCwd ?? undefined}
-                  resolvedTheme={resolvedTheme}
-                  timestampFormat={timestampFormat}
-                  workspaceRoot={activeWorkspaceRoot}
-                  skills={timelineSkills}
-                  anchorMessageId={timelineAnchorMessageId}
-                  onAnchorReady={onTimelineAnchorReadyStable}
-                  onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
-                  contentInsetEndAdjustment={composerTimelineInset}
-                  liveFollowEnabled={timelineLiveFollowEnabled}
-                  onIsAtEndChange={onIsAtEndChangeStable}
-                  onViewportAttach={attachTimelineViewport}
-                  onFooterGrow={onTimelineFooterGrowStable}
-                  hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
-                  emptyPlaceholderInset={composerReservedHeight}
-                  topFadeEnabled={!hasTimelineTopBanner}
-                  {...(threadHistoryControls === undefined
-                    ? {}
-                    : { historyControls: threadHistoryControls })}
-                />
+                    }
+                    pendingApprovals={pendingApprovals}
+                    heldApprovalRequestIds={heldApprovalRequestIds}
+                    respondingRequestIds={respondingRequestIds}
+                    onRespondToApproval={onRespondToApprovalStable}
+                    canOperateThread={canOperateThread}
+                    threadDetailRef={routeThreadDetailRef}
+                    entriesInput={timelineEntriesInput}
+                    draftEntries={isServerThread ? null : draftTimelineEntries}
+                    activeThreadKey={activeThreadKey}
+                    syncing={threadSyncPhase !== null}
+                    detailLoading={threadDetailLoading}
+                    citationRequest={citationRequest}
+                    citationHistory={citationHistory}
+                    onCiteAssistantText={citeAssistantTextStable}
+                    getShortcutContext={getShortcutContextStable}
+                    {...(sideChat.available && sideChatDisabledReason === null
+                      ? { onAskAssistantTextInSideChat: askInSideChatStable }
+                      : {})}
+                    onReplyToResponse={replyToResponseStable}
+                    {...(activeProject && !runsOutsideHostCheckout
+                      ? { onRunShellCommand: parentPanel?.runShellCommand ?? runShellCommandStable }
+                      : {})}
+                    isWorking={isWorking}
+                    runlessWorkActive={runlessWorkStartedAt !== null}
+                    isCompacting={isCompacting}
+                    awaitingUser={
+                      activePendingApproval !== null
+                        ? "approval"
+                        : activePendingUserInput !== null ||
+                            // A secret request has no runtime request; the shell carries it.
+                            activeThreadShell?.hasPendingUserInput === true
+                          ? "input"
+                          : null
+                    }
+                    awaitingRequestId={
+                      activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? null
+                    }
+                    activeTurnStartedAt={activeWorkStartedAt}
+                    providerStartingLabel={
+                      providerStartingRun?.providerStartingLabelMsg
+                        ? messages(providerStartingRun.providerStartingLabelMsg)
+                        : null
+                    }
+                    providerStarting={
+                      providerStartingRun?.providerStartingLabelMsg
+                        ? (providerStartingRun.providerStarting ?? null)
+                        : null
+                    }
+                    worktreeSetup={worktreeSetup}
+                    onCancelWorktreeSetup={onCancelWorktreeSetupStable}
+                    retryableWorkspacePreparationRunIds={retryableWorkspacePreparationRunIds}
+                    onRetryWorkspacePreparation={onRetryWorkspacePreparationStable}
+                    {...(draftId
+                      ? { onWorktreeSetupWorkLocally: onWorktreeSetupWorkLocallyStable }
+                      : {})}
+                    {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
+                    isPreparingWorktree={isPreparingWorktree}
+                    footer={timelineFooter}
+                    footerStatus={
+                      shownThreadSyncPhase === null ? null : (
+                        <ThreadSyncStatus
+                          phase={shownThreadSyncPhase}
+                          loadError={threadLoadError}
+                        />
+                      )
+                    }
+                    listRef={legendListRef}
+                    runs={serverProjection?.runs ?? []}
+                    latestRun={activeActivityRun}
+                    announcedRun={announcedRun(activeActivityRun, serverProjection?.runs ?? [])}
+                    detailBehindShell={isDetailBehindShell(
+                      activeLatestRun,
+                      activeThreadShell?.latestRun ?? null,
+                    )}
+                    runningRunId={activeRunningTurnId}
+                    turnDiffSummaries={turnDiffSummaries}
+                    activeThreadEnvironmentId={
+                      displayedThreadRef?.environmentId ?? activeThread.environmentId
+                    }
+                    routeThreadKey={displayedTimelineKey}
+                    displayThreadKey={displayedTimelineKey}
+                    announceTurnStatus={!isProviderSubagent}
+                    onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
+                    {...(canForkInView ? { onForkFromRun: onForkFromRunStable } : {})}
+                    onOpenThread={onOpenRelatedThreadStable}
+                    subagentRequests={subagentRequests}
+                    parentThreadLink={timelineOriginLink}
+                    workflowOpening={workflowOpening}
+                    supportsConversationRollback={supportsConversationRollback}
+                    threadStartCheckpointAvailable={threadStartCheckpointAvailable}
+                    availableRevertTurnCounts={availableRevertTurnCounts}
+                    onRevertToTurnCount={onRevertTimelineTurnStable}
+                    onUseArtifactTemplate={insertArtifactTemplateStable}
+                    onSendAppMessage={sendAppMessageStable}
+                    isRevertingCheckpoint={isRevertingCheckpoint}
+                    onImageExpand={onExpandTimelineImageStable}
+                    onFileOpen={openFileAttachmentStable}
+                    onFileDownload={downloadFileAttachmentStable}
+                    markdownCwd={gitCwd ?? undefined}
+                    resolvedTheme={resolvedTheme}
+                    timestampFormat={timestampFormat}
+                    workspaceRoot={activeWorkspaceRoot}
+                    skills={timelineSkills}
+                    anchorMessageId={timelineAnchorMessageId}
+                    onAnchorReady={onTimelineAnchorReadyStable}
+                    onAnchorSizeChanged={onTimelineAnchorSizeChangedStable}
+                    contentInsetEndAdjustment={composerTimelineInset}
+                    liveFollowEnabled={timelineLiveFollowEnabled}
+                    onIsAtEndChange={onIsAtEndChangeStable}
+                    onViewportAttach={attachTimelineViewport}
+                    onFooterGrow={onTimelineFooterGrowStable}
+                    hideEmptyPlaceholder={isDraftHeroState || threadDetailLoading}
+                    emptyPlaceholderInset={composerReservedHeight}
+                    topFadeEnabled={!hasTimelineTopBanner}
+                    {...(threadHistoryControls === undefined
+                      ? {}
+                      : { historyControls: threadHistoryControls })}
+                  />
+                </QhMonitor>
               </ThreadWorkspaceMutationIdProvider>
 
               {showScrollToBottom && !isThreadFindActive && (
@@ -4622,6 +4874,18 @@ export default function ChatView(props: ChatViewProps) {
                         providers={providerStatuses}
                       />
                     ) : null}
+                    {!embedded &&
+                    isServerThread &&
+                    !temporary &&
+                    activeProject &&
+                    !activeProject.isScratch &&
+                    !serverThread?.archivedAt ? (
+                      <QhGuidePrompt
+                        thread={routeThreadRef}
+                        projectId={activeProject.id}
+                        title={activeProject.title}
+                      />
+                    ) : null}
                     {routingRun && suggestion && activeThreadKey && !multipleModelSelections ? (
                       <ModelSuggestionCard
                         key={routingRun}
@@ -4635,7 +4899,9 @@ export default function ChatView(props: ChatViewProps) {
                       />
                     ) : null}
                     <div className="relative">
-                      <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+                      <ComposerSurface.Shell
+                        contextRow={showComposerContextStrip && !controlPanelHost}
+                      >
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
                           aria-busy={queuedRunEdit.isSaving}
@@ -4669,6 +4935,10 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                qhPanelHost={controlPanelHost}
+                                qhProjectControl={projectControl}
+                                qhThreadNote={threadNote}
+                                qhContextMeter={qhMeter}
                                 qhTemporaryControl={
                                   temporaryControl && (
                                     <QhTemporaryThreadControl
@@ -4860,95 +5130,7 @@ export default function ChatView(props: ChatViewProps) {
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
                             className="relative z-0"
                           >
-                            {showComposerContextStrip &&
-                              (() => {
-                                const branchToolbarElement = (
-                                  <div className="pointer-events-auto">
-                                    <BranchToolbar
-                                      forceNewWorktree={multipleModelSelections !== null}
-                                      ref={branchToolbarRef}
-                                      environmentId={activeThread.environmentId}
-                                      threadId={activeThread.id}
-                                      projectId={activeThread.projectId}
-                                      worktreePath={activeThread.worktreePath}
-                                      isServerThread={isServerThread}
-                                      showGitControls={workspaceModesOffered}
-                                      showBranchControls={isGitRepo}
-                                      {...(routeKind === "draft" && draftId ? { draftId } : {})}
-                                      onEnvModeChange={onEnvModeChangeStable}
-                                      startFromOrigin={startFromOrigin}
-                                      onStartFromOriginChange={onStartFromOriginChange}
-                                      envMode={envMode}
-                                      {...(canOverrideServerThreadEnvMode
-                                        ? {
-                                            activeThreadBranchOverride: activeThreadBranch,
-                                            onActiveThreadBranchOverrideChange:
-                                              setPendingServerThreadBranch,
-                                          }
-                                        : {})}
-                                      envLocked={workspaceLocked}
-                                      machineLocked={machineLocked}
-                                      onComposerFocusRequest={scheduleComposerFocusStable}
-                                      {...(canCheckoutPullRequestIntoThread
-                                        ? {
-                                            onCheckoutPullRequestRequest:
-                                              openPullRequestDialogStable,
-                                          }
-                                        : {})}
-                                      {...(canChangeEnvironment
-                                        ? { onEnvironmentChange: onEnvironmentChangeStable }
-                                        : {})}
-                                      autoEnvironmentLabel={autoEnvironmentLabel}
-                                      onAutoEnvironment={
-                                        draftId &&
-                                        !machineLocked &&
-                                        canAutoBalanceEnvironments &&
-                                        loadBalancingSettings.loadBalancingEnabled
-                                          ? onAutoEnvironmentStable
-                                          : undefined
-                                      }
-                                      availableEnvironments={
-                                        isServerThread
-                                          ? logicalProjectEnvironments
-                                          : mapCustomDraftEnvironments(logicalProjectEnvironments)
-                                      }
-                                      {...(isServerThread
-                                        ? {}
-                                        : {
-                                            trailing: (
-                                              <ComposerContextPermissions
-                                                environmentId={environmentId}
-                                                runtimeMode={runtimeMode}
-                                                supportedRuntimeModes={draftSupportedRuntimeModes(
-                                                  activeProviderStatus?.supportedRuntimeModes,
-                                                  multipleModelSelections,
-                                                  providerStatuses,
-                                                )}
-                                                instanceId={draftRuntimeModeLimitsInstance(
-                                                  activeProviderStatus?.instanceId,
-                                                  multipleModelSelections,
-                                                )}
-                                                cwd={gitCwd}
-                                                onRuntimeModeChange={handleRuntimeModeChangeStable}
-                                              />
-                                            ),
-                                          })}
-                                    />
-                                  </div>
-                                );
-                                if (isServerThread && activeThreadShell) {
-                                  return (
-                                    <CurrentDeviceHandoffStrip
-                                      thread={activeThreadShell}
-                                      host={activeEnvironment}
-                                      runtime={serverRuntime}
-                                    >
-                                      {showNativeComposerContextStrip ? branchToolbarElement : null}
-                                    </CurrentDeviceHandoffStrip>
-                                  );
-                                }
-                                return branchToolbarElement;
-                              })()}
+                            {controlPanelHost ? null : runContextStrip}
                           </div>
                         </div>
                       </ComposerSurface.Shell>
@@ -5072,6 +5254,17 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
+          {!embedded && (
+            <div ref={attachControlPanel} data-qh-panel-host="" inert={isRevertingCheckpoint}>
+              {controlPanelHost && !composerMounted && (projectControl || threadNote) ? (
+                <div data-qh-floating="">
+                  {projectControl}
+                  {threadNote}
+                  {qhMeter}
+                </div>
+              ) : null}
+            </div>
+          )}
         </div>
 
         {embedded ? null : (
@@ -5098,7 +5291,7 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
-          projectControls={activeProject !== null && !hierarchyPanelOpen}
+          projectControls={activeProject !== null && !hierarchyPanelOpen && !contextOpen}
           threadRef={activeThreadRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
@@ -5180,7 +5373,7 @@ export default function ChatView(props: ChatViewProps) {
 
       {!embedded && activeThread && activeProject ? (
         <ProjectThreadHierarchyDrawer
-          open={hierarchyPanelOpen}
+          open={hierarchyPanelOpen && !contextOpen}
           evolutionRef={setEvolutionHost}
           onOpenFiles={openProjectFilesStable}
           projectRefs={
@@ -5198,6 +5391,7 @@ export default function ChatView(props: ChatViewProps) {
         />
       ) : null}
 
+      {contextOpen && <QhContextAside onClose={() => setContextKey(null)} host={setContextHost} />}
       <RevertConfirmHost
         threadKey={routeThreadKey}
         environmentId={environmentId}

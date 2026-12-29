@@ -1234,6 +1234,10 @@ export const ServerConfig = Schema.Struct({
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
   /** Only advertise when this environment supports server-managed temporary threads. */
   qhTemporaryThreads: Schema.optionalKey(Schema.Boolean),
+  qhTitleHistory: Schema.optionalKey(Schema.Boolean),
+  qhContext: Schema.optionalKey(Schema.Boolean),
+  qhNoteCleanup: Schema.optionalKey(Schema.Boolean),
+  qhGuideReview: Schema.optionalKey(Schema.Boolean),
   /**
    * The shell can leave older settled threads out of snapshots (`omitOlderSettled`), and
    * `getOlderSettledThreads` serves them. Only servers that also advertise `shellThreadFamilies`.

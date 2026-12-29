@@ -1,3 +1,4 @@
+import { QhSkillBadges } from "../../custom/QhMonitor";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { copySnapshot as copySnapshotToClipboard } from "./copySnapshot";
 import { InlineAudioPreview } from "../files/InlineAudioPreview";
@@ -422,6 +423,7 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
       ) : (
         <UserTimelineRow row={row} note={note} />
       )}
+      <QhSkillBadges messageId={row.message.id} />
     </>
   );
 }

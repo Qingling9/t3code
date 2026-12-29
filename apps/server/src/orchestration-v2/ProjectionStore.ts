@@ -1,3 +1,4 @@
+import { ensureQhTitleHistory } from "./QhTitleHistory.ts";
 import type { ProjectThreadAwarenessV2Input } from "@t3tools/shared/agentAwareness";
 import {
   type PlanId,
@@ -3188,6 +3189,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const digests = yield* Digest.Digest;
+    // A read-only or older host must still be able to open conversations.
+    yield* ensureQhTitleHistory(sql).pipe(
+      Effect.catch(() => Effect.logWarning("QH title history is unavailable for this database")),
+    );
 
     // SQLite uses the partial conversation index of migration 082 only for this exact predicate.
     const CONVERSATION_INDEX_EXCLUDED_TYPES = sql.literal(

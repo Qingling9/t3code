@@ -26,6 +26,7 @@ import { cn, isMacPlatform } from "~/lib/utils";
 import { useShortcutModifierState } from "../../shortcutModifierState";
 import { StageBackdropButtonArt, useSidebarStageBackdropVariant } from "../SidebarStageBackdrop";
 import { Button } from "../ui/button";
+import { Menu, MenuItem, MenuPopup } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -68,6 +69,7 @@ interface ComposerPrimaryActionsProps {
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
+  onDispatchMessage?: ((mode: "steer" | "queue") => void) | undefined;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
   onInterrupt: () => void;
@@ -269,6 +271,70 @@ export function CollapsedComposerStopAction({
   );
 }
 
+// Scope the popup to one active run. It unmounts if the thread finishes, a
+// question takes over the composer, or the send becomes unavailable.
+function ComposerDispatchMenu({
+  canSteer,
+  onDispatch,
+  children,
+}: {
+  canSteer: boolean;
+  onDispatch: (mode: "steer" | "queue") => void;
+  children: (open: MouseEventHandler<HTMLButtonElement>) => ReactNode;
+}) {
+  const gt = useGT();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  return (
+    <>
+      {children((event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        setAnchor(event.currentTarget);
+      })}
+      {anchor ? (
+        <Menu
+          open
+          onOpenChange={(open) => {
+            if (!open) setAnchor(null);
+          }}
+        >
+          <MenuPopup
+            anchor={anchor}
+            side="top"
+            align="end"
+            sideOffset={8}
+            width="content"
+            aria-label={gt`Send options`}
+            data-qh-dispatch-menu=""
+          >
+            <MenuItem
+              disabled={!canSteer}
+              onClick={() => {
+                if (canSteer) {
+                  setAnchor(null);
+                  onDispatch("steer");
+                }
+              }}
+            >
+              <CornerUpRightIcon aria-hidden="true" />
+              {canSteer ? gt`Steer now` : gt`Steering unavailable for this turn`}
+            </MenuItem>
+            <MenuItem
+              onClick={() => {
+                setAnchor(null);
+                onDispatch("queue");
+              }}
+            >
+              <ListPlusIcon aria-hidden="true" />
+              {gt`Queue after this turn`}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      ) : null}
+    </>
+  );
+}
+
 export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   children,
   compact,
@@ -292,6 +358,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
   onSubmitMessage,
+  onDispatchMessage,
   onResume,
   onPreviousPendingQuestion,
   onInterrupt,
@@ -505,9 +572,11 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : submitLabel);
 
   const isBusyOrHeld = isSendBusy || isSendHeld;
-  const sendButton = (
+  const sendButton = (openOptions?: MouseEventHandler<HTMLButtonElement>) => (
     <button
       type={showResume ? "button" : "submit"}
+      onContextMenu={openOptions}
+      aria-haspopup={openOptions ? "menu" : undefined}
       className={cn(
         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
         stageBackdropVariant
@@ -566,9 +635,27 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     </button>
   );
 
+  const hasDispatchOptions =
+    isRunning &&
+    hasSendableContent &&
+    !showResume &&
+    !isEditingQueuedMessage &&
+    !isBusyOrHeld &&
+    !isSendDisabled &&
+    !isEnvironmentUnavailable &&
+    !isPreparingWorktree &&
+    stopPhase === null;
   const submit = (
     <Tooltip key="submit">
-      <TooltipTrigger render={<span className="inline-flex" />}>{sendButton}</TooltipTrigger>
+      <TooltipTrigger render={<span className="inline-flex" />}>
+        {hasDispatchOptions && onDispatchMessage ? (
+          <ComposerDispatchMenu key={runId} canSteer={canSteer} onDispatch={onDispatchMessage}>
+            {sendButton}
+          </ComposerDispatchMenu>
+        ) : (
+          sendButton()
+        )}
+      </TooltipTrigger>
       <TooltipPopup>{submitTooltip}</TooltipPopup>
     </Tooltip>
   );

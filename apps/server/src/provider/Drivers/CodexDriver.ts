@@ -1,3 +1,4 @@
+import { attachQhCodexSource } from "../QhCodexSources.ts";
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { CodexSettings } from "@t3tools/contracts/settings";
@@ -428,6 +429,47 @@ export const CodexDriver: ProviderDriver<
     const probeSkills = yield* makeCodexSkillsProbe(codexHelper).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
+    if (effectiveConfig.enabled) {
+      yield* attachQhCodexSource(instanceId, {
+        home: homeLayout.sharedHomePath,
+        hooks: (cwd) =>
+          codexHelper
+            .withClient(
+              {
+                binaryPath: effectiveConfig.binaryPath,
+                homePath: effectiveConfig.homePath,
+                launchArgs: resolveCodexLaunchArgs(effectiveConfig.launchArgs, processEnv),
+                environment: processEnv,
+              },
+              ({ client }) =>
+                client.request("hooks/list", { cwds: [cwd] }).pipe(
+                  Effect.map((response) => ({
+                    entries: response.data.flatMap((row) =>
+                      row.hooks.map((hook) => ({
+                        category: "hook" as const,
+                        label: hook.eventName,
+                        source: ["Codex", hook.source, hook.pluginId].filter(Boolean).join(" · "),
+                        text: [
+                          hook.handlerType,
+                          hook.enabled ? "enabled" : "disabled",
+                          hook.trustStatus,
+                        ].join(" · "),
+                        clipped: false,
+                      })),
+                    ),
+                    partial: response.data.some(
+                      (row) => row.errors.length > 0 || row.warnings.length > 0,
+                    ),
+                  })),
+                  Effect.orElseSucceed(() => null),
+                ),
+            )
+            .pipe(
+              Effect.timeout("5 seconds"),
+              Effect.orElseSucceed(() => null),
+            ),
+      });
+    }
     const snapshotForCwd = (cwd: string) =>
       !effectiveConfig.enabled
         ? snapshot.getSnapshot

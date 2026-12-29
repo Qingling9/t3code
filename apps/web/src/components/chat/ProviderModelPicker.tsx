@@ -119,6 +119,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   triggerClassName?: string;
   triggerLabel?: string;
   triggerAriaLabel?: string;
+  /** A short visual caption with this hint. The selected model keeps its accessible name. */
+  triggerCaptionHint?: string;
   onOpenChange?: (open: boolean) => void;
   onOpenProviderSetup?: (instanceId: ProviderInstanceId) => void;
   /** Shows a + under the provider rail; the picker closes before this runs. */
@@ -296,7 +298,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     ? selectedEntries.map((selection) => selection.fullLabel).join(", ") || gt`Choose models`
     : undefined;
   const triggerTooltipContent = [
-    props.triggerLabel ?? allModelNames ?? triggerLabel,
+    props.triggerCaptionHint ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+    props.triggerCaptionHint ? triggerLabel : null,
     props.triggerDetail,
     shortcutLabel,
   ]
@@ -383,12 +386,16 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
           <ComposerControl
             ref={triggerRef}
             aria-label={[
-              props.triggerAriaLabel ?? props.triggerLabel ?? allModelNames ?? triggerLabel,
+              props.triggerAriaLabel ??
+                (props.triggerCaptionHint
+                  ? triggerLabel
+                  : (props.triggerLabel ?? allModelNames ?? triggerLabel)),
               props.triggerDetail,
             ]
               .filter(Boolean)
               .join(", ")}
             size={size}
+            aria-description={props.triggerCaptionHint}
             data-chat-provider-model-picker="true"
             data-composer-shortcut={props.triggerShortcuts}
             onClick={(event) => {

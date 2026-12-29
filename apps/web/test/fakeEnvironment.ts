@@ -629,6 +629,8 @@ export function installFakeEnvironment(
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly qhTemporaryThreads?: boolean;
+    readonly qhContext?: boolean;
+    readonly qhGuideReview?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -643,6 +645,8 @@ export function installFakeEnvironment(
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.qhTemporaryThreads ? { qhTemporaryThreads: true } : {}),
+    ...(options?.qhContext ? { qhContext: true } : {}),
+    ...(options?.qhGuideReview ? { qhGuideReview: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

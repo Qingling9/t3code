@@ -46,6 +46,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
+import "~/index.css";
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
@@ -125,6 +126,19 @@ function acceptAttachmentUploads(): Disposable {
 // One input event, where typing a key at a time takes seconds on a loaded CI runner.
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
+// The runner can start at 414px when one test is selected. Exercise desktop
+// controls at desktop width without affecting subsequent phone tests.
+async function desktopViewport(): Promise<AsyncDisposable> {
+  const { innerWidth: width, innerHeight: height } = window;
+  const resize = width < 1200;
+  if (resize) await page.viewport(1440, 960);
+  return {
+    async [Symbol.asyncDispose]() {
+      if (resize) await page.viewport(width, height);
+    },
+  };
+}
+
 class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
 
 it("quick-create opens a separate, reversible, temporary no-project draft with the current GPT's low + Fast", async () => {
@@ -189,7 +203,7 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   await vi.waitFor(() => expect(temporary()).not.toBeNull());
   const toggle = () =>
     document.querySelector<HTMLButtonElement>(
-      "form[data-chat-composer-form] button[data-qh-temporary]",
+      "button[data-qh-temporary]:is([data-qh-panel-toggles] button,form button)",
     )!;
   await vi.waitFor(() => expect(toggle()?.getAttribute("aria-pressed")).toBe("true"));
   const selection = () =>
@@ -225,12 +239,24 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
     Effect.fail(new LaunchRefused()),
   );
   await editor.click();
+  await userEvent.click(document.querySelector("[data-qh-edit-draft-title]")!);
+  await userEvent.fill(
+    document.querySelector<HTMLInputElement>('input[placeholder="Automatic title"]')!,
+    "Chosen title",
+  );
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(drafts().getDraftSession(other)?.qhDraftTitle).toBe("Chosen title"),
+  );
+  await editor.click();
   await insertText("Verify the new thread");
   await userEvent.keyboard("{Enter}");
   try {
     await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
     expect(launch.calls[0]).toMatchObject({
       projectId: scratch,
+      title: "Chosen title",
+      generateTitle: false,
       qhTemporary: true,
       modelSelection: {
         model: "gpt-6.3-astra",
@@ -464,6 +490,7 @@ it("reports a first send that stopped because the user left, and keeps the draft
 });
 
 it("a waiting send follows Auto balance to another machine, but not a project switch", async () => {
+  await using _viewport = await desktopViewport();
   const other = EnvironmentId.make("environment-render-other");
   using _environment = installFakeEnvironment([], {
     extraProjects: [{ id: ProjectId.make("project-docs"), title: "docs" }],
@@ -751,11 +778,16 @@ it.each(["new", "existing"] as const)(
 it("a file picked after the phone composer collapses still attaches", async () => {
   const thread = threadWithHistory("thread-40993", 1);
   using _environment = installFakeEnvironment([thread]);
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
   await page.viewport(390, 844);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   using _uploads = acceptAttachmentUploads();
   const editor = page.getByTestId("composer-editor");
   await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await page.getByRole("button", { name: "Expand composer" }).click();
   await userEvent.click(editor);
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
   const input = document.querySelector<HTMLInputElement>(
@@ -771,6 +803,15 @@ it("a file picked after the phone composer collapses still attaches", async () =
   input!.files = files.files;
   input!.dispatchEvent(new Event("change", { bubbles: true }));
 
+  const preview = page.getByRole("button", { name: "Preview picked.png" });
+  await expect.element(preview).toBeVisible();
+  // The button names the image in the collapsed strip. Its thumbnail has alt="".
+  await vi.waitFor(() => {
+    const thumbnail = preview.element().querySelector("img");
+    expect(thumbnail?.naturalWidth).toBeGreaterThan(0);
+    expect(thumbnail?.offsetWidth).toBeGreaterThan(0);
+  });
+  await page.getByRole("button", { name: "Expand composer" }).click();
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
 });
 
@@ -837,6 +878,7 @@ it("a draft opened with a pull request chip starts with the caret after the chip
 });
 
 it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
+  await using _viewport = await desktopViewport();
   const thread = threadWithHistory("rejected-send", 1);
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -921,6 +963,230 @@ it.each(["accepted", "rejected", "newer pick"] as const)(
         .element(page.getByRole("button", { name: /Permissions: .*Supervised/ }))
         .toBeVisible();
     }
+  },
+);
+
+it("inspects recorded skill activity without sending the thread note or changing other tools", async () => {
+  const normal = threadWithHistory("skill-activity", 1);
+  using _environment = installFakeEnvironment([normal], { acceptCommands: true, qhContext: true });
+  const at = "2026-01-01T11:00:00Z";
+  const parts = {
+    system: 100,
+    rules: 20,
+    skills: 3,
+    user: 220,
+    assistant: 44,
+    definitions: 10,
+    calls: 12,
+    results: 22,
+    environment: 15,
+  };
+  const runId = normal.runs[0]!.id;
+  const sample = {
+    at,
+    runId,
+    kind: "usage",
+    model: "test-model",
+    used: 545,
+    capacity: 1000,
+    previous: null,
+    input: 501,
+    output: 44,
+    cached: 100,
+    parts,
+    additions: parts,
+    skills: ["examples"],
+    reads: 1,
+    steps: ["calls"],
+    history: null,
+    incomplete: false,
+  };
+  using _context = answerRpc(ORCHESTRATION_V2_WS_METHODS.getQhContext, () =>
+    Effect.succeed({
+      status: "ready",
+      samples: [sample],
+      total: 1,
+      next: null,
+      checkedAt: at,
+      usage: [],
+      marks: [{ runId, skill: "examples", at, evidence: "read" }],
+    }),
+  );
+  using _instructions = answerRpc(ORCHESTRATION_V2_WS_METHODS.getQhInstructions, () => {
+    const override = dispatchedCommands()
+      .filter((c) => c.type === "thread.tool-overrides.set")
+      .at(-1)?.toolOverrides;
+    return Effect.succeed({
+      entries: [
+        { category: "hook", source: "Codex", label: "PreToolUse", text: "command", clipped: false },
+      ],
+      skills: [
+        {
+          name: "examples",
+          description: "Examples",
+          providers: ["codex"],
+          settingsEnabled: true,
+          enabled: override?.skills?.examples ?? true,
+        },
+      ],
+      overrides: override ?? { mcpServers: { memory: false }, skills: { existing: false } },
+      providerId: "codex",
+      busy: false,
+      title: normal.title,
+      providers: [{ id: "codex", driver: "codex", name: "Codex" }],
+      partial: false,
+    });
+  });
+  await page.viewport(1420, 920);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${normal.id}`);
+  const el = (selector: string) => document.querySelector<HTMLElement>(selector);
+  const click = async (selector: string) => {
+    await vi.waitFor(() => expect(el(selector)).not.toBeNull());
+    await userEvent.click(el(selector)!);
+  };
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await click("[data-qh-note]");
+  await click("[data-qh-note-text]");
+  await insertText("Private local checklist");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(el("[data-qh-note-text]")).toBeNull());
+  await click("[data-qh-note]");
+  await vi.waitFor(() =>
+    expect(document.querySelector<HTMLTextAreaElement>("[data-qh-note-text]")?.value).toContain(
+      "Private local checklist",
+    ),
+  );
+  await userEvent.keyboard("{Escape}");
+  await click("[data-qh-context-meter]");
+  await vi.waitFor(() => expect(el("[data-qh-context-step]")?.textContent).toContain("test-model"));
+  await click('[data-qh-stat="parts"]');
+  await click('[data-qh-stat="usage"]');
+  await vi.waitFor(() => expect(el("[data-qh-meter-ledger]")).not.toBeNull());
+  await click("[data-qh-context-toggle]");
+  await vi.waitFor(() => expect(el("[data-qh-context-aside]")).toBeNull());
+  await click("[data-qh-skill-used]");
+  await click('[data-qh-skill="examples"] button');
+  await vi.waitFor(() =>
+    expect(dispatchedCommands().find((c) => c.type === "thread.tool-overrides.set")).toMatchObject({
+      threadId: normal.id,
+      toolOverrides: {
+        mcpServers: { memory: false },
+        skills: { existing: false, examples: false },
+      },
+    }),
+  );
+  await click('[data-qh-source="hook"]');
+  await vi.waitFor(() => expect(el("[data-qh-inspect]")?.textContent).toContain("PreToolUse"));
+  await userEvent.keyboard("{Escape}");
+  expect(
+    dispatchedCommands().every((c) => !JSON.stringify(c).includes("Private local checklist")),
+  ).toBe(true);
+});
+
+it("asks before appending a durable project rule and keeps edits separate from the composer", async () => {
+  const normal = threadWithHistory("rule", 1);
+  using _environment = installFakeEnvironment([normal], {
+    acceptCommands: true,
+    qhGuideReview: true,
+  });
+  const writes: string[] = [];
+  let previews = 0;
+  using _guide = answerRpc(
+    ORCHESTRATION_V2_WS_METHODS.reviewQhGuide,
+    (input: { text: string; expectedRevision?: string }) => {
+      const base = { exists: true, path: "D:\\Work\\Team\\项目.md", revision: "v" + previews };
+      if (input.expectedRevision === undefined) {
+        previews++;
+        return Effect.succeed({ ...base, revision: "v" + previews, status: "preview" as const });
+      }
+      writes.push(input.text);
+      return Effect.succeed({
+        ...base,
+        status: writes.length === 1 ? ("changed" as const) : ("saved" as const),
+      });
+    },
+  );
+  await page.viewport(1480, 960);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${normal.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const rule = "以后这个项目的周报都按日期命名。";
+  const revised = "周报统一按日期和标题命名。";
+  const card = () => document.querySelector<HTMLElement>("[data-qh-guide-prompt]");
+  await editor.click();
+  await insertText(rule);
+  expect(previews).toBe(0);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(card()).not.toBeNull(), { timeout: 4200 });
+  expect(previews).toBe(1);
+  expect(writes).toHaveLength(0);
+  await editor.click();
+  await insertText("Still writing");
+  await page.getByRole("button", { name: "Review", exact: true }).click();
+  const field = page.getByRole("textbox", { name: "Proposed preference" });
+  await expect.element(field).toHaveValue(rule);
+  await field.fill(revised);
+  expect(writes).toHaveLength(0);
+  await expect.element(editor).toHaveTextContent("Still writing");
+  const apply = page.getByRole("button", { name: "Append to 项目.md", exact: true });
+  await apply.click();
+  await expect.element(page.getByRole("button", { name: "Review again" })).toBeVisible();
+  expect(writes).toEqual([revised]);
+  await page.getByRole("button", { name: "Review again" }).click();
+  await expect.element(field).toHaveValue(revised);
+  await apply.click();
+  await vi.waitFor(() => expect(card()).toBeNull());
+  expect(writes).toEqual([revised, revised]);
+  expect(dispatchedCommands().filter((c) => c.type === "message.dispatch")).toHaveLength(1);
+  await expect.element(editor).toHaveTextContent("Still writing");
+});
+
+it.each(["default", "queue", "steer"] as const)(
+  "dispatches a running follow-up exactly once via %s",
+  async (mode) => {
+    const history = threadWithHistory("dispatch-" + mode, 1);
+    const thread = {
+      ...history,
+      runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+    };
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await page.viewport(1380, 880);
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    const editor = page.getByTestId("composer-editor");
+    await expect.element(editor).toBeVisible();
+    await userEvent.click(editor);
+    await insertText("Send exactly once");
+    const button = page.getByRole("button", { name: "Steer message", exact: true });
+    await expect.element(button).toBeEnabled();
+    if (mode === "default") {
+      await button.click();
+    } else {
+      await userEvent.click(button, { button: "right" });
+      const item = page.getByRole("menuitem", {
+        name: mode === "queue" ? "Queue after this turn" : "Steer now",
+        exact: true,
+      });
+      await expect.element(item).toBeVisible();
+      expect(dispatchedCommands().some((c) => c.type === "message.dispatch")).toBe(false);
+      await userEvent.keyboard("{Escape}");
+      await expect.element(item).not.toBeInTheDocument();
+      await expect.element(editor).toHaveTextContent("Send exactly once");
+      await userEvent.click(button, { button: "right" });
+      await item.click();
+    }
+    await vi.waitFor(() =>
+      expect(dispatchedCommands().filter((c) => c.type === "message.dispatch")).toEqual([
+        expect.objectContaining({
+          text: "Send exactly once",
+          ...(mode === "queue"
+            ? { dispatchMode: { type: "queue_after_active" } }
+            : { deliveryIntent: "steer" }),
+        }),
+      ]),
+    );
+    expect(
+      dispatchedCommands().some((c) => c.type === "run.interrupt" || c.type === "thread.stop"),
+    ).toBe(false);
   },
 );
 
@@ -1184,6 +1450,7 @@ it("/side in a thread pop-out starts nothing and keeps the draft", async () => {
 });
 
 it("returns focus to the pop-out composer when one of its menus closes", async () => {
+  await using _viewport = await desktopViewport();
   const thread = threadWithHistory("menu-focus-popout", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread]);
@@ -1973,6 +2240,7 @@ it("/fork in an embedded side chat forks from its last completed response", asyn
 });
 
 it("a model picked for an existing thread reaches the server before any message is sent", async () => {
+  await using _viewport = await desktopViewport();
   const stored = {
     instanceId: ProviderInstanceId.make("codex"),
     model: "gpt-5.4",
@@ -2049,6 +2317,7 @@ function coldClaudeThread(threadId = "thread-claude") {
 }
 
 it("sends a Codex follow-up on a cold Claude thread without compacting first", async () => {
+  await using _viewport = await desktopViewport();
   const thread = coldClaudeThread();
   using _environment = installFakeEnvironment([thread], {
     acceptCommands: true,
@@ -2096,6 +2365,7 @@ async function openBootstrapThread(codex: Record<string, unknown>) {
 
 // `t3` in a folder makes one empty thread there on Codex, whether or not Codex is installed.
 it("the empty thread the server made on Codex uses the agent that is set up", async () => {
+  await using _viewport = await desktopViewport();
   await using _app = await openBootstrapThread({
     ...CODEX_PROVIDER,
     installed: false,
@@ -2134,6 +2404,7 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
 });
 
 it("keeps Codex while it is still being checked", async () => {
+  await using _viewport = await desktopViewport();
   // The first status before a check reads as not installed, but is not known yet.
   await using _app = await openBootstrapThread({
     ...CODEX_PROVIDER,

@@ -1,3 +1,4 @@
+import { CircleCheckIcon } from "lucide-react";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -140,7 +141,14 @@ export function SidebarSectionHeader(props: {
         data-testid={props.count > 0 ? `sidebar-${shelf}-shelf-toggle` : undefined}
         accessory={<span className="font-normal tabular-nums">{props.count}</span>}
       >
-        {props.label}
+        {shelf === "settled" ? (
+          <span className="flex min-w-0 items-center gap-2">
+            <CircleCheckIcon className="size-4 shrink-0" aria-hidden />
+            <span className="truncate">{props.label}</span>
+          </span>
+        ) : (
+          props.label
+        )}
       </CollapsibleSectionHeader>
     </SortableSidebarMarker>
   );

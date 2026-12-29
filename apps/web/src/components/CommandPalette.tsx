@@ -144,6 +144,7 @@ import { useScratchProject } from "../hooks/useScratchProject";
 import { useWorkflowEnvironmentIds } from "./workflows/useWorkflowEnvironmentIds";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
+import { QhCreateProject } from "../custom/QhCreateProject";
 import { useNewProject } from "../hooks/useNewProject";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
@@ -698,8 +699,14 @@ function OpenCommandPaletteDialog(props: {
   // State lags a render behind, so a repeated Enter could start a second create.
   const newProjectSubmittingRef = useRef(false);
   // "Add project" from a draft's project picker picks the new project for that draft.
+  const [projectForm, setProjectForm] = useState<"add" | "new" | "intent" | null>(() =>
+    props.openIntent?.kind === "add-project" ? "intent" : null,
+  );
   const [addProjectDraftId] = useState(() =>
     props.openIntent?.kind === "add-project" ? (props.openIntent.draftId ?? null) : null,
+  );
+  const projectDraftEnvironmentId = useComposerDraftStore((state) =>
+    addProjectDraftId ? state.getDraftSession(addProjectDraftId)?.environmentId : null,
   );
   const captureProjectOpen = () => {
     const draftId = addProjectDraftId;
@@ -1970,7 +1977,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
-        openNewProjectFlow();
+        setProjectForm("new");
       },
     });
   }
@@ -2001,7 +2008,7 @@ function OpenCommandPaletteDialog(props: {
     icon: <FolderPlusIcon className={ITEM_ICON_CLASS} />,
     keepOpen: true,
     run: async () => {
-      openAddProjectFlow();
+      setProjectForm("add");
     },
   };
   actionItems.push(addProjectAction);
@@ -2346,6 +2353,7 @@ function OpenCommandPaletteDialog(props: {
   type AddProjectInput = {
     readonly environmentId: EnvironmentId;
     readonly rawCwd: string;
+    readonly enteredTitle?: string;
     readonly platform: string;
     readonly currentProjectCwd: string | null;
     /** A native or WSL picker returned this physical folder instead of typed text. */
@@ -2529,9 +2537,9 @@ function OpenCommandPaletteDialog(props: {
       environmentId: input.environmentId,
       input: {
         projectId,
-        title: inferProjectTitleFromPath(cwd),
+        title: input.enteredTitle || inferProjectTitleFromPath(cwd),
         workspaceRoot: cwd,
-        createWorkspaceRootIfMissing: true,
+        createWorkspaceRootIfMissing: input.enteredTitle === undefined,
         defaultModelSelection: null,
       },
     });
@@ -3132,7 +3140,7 @@ function OpenCommandPaletteDialog(props: {
           getCommandPaletteInputPlaceholder(paletteMode, messages));
   const isSubmenu = paletteMode === "submenu" || paletteMode === "submenu-browse";
   const handleSubmenuEscape = useStableCallback((): boolean => {
-    if (!isSubmenu) return false;
+    if (projectForm !== null || !isSubmenu) return false;
     popView();
     return true;
   });
@@ -3694,6 +3702,48 @@ function OpenCommandPaletteDialog(props: {
     </span>
   ) : null;
 
+  if (projectForm !== null)
+    return (
+      <QhCreateProject
+        preferred={projectDraftEnvironmentId ?? defaultAddProjectEnvironmentId}
+        hosts={addProjectEnvironmentOptions.map(({ environmentId, label }) => {
+          const server = environments.find((e) => e.environmentId === environmentId)?.serverConfig;
+          return {
+            environmentId,
+            label,
+            platform: getEnvironmentBrowsePlatform(server?.environment.platform.os),
+            basePath: server?.settings.addProjectBaseDirectory ?? null,
+            root: newProjectsRootFor(environmentId),
+          };
+        })}
+        close={() => setOpen(false)}
+        more={() => {
+          setProjectForm(null);
+          if (projectForm === "add") openAddProjectFlow();
+          if (projectForm === "new") openNewProjectFlow();
+        }}
+        submit={async ({ environmentId, platform }, name, folder) => {
+          if (folder !== null) {
+            await handleAddProjectForEnvironment({
+              environmentId,
+              platform,
+              rawCwd: folder,
+              enteredTitle: name,
+              pathSource: "picked",
+              currentProjectCwd: null,
+            });
+            return;
+          }
+          const close = captureProjectViewClose();
+          using request = captureProjectOpen();
+          const created = await createNewProject(
+            { environmentId, name, publishTo: null },
+            (ref, project) => openSyncedProject(ref, project, request),
+          );
+          if (created) close();
+        }}
+      />
+    );
   return (
     <CommandPaletteContent
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}

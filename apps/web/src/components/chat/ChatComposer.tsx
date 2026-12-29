@@ -522,7 +522,11 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  qhPanelHost?: HTMLDivElement | null;
   qhTemporaryControl?: React.ReactNode;
+  qhProjectControl?: React.ReactNode;
+  qhThreadNote?: React.ReactNode;
+  qhContextMeter?: React.ReactNode;
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -3265,6 +3269,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     );
   };
   const handleSubmitMessageStable = useStableCallback(handleSubmitMessage);
+  const dispatchMessage = useStableCallback((mode: "steer" | "queue") => {
+    if (
+      (phase !== "running" && phase !== "connecting") ||
+      pendingApprovals.length ||
+      pendingUserInputs.length ||
+      isEditingQueuedMessage ||
+      (mode === "steer" && !canSteer)
+    )
+      return;
+    submitComposerStable(undefined, mode);
+  });
   const submitCitationAndSend = () => {
     return submitComposer(
       undefined,
@@ -3520,9 +3535,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
+  const panelHost =
+    !isComposerCollapsedMobile && !showProviderUnavailable && !activePendingProgress
+      ? props.qhPanelHost
+      : null;
   const composerControls = (
     <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
       <ComposerControlsBar
+        qhPanel={Boolean(panelHost)}
         environmentId={environmentId}
         workspaceCwd={gitCwd}
         routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
@@ -3558,8 +3578,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           pendingUserInputs.length > 0
         }
         composerControlsHidden={composerMenusClosed}
-        restingHiddenBlockCount={restingHiddenBlockCount}
-        iconOnlyBlockCount={iconOnlyBlockCount}
+        restingHiddenBlockCount={panelHost ? 0 : restingHiddenBlockCount}
+        iconOnlyBlockCount={panelHost ? 1 : iconOnlyBlockCount}
         showProviderUnavailable={showProviderUnavailable}
         providerSetupInstanceId={providerSetupInstanceId}
         onOpenProviderSetup={onOpenProviderSetup}
@@ -5071,6 +5091,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const composerAttachButton =
     showComposerAttachAction && !speechInput.freezesEditor ? (
       <ComposerAttachButton
+        labeled={Boolean(panelHost)}
         onOpenPicker={() => composerAttachInputRef.current?.click()}
         onPickFolder={canPickLocalFolder ? pickComposerFolderStable : undefined}
         onAddSecret={
@@ -5078,6 +5099,53 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
       />
     ) : null;
+  const quickModels = (
+    <QuickModelEffortBar
+      panel={
+        panelHost
+          ? {
+              controls: (
+                <div data-chat-composer-controls="panel" data-qh-native-controls="">
+                  {composerControls}
+                </div>
+              ),
+              project: props.qhProjectControl,
+              note: props.qhThreadNote,
+              contextMeter: props.qhContextMeter,
+              temporary: props.qhTemporaryControl,
+              attachment: composerAttachButton,
+            }
+          : undefined
+      }
+      threadSelection={activeThreadModelSelection}
+      routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
+      routeThreadRef={routeThreadRef}
+      draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
+      selectedProvider={selectedProvider}
+      selectedInstanceId={selectedInstanceId}
+      selectedModel={selectedModel}
+      selectedProviderModels={selectedProviderModels}
+      composerModelOptions={composerModelOptions}
+      reportedModelSelection={reportedModelSelection}
+      promptUltrathink={promptUltrathink}
+      onPromptEdit={editPromptFromTraitsStable}
+      providerInstanceEntries={providerInstanceEntries}
+      modelOptionsByInstance={modelOptionsByInstance}
+      lockedProvider={lockedProvider}
+      disabledReason={
+        !canOperateThread
+          ? gt`This connection cannot change threads.`
+          : providerCatalogPending
+            ? gt`Wait for models to load before switching.`
+            : isSendBusy
+              ? gt`Wait for the message to send before switching.`
+              : null
+      }
+      getModelDisabledReason={getModelDisabledReason}
+      onProviderModelSelect={onProviderModelSelect}
+      onOpenAllModels={() => setIsComposerModelPickerOpen(true)}
+    />
+  );
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
   const alternateSendShortcutLabel = shortcutLabelForCommand(
     keybindings,
@@ -5107,6 +5175,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         <div
           ref={composerSurfaceRef}
           data-chat-composer-surface="true"
+          data-qh-slim={panelHost ? "" : undefined}
           data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
           className={cn(
             "rounded-2xl transition-[background-color] duration-200",
@@ -5430,36 +5499,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             message={providerInputSubmissionError?.message ?? composerSubmissionError}
           />
 
-          {!isComposerCollapsedMobile && !showProviderUnavailable && !activePendingProgress ? (
-            <QuickModelEffortBar
-              routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
-              routeThreadRef={routeThreadRef}
-              draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
-              selectedProvider={selectedProvider}
-              selectedInstanceId={selectedInstanceId}
-              selectedModel={selectedModel}
-              selectedProviderModels={selectedProviderModels}
-              composerModelOptions={composerModelOptions}
-              reportedModelSelection={reportedModelSelection}
-              promptUltrathink={promptUltrathink}
-              onPromptEdit={editPromptFromTraitsStable}
-              providerInstanceEntries={providerInstanceEntries}
-              modelOptionsByInstance={modelOptionsByInstance}
-              lockedProvider={lockedProvider}
-              disabledReason={
-                !canOperateThread
-                  ? gt`This connection cannot change threads.`
-                  : providerCatalogPending
-                    ? gt`Wait for models to load before switching.`
-                    : isSendBusy
-                      ? gt`Wait for the message to send before switching.`
-                      : null
-              }
-              getModelDisabledReason={getModelDisabledReason}
-              onProviderModelSelect={onProviderModelSelect}
-              onOpenAllModels={() => setIsComposerModelPickerOpen(true)}
-            />
-          ) : null}
+          {!isComposerCollapsedMobile && !showProviderUnavailable && !activePendingProgress
+            ? panelHost
+              ? createPortal(quickModels, panelHost)
+              : quickModels
+            : props.qhPanelHost && (props.qhProjectControl || props.qhThreadNote)
+              ? createPortal(
+                  <div data-qh-floating="">
+                    {props.qhProjectControl}
+                    {props.qhContextMeter}
+                    {props.qhThreadNote}
+                  </div>,
+                  props.qhPanelHost,
+                )
+              : null}
 
           {isComposerCollapsedMobile &&
           speechInput.state.phase === "idle" &&
@@ -5477,8 +5530,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   "hidden sm:flex",
               )}
             >
-              {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
-              {props.qhTemporaryControl}
+              {!panelHost && composerAttachButton ? (
+                <div className="me-2">{composerAttachButton}</div>
+              ) : null}
+              {!panelHost && props.qhTemporaryControl}
+              {!props.qhPanelHost && props.qhThreadNote}
               {keys.length > 0 ? (
                 <Button
                   type="button"
@@ -5497,14 +5553,16 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 }
                 className="relative flex min-w-0 flex-1 flex-nowrap items-center justify-end gap-2"
               >
-                <div
-                  ref={attachExpandedComposerControls}
-                  data-chat-composer-controls="footer"
-                  data-chat-composer-footer-controls="true"
-                  className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
-                >
-                  {composerControls}
-                </div>
+                {!panelHost && (
+                  <div
+                    ref={attachExpandedComposerControls}
+                    data-chat-composer-controls="footer"
+                    data-chat-composer-footer-controls="true"
+                    className={cn("relative flex min-w-0 flex-1 items-center justify-end gap-0.5")}
+                  >
+                    {composerControls}
+                  </div>
+                )}
                 <ComposerFooterPrimaryActions
                   // Stop state belongs to one thread; the composer stays mounted across threads.
                   key={`${environmentId}:${activeThreadId ?? "new"}`}
@@ -5529,6 +5587,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   preserveComposerFocusOnPointerDown={isMobileViewport}
                   isEditingQueuedMessage={isEditingQueuedMessage}
                   onSubmitMessage={handleSubmitMessageStable}
+                  onDispatchMessage={
+                    pendingApprovals.length || pendingUserInputs.length
+                      ? undefined
+                      : dispatchMessage
+                  }
                   onResume={onResume}
                   onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}
                   onInterrupt={handleInterruptPrimaryActionStable}
