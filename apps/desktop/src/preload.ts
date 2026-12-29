@@ -193,6 +193,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   ...(clientPlatform === "win32" &&
   ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === false
     ? {
+        qhModeRules: (action) => ipcRenderer.invoke(IpcChannels.QH_MODE_RULES_CHANNEL, action),
+        onQhModeRules: (listener) => {
+          const emit = (_event: Electron.IpcRendererEvent, value: unknown) => {
+            if (value && typeof value === "object")
+              listener(value as Parameters<typeof listener>[0]);
+          };
+          ipcRenderer.on(IpcChannels.QH_MODE_STATUS_CHANNEL, emit);
+          return () => {
+            ipcRenderer.removeListener(IpcChannels.QH_MODE_STATUS_CHANNEL, emit);
+          };
+        },
         openQhGlobalAgents: () => ipcRenderer.invoke(IpcChannels.QH_OPEN_GLOBAL_AGENTS_CHANNEL),
         getQhProjectGuideRoot: (input: { environmentId: string; workspaceRoot: string }) =>
           ipcRenderer.invoke(IpcChannels.QH_PROJECT_GUIDE_ROOT_CHANNEL, input),

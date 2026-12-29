@@ -652,6 +652,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   updatedAt: Schema.DateTimeUtc,
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Server time of the latest explicit opt-in. Missing or null is an ordinary thread. */
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -2881,6 +2882,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   updatedAt: Schema.DateTimeUtc,
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Server time of the latest explicit opt-in. Missing or null is an ordinary thread. */
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])),
   settledAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -2974,6 +2976,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   createdAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.createdAt),
   updatedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.updatedAt),
   archivedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.archivedAt),
+  qhMode: OrchestrationV2ThreadShell.fields.qhMode,
   qhTemporarySince: OrchestrationV2ThreadShell.fields.qhTemporarySince,
   settledOverride: Schema.optionalKey(OrchestrationV2ThreadShell.fields.settledOverride),
   settledAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.settledAt),
@@ -3212,6 +3215,7 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
   settledAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -3446,6 +3450,7 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   createdAt: Schema.DateTimeUtcFromString,
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
   settledAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3669,6 +3674,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.create"),
+    qhMode: Schema.optionalKey(Schema.Boolean),
     qhTemporary: Schema.optionalKey(Schema.Boolean),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
@@ -3860,6 +3866,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
+    qhMode: Schema.optionalKey(Schema.Boolean),
     qhTemporary: Schema.optionalKey(Schema.Boolean),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4661,6 +4668,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   threadId: Schema.optional(ThreadId),
   reuseExistingThread: Schema.optional(Schema.Boolean),
   /** Applies only to a new thread, atomically with its initial message. */
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporary: Schema.optionalKey(Schema.Boolean),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,
@@ -4803,7 +4811,20 @@ export const QhInstructionEntry = Schema.Struct({
   clipped: Schema.Boolean,
 });
 export type QhInstructionEntry = typeof QhInstructionEntry.Type;
+export const QhSourceLabel = Schema.Struct({
+  category: Schema.Literals(["skill", "hook", "md", "injection"]),
+  label: Schema.String,
+});
+export type QhSourceLabel = typeof QhSourceLabel.Type;
+export const QhSourceUse = Schema.Struct({
+  ...QhSourceLabel.fields,
+  evidence: Schema.Literals(["load", "read", "invoke", "included", "started", "finished"]),
+  count: Schema.Int,
+  last: Schema.String,
+});
+export type QhSourceUse = typeof QhSourceUse.Type;
 export const QhInstructions = Schema.Struct({
+  inventory: Schema.optionalKey(Schema.Array(QhSourceLabel)),
   providerId: Schema.NullOr(Schema.String),
   busy: Schema.Boolean,
   title: Schema.NullOr(Schema.String),
@@ -4890,6 +4911,7 @@ export const QhSkillMark = Schema.Struct({
 });
 export type QhSkillMark = typeof QhSkillMark.Type;
 export const QhContextDetail = Schema.Struct({
+  sources: Schema.optionalKey(Schema.Array(QhSourceUse)),
   samples: Schema.Array(QhContextSample),
   total: Schema.Int,
   next: Schema.NullOr(Schema.Int),
@@ -5544,6 +5566,7 @@ export const OrchestrationV2RpcSchemas = {
   },
   getQhInstructions: {
     input: Schema.Struct({
+      inventoryOnly: Schema.optionalKey(Schema.Boolean),
       threadId: Schema.optionalKey(ThreadId),
       projectId: Schema.optionalKey(ProjectId),
     }),
@@ -5567,6 +5590,7 @@ export const OrchestrationV2RpcSchemas = {
       threadId: ThreadId,
       before: Schema.optionalKey(Schema.Int),
       badgesOnly: Schema.optionalKey(Schema.Boolean),
+      inspectSources: Schema.optionalKey(Schema.Boolean),
     }),
     output: QhContextDetail,
   },

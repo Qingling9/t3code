@@ -251,6 +251,7 @@ export interface EnvironmentThreadShell {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly archivedAt: string | null;
+  readonly qhMode?: boolean;
   readonly qhTemporarySince?: string | null;
   readonly settledOverride: "settled" | "active" | null;
   readonly settledAt: string | null;
@@ -444,6 +445,7 @@ export function presentThreadShell(
     createdAt: iso(thread.createdAt),
     updatedAt,
     archivedAt: nullableIso(thread.archivedAt),
+    ...(thread.qhMode === undefined ? {} : { qhMode: thread.qhMode }),
     ...(thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: nullableIso(thread.qhTemporarySince) }),

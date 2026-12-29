@@ -1233,6 +1233,8 @@ export const ServerConfig = Schema.Struct({
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
   /** Only advertise when this environment supports server-managed temporary threads. */
+  qhSourceUsage: Schema.optionalKey(Schema.Boolean),
+  qhModeControl: Schema.optionalKey(Schema.Boolean),
   qhTemporaryThreads: Schema.optionalKey(Schema.Boolean),
   qhTitleHistory: Schema.optionalKey(Schema.Boolean),
   qhContext: Schema.optionalKey(Schema.Boolean),

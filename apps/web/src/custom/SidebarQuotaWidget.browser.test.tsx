@@ -55,6 +55,18 @@ it("keeps weekly resets aligned with the header and leaves markers in their own 
   const widget = screen.container.querySelector<HTMLElement>("[data-ql-quota]")!;
   const cells = Array.from(widget.querySelectorAll<HTMLElement>("[data-qh-weekly-countdown]"));
   expect(cells).toHaveLength(3);
+  const rings = Array.from(widget.querySelectorAll<HTMLElement>("[data-qh-quota-ring]"));
+  expect(rings).toHaveLength(3);
+  expect(rings[0]!.textContent).toBe("92%");
+  expect(
+    rings[0]!.querySelector("circle[stroke-dasharray]")?.getAttribute("stroke-dasharray"),
+  ).toBe("92 100");
+  for (const ring of rings) {
+    const r = ring.getBoundingClientRect(),
+      value = ring.querySelector("span")!.getBoundingClientRect();
+    expect(Math.abs(value.left + value.width / 2 - r.left - r.width / 2)).toBeLessThan(1);
+    expect(value.width).toBeLessThan(r.width - 4);
+  }
   const edge = cells[0]!.querySelector("button")!.getBoundingClientRect().right;
   const header = widget.querySelector("button > span:last-child")!;
   expect(header.getBoundingClientRect().right).toBeCloseTo(edge, 0);

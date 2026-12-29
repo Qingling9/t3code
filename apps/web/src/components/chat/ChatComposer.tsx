@@ -523,6 +523,7 @@ export interface ChatComposerHandle {
 
 export interface ChatComposerProps {
   qhPanelHost?: HTMLDivElement | null;
+  qhModeControl?: React.ReactNode;
   qhTemporaryControl?: React.ReactNode;
   qhProjectControl?: React.ReactNode;
   qhThreadNote?: React.ReactNode;
@@ -5112,6 +5113,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               project: props.qhProjectControl,
               note: props.qhThreadNote,
               contextMeter: props.qhContextMeter,
+              mode: props.qhModeControl,
               temporary: props.qhTemporaryControl,
               attachment: composerAttachButton,
             }
@@ -5176,6 +5178,25 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ref={composerSurfaceRef}
           data-chat-composer-surface="true"
           data-qh-slim={panelHost ? "" : undefined}
+          data-qh-inline-input={
+            panelHost &&
+            !isMobileViewport &&
+            !isComposerApprovalState &&
+            pendingUserInputs.length === 0 &&
+            !isComposerCollapsedMobile &&
+            keys.length === 0 &&
+            speechInput.state.phase === "idle" &&
+            !speechInput.setup.open &&
+            speechDownload === null &&
+            !composerSubmissionError &&
+            composerImages.length + composerFiles.length === 0 &&
+            !composerDraft.persistedAttachments.length &&
+            !composerTerminalContexts.length &&
+            !composerPreviewAnnotations.length &&
+            !composerReviewComments.length
+              ? ""
+              : undefined
+          }
           data-chat-composer-mobile-collapsed={isComposerCollapsedMobile ? "true" : "false"}
           className={cn(
             "rounded-2xl transition-[background-color] duration-200",
@@ -5388,6 +5409,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   importContextFragment={importContextFragmentStable}
                   skills={selectedProviderSkills}
                   className={cn(
+                    panelHost &&
+                      !activePendingProgress &&
+                      "min-h-[calc(1lh+0.5rem)] max-h-[min(36dvh,21rem)]",
                     showMobilePendingAnswerActions && "max-sm:pb-12",
                     activePendingProgress && "max-h-[min(18dvh,9rem)] min-h-[calc(1lh+0.5rem)]",
                   )}
@@ -5534,6 +5558,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <div className="me-2">{composerAttachButton}</div>
               ) : null}
               {!panelHost && props.qhTemporaryControl}
+              {!panelHost && props.qhModeControl}
               {!props.qhPanelHost && props.qhThreadNote}
               {keys.length > 0 ? (
                 <Button

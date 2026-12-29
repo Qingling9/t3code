@@ -1,6 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- synchronous record fingerprints compare retained items without keeping private message bodies.
 import * as NodeCrypto from "node:crypto";
 import type { QhContextSample, QhParts, QhSkillMark } from "@t3tools/contracts/orchestrationV2";
+import {
+  suppliedSource,
+  promptRead,
+  hookName,
+  type SourceObservation,
+  safeSkillName,
+} from "./QhSourceUsage.ts";
 import { qhObject as object } from "./QhInstructions.ts";
 
 type Row = Record<string, unknown>;
@@ -48,11 +55,7 @@ function visibleText(value: unknown): string {
 }
 
 function skillId(value: string) {
-  const name = value.trim().replace(/^["']|["']$/g, "");
-  return /^(?:[\p{L}\p{N}_.-]+:)?[\p{L}\p{N}_][\p{L}\p{N}_.-]{0,100}$/u.test(name) &&
-    name.length <= 128
-    ? name
-    : null;
+  return safeSkillName(value.trim().replace(/^["']|["']$/g, ""));
 }
 
 function readAction(tool: string, body: string) {
@@ -97,6 +100,7 @@ function readAction(tool: string, body: string) {
     }
   }
   return {
+    prompt: file ? promptRead(tool, body, text) : undefined,
     read: file || readSkill,
     skill: readSkill || (file && /skill\.md\b/i.test(text)),
     candidates,
@@ -105,11 +109,20 @@ function readAction(tool: string, body: string) {
 }
 
 function readSucceeded(output: string) {
-  return (
-    output.trim().length > 0 &&
-    !/(?:Process exited with code [1-9]|Exit code:\s*[1-9]|Error:.*skills__read|FileNotFoundError:|CommandNotFoundException|Cannot find path|No such file or directory|isError["']?\s*:\s*true)/i.test(
-      output.slice(0, 1200),
+  const preview = output.trimStart().slice(0, 2400);
+  if (
+    !preview ||
+    /^(?:error:|failed to read\b|the system cannot find|系统找不到|无法找到)/i.test(preview)
+  )
+    return false;
+  if (
+    /(?:Process exited with code|Exit code:|exit_code["']?\s*:)\s*-?[1-9]|(?:isError|is_error)["']?\s*:\s*true|["']error["']\s*:\s*(?:["']|\{)/i.test(
+      preview,
     )
+  )
+    return false;
+  return !/(?:Error:.*skills__read|FileNotFoundError:|CommandNotFoundException|AccessDenied|UnauthorizedAccess|Cannot find path|No such file or directory|File not found|Permission denied|Access (?:is )?denied|拒绝访问|找不到路径|无法访问该文件|无法打开文件)/i.test(
+    preview,
   );
 }
 
@@ -207,6 +220,15 @@ export class QhRollout {
   private suspended = false;
   readonly points: Point[] = [];
   readonly tags: Tag[] = [];
+  readonly observations: SourceObservation[] = [];
+  private observe(item: Omit<SourceObservation, "turn" | "at">, turn = this.turn) {
+    if (!turn) return;
+    if (this.observations.length >= 8192) {
+      this.incomplete = true;
+      return;
+    }
+    this.observations.push({ ...item, turn, at: this.at });
+  }
   readonly id: string;
   constructor(id: string) {
     this.id = id;
@@ -313,6 +335,23 @@ export class QhRollout {
           this.action.clear();
         } else if (kind === "hook_completed" || kind === "hook_started") {
           this.flags.add("hook");
+          const hook = object(data.hook);
+          if (!data.thread_id || data.thread_id === this.id) {
+            this.observe(
+              {
+                category: "hook",
+                label: hookName(
+                  data.event_name ??
+                    data.hook_event_name ??
+                    data.event ??
+                    hook.event_name ??
+                    hook.event,
+                ),
+                evidence: kind === "hook_completed" ? "finished" : "started",
+              },
+              data.turn_id === undefined ? this.turn : safeId(data.turn_id),
+            );
+          }
         }
         break;
       }
@@ -358,6 +397,8 @@ export class QhRollout {
       if (!part) return;
       this.remember(part, text, replacement);
       if (!replacement) {
+        const source = suppliedSource(str(data.role), text);
+        if (source) this.observe({ ...source, evidence: "included" });
         if (part === "skills") {
           const name = skillId(/<name>\s*([^<]{1,128})<\/name>/.exec(text)?.[1] ?? "");
           if (name) this.tag(name, "load");
@@ -385,6 +426,8 @@ export class QhRollout {
       if (!replacement) {
         this.action.delete(id);
         this.flags.add("results");
+        if (read && action?.prompt)
+          this.observe({ category: "md", label: action.prompt, evidence: "read" });
         for (const name of skills) this.tag(name, "read");
       }
       this.remember(skills.length > 0 ? "skills" : "results", output, replacement);

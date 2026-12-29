@@ -107,6 +107,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   createdAt: "keep",
   updatedAt: "derived",
   archivedAt: "null",
+  qhMode: "keep",
   qhTemporarySince: "keep",
   settledOverride: "null",
   settledAt: "null",

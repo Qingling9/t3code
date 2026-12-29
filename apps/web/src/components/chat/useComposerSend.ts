@@ -633,6 +633,7 @@ export function useComposerSend(input: ComposerSendInput) {
       });
       return;
     }
+    const qhMode = isLocalDraftThread && draftThread?.qhMode === false ? false : undefined;
     const qhTemporary = isLocalDraftThread && draftThread?.qhTemporary === true;
     const qhDraftTitle =
       isLocalDraftThread && draftId
@@ -642,10 +643,21 @@ export function useComposerSend(input: ComposerSendInput) {
       if (!isLocalDraftThread || !draftId) return null;
       const liveDraft = useComposerDraftStore.getState().getDraftSession(draftId);
       if (
+        (liveDraft?.qhMode === false) !== (qhMode === false) ||
         (liveDraft?.qhTemporary === true) !== qhTemporary ||
         liveDraft?.qhDraftTitle !== qhDraftTitle
       ) {
         return m(msg("Draft changed while preparing this message. Review it and send again."));
+      }
+      if (
+        qhMode === false &&
+        appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.qhModeControl !== true
+      ) {
+        return m(
+          msg(
+            "This environment cannot preserve the Qingling mode setting. Choose an updated QH environment or turn the mode back on.",
+          ),
+        );
       }
       if (
         qhTemporary &&
@@ -1577,6 +1589,7 @@ export function useComposerSend(input: ComposerSendInput) {
         createdAt: messageCreatedAt,
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
+        qhMode,
         qhTemporary,
         qhDraftTitle,
         readBlockReason: () =>
@@ -1723,6 +1736,7 @@ export function useComposerSend(input: ComposerSendInput) {
               ...(isLocalDraftThread
                 ? {
                     createThread: {
+                      ...(qhMode === false ? { qhMode: false } : {}),
                       ...(qhTemporary ? { qhTemporary: true } : {}),
                       projectId: activeProject.id,
                       title,

@@ -353,15 +353,15 @@ export const ChatHeader = memo(function ChatHeader({
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
         // Fixed controls are out of flow. Reserve 2rem per icon plus a small gap.
-        // Saved conversations also have context and (with a project) title history.
+        // Saved conversations also have usage, context and (with a project) title history.
         rightPanelOpen
           ? "pr-10"
           : activeProject
             ? isServerThread
-              ? "pr-50 sm:pr-58"
+              ? "pr-58 sm:pr-66"
               : "pr-36 sm:pr-44"
             : isServerThread
-              ? "pr-34"
+              ? "pr-42"
               : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}

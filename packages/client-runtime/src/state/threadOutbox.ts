@@ -86,6 +86,7 @@ export interface PendingThreadCreationInput {
   readonly threadId: ThreadId;
   readonly createdAt: string;
   /** Draft display only. The environment assigns the actual opt-in time at creation. */
+  readonly qhMode?: boolean;
   readonly qhTemporarySince?: string | null;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
@@ -135,6 +136,7 @@ export function pendingThreadCreationShell(
     createdAt: timestamp,
     updatedAt: timestamp,
     archivedAt: null,
+    ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
     ...(input.qhTemporarySince == null
       ? {}
       : { qhTemporarySince: DateTime.makeUnsafe(input.qhTemporarySince) }),

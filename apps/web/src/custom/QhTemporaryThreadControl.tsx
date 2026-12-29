@@ -77,7 +77,7 @@ export function QhTemporaryThreadControl({
         errorToast.current = toastManager.add({ type: "error", title: failure });
         return;
       }
-      store.setDraftThreadContext(draftId, { qhTemporary: !temporary });
+      store.setDraftThreadContext(draftId, { qhTemporary: !draft.qhTemporary });
       setOpen(false);
       return;
     }

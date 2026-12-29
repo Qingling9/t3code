@@ -146,42 +146,45 @@ function QuotaCell({
       ? "var(--destructive, #dc4444)"
       : percent <= 20
         ? "var(--warning, #d97706)"
-        : "var(--primary, currentColor)";
+        : "light-dark(#536fa7,#9fbaeb)";
 
   return (
     <Tooltip>
       <TooltipTrigger
         render={<span />}
         aria-label={hint}
+        data-qh-quota-ring={compact ? "short" : "long"}
+        className="relative mx-auto grid place-items-center font-semibold tabular-nums"
         style={{
-          minWidth: 0,
-          textAlign: "center",
-          fontVariantNumeric: "tabular-nums",
-          fontSize: compact ? 10 : 11.5,
-          opacity: compact ? 0.8 : 1,
+          width: compact ? 36 : 38,
+          height: compact ? 36 : 38,
+          color: percent <= 20 ? color : undefined,
+          fontSize: percent > 99 ? 9.5 : 10.5,
+          letterSpacing: "-.025em",
         }}
       >
-        <span style={{ fontWeight: compact ? 500 : 600 }}>{percent}%</span>
-        <span
-          style={{
-            display: "block",
-            height: compact ? 2 : 3,
-            marginTop: compact ? 1.5 : 2,
-            background: "color-mix(in srgb, currentColor 11%, transparent)",
-            borderRadius: 4,
-            overflow: "hidden",
-          }}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 40 40"
+          className="pointer-events-none absolute inset-0 size-full -rotate-90"
+          fill="none"
+          strokeWidth="2.7"
         >
-          <span
-            style={{
-              display: "block",
-              width: `${percent}%`,
-              height: "100%",
-              background: color,
-              opacity: percent <= 20 ? 1 : 0.72,
-            }}
-          />
-        </span>
+          <circle cx="20" cy="20" r="18" stroke="currentColor" opacity=".12" />
+          {percent > 0 && (
+            <circle
+              cx="20"
+              cy="20"
+              r="18"
+              pathLength="100"
+              stroke={color}
+              strokeLinecap="round"
+              strokeDasharray={String(percent) + " 100"}
+              opacity={percent <= 20 ? 1 : compact ? 0.7 : 0.86}
+            />
+          )}
+        </svg>
+        <span>{percent > 0 && percent < 1 ? "<1" : Math.floor(percent)}%</span>
       </TooltipTrigger>
       <TooltipPopup>{hint}</TooltipPopup>
     </Tooltip>
@@ -391,9 +394,9 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
       className="w-full min-w-0 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
       style={{
         display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) 28px 34px max-content max-content",
+        gridTemplateColumns: "minmax(0, 1fr) 36px 38px max-content max-content",
         columnGap: 5,
-        rowGap: 6,
+        rowGap: 4,
         fontSize: 11.5,
         lineHeight: "15px",
         overflowY: "auto",

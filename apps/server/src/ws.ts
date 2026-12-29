@@ -358,6 +358,7 @@ import {
   qhGuideUnavailable,
   reviewQhGuide,
 } from "./orchestration-v2/QhProjectGuide.ts";
+import { qhSourceInventory } from "./orchestration-v2/QhSourceUsage.ts";
 import { readQhContext } from "./orchestration-v2/QhContext.ts";
 import { readQhTitleHistory } from "./orchestration-v2/QhTitleHistory.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
@@ -2469,6 +2470,8 @@ export const layerServerConfigWsRpc = (options: {
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
+          qhSourceUsage: true,
+          qhModeControl: true,
           qhTemporaryThreads: true,
           qhTitleHistory: true,
           qhContext: true,
@@ -3920,41 +3923,44 @@ const layerWsRpc = (
                   mappedGuide: guide && guide !== root ? guide : undefined,
                   userHome,
                   codexHomes: [...homes],
+                  inventoryOnly: input.inventoryOnly,
                   project: root,
                   workspace: cwd,
                 }),
               );
-              const refresh = yield* Effect.forEach(
-                enabled,
-                (provider) =>
-                  Effect.gen(function* () {
-                    const codex =
-                      provider.driver === "codex"
-                        ? getQhCodexSource(provider.instanceId)
-                        : undefined;
-                    const probe =
-                      cwd === undefined || scanCwd === undefined
-                        ? Effect.succeed(true)
-                        : providerRegistry
-                            .refreshWorkspaceSnapshot({
-                              instanceId: provider.instanceId,
-                              cwd,
-                              scanCwd,
-                            })
-                            .pipe(
-                              Effect.timeout("7 seconds"),
-                              Effect.as(true),
-                              Effect.orElseSucceed(() => false),
-                            );
-                    const ok = yield* probe;
-                    const listed = codex ? yield* codex.hooks(cwd ?? userHome) : null;
-                    if (listed) {
-                      result.entries.push(...listed.entries.slice(0, 128));
-                    }
-                    return ok && (!codex || (listed !== null && !listed.partial));
-                  }),
-                { concurrency: 3 },
-              );
+              const refresh = input.inventoryOnly
+                ? []
+                : yield* Effect.forEach(
+                    enabled,
+                    (provider) =>
+                      Effect.gen(function* () {
+                        const codex =
+                          provider.driver === "codex"
+                            ? getQhCodexSource(provider.instanceId)
+                            : undefined;
+                        const probe =
+                          cwd === undefined || scanCwd === undefined
+                            ? Effect.succeed(true)
+                            : providerRegistry
+                                .refreshWorkspaceSnapshot({
+                                  instanceId: provider.instanceId,
+                                  cwd,
+                                  scanCwd,
+                                })
+                                .pipe(
+                                  Effect.timeout("7 seconds"),
+                                  Effect.as(true),
+                                  Effect.orElseSucceed(() => false),
+                                );
+                        const ok = yield* probe;
+                        const listed = codex ? yield* codex.hooks(cwd ?? userHome) : null;
+                        if (listed) {
+                          result.entries.push(...listed.entries.slice(0, 128));
+                        }
+                        return ok && (!codex || (listed !== null && !listed.partial));
+                      }),
+                    { concurrency: 3 },
+                  );
               const prompts = [
                 ["threadTitleInstructions", active.threadTitleInstructions],
                 ["reviewGuideInstructions", active.reviewGuideInstructions],
@@ -3981,6 +3987,19 @@ const layerWsRpc = (
                 providers,
                 cwd,
               });
+              if (input.inventoryOnly) {
+                return {
+                  inventory: qhSourceInventory(result.entries, tools.skills),
+                  providerId: null,
+                  busy: false,
+                  title: null,
+                  entries: [],
+                  skills: [],
+                  overrides: {},
+                  partial: result.partial,
+                  providers: [],
+                };
+              }
               return {
                 providerId: thread?.providerInstanceId ?? null,
                 busy: records ? Orchestrator.threadHasUnfinishedWork(records) : false,
@@ -4087,6 +4106,7 @@ const layerWsRpc = (
                           : { reuseExistingThread: input.reuseExistingThread }),
                         projectId: input.projectId,
                         title: input.title,
+                        ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
                         ...(input.qhTemporary === true ? { qhTemporary: true } : {}),
                         ...(input.generateTitle === undefined
                           ? {}

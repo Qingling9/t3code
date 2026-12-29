@@ -152,6 +152,7 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   });
   using _environment = installFakeEnvironment([existing], {
     qhTemporaryThreads: true,
+    qhModeControl: true,
     scratchWorkspaceRoot: "/workspace/scratch",
     extraProjects: [{ id: scratch, title: "scratch" }],
     providers: [
@@ -217,11 +218,38 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
     ]),
   );
   await editor.click();
+  const mode = () => document.querySelector<HTMLButtonElement>("button[data-qh-mode-switch]")!;
+  await vi.waitFor(() => expect(mode()?.getAttribute("aria-checked")).toBe("true"));
+  const currentModel = document.querySelector<HTMLElement>("[data-qh-current-model]")!;
+  expect(currentModel.textContent).toContain("6.3 Astra");
+  const controls = currentModel.closest("[data-qh-floating]")!;
+  expect(currentModel.nextElementSibling?.hasAttribute("data-qh-panel-effort")).toBe(true);
+  expect(controls.querySelectorAll("button[data-qh-temporary]")).toHaveLength(1);
+  expect(document.querySelector("form button[data-qh-temporary]")).toBeNull();
+  expect(document.querySelectorAll("button[data-qh-mode-switch]")).toHaveLength(1);
+  expect(currentModel.closest("[data-qh-panel-models]")).toBeNull();
+  const effort = (value: string) =>
+    document.querySelector<HTMLInputElement>(
+      '[data-ql-effort-slider] input[value="' + value + '"]',
+    )!;
+  await userEvent.click(effort("persistent"));
+  await vi.waitFor(() => expect(effort("persistent").checked).toBe(true));
+  expect(effort("persistent").closest("[data-qh-band]")?.getAttribute("data-qh-band")).toBe(
+    "persistent",
+  );
+  await userEvent.click(effort("low"));
+  await vi.waitFor(() => expect(effort("low").checked).toBe(true));
+  const box = () => document.querySelector<HTMLElement>("[data-qh-inline-input]")!;
+  expect(box().getBoundingClientRect().height).toBeLessThan(75);
+  await editor.click();
   await insertText("Preserve this draft");
+  await userEvent.click(mode());
+  await vi.waitFor(() => expect(session()?.qhMode).toBe(false));
   await expect.element(editor).toHaveTextContent("Preserve this draft");
   await userEvent.click(toggle());
   await vi.waitFor(() => expect(temporary()).toBeNull());
   expect(session()?.qhTemporary).not.toBe(true);
+  await vi.waitFor(() => expect(toggle()?.getAttribute("aria-pressed")).toBe("false"));
   await expect.element(editor).toHaveTextContent("Preserve this draft");
   await userEvent.click(toggle());
   await vi.waitFor(() => expect(temporary()).not.toBeNull());
@@ -233,6 +261,9 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   const other = DraftId.make(decodeURIComponent(current().split("/").pop()!));
   expect(drafts().getDraftSession(other)).toMatchObject({ projectId: scratch, qhTemporary: true });
   expect(drafts().getComposerDraft(id)?.prompt).toBe("Preserve this draft");
+  await vi.waitFor(() => expect(mode()?.getAttribute("aria-checked")).toBe("true"));
+  await userEvent.click(mode());
+  await vi.waitFor(() => expect(drafts().getDraftSession(other)?.qhMode).toBe(false));
   await expect.element(editor).not.toHaveTextContent("Preserve this draft");
   using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
@@ -256,6 +287,7 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
     expect(launch.calls[0]).toMatchObject({
       projectId: scratch,
       title: "Chosen title",
+      qhMode: false,
       generateTitle: false,
       qhTemporary: true,
       modelSelection: {
@@ -968,7 +1000,12 @@ it.each(["accepted", "rejected", "newer pick"] as const)(
 
 it("inspects recorded skill activity without sending the thread note or changing other tools", async () => {
   const normal = threadWithHistory("skill-activity", 1);
-  using _environment = installFakeEnvironment([normal], { acceptCommands: true, qhContext: true });
+  using _environment = installFakeEnvironment([normal], {
+    acceptCommands: true,
+    qhContext: true,
+    qhModeControl: true,
+    qhSourceUsage: true,
+  });
   const at = "2026-01-01T11:00:00Z";
   const parts = {
     system: 100,
@@ -1005,6 +1042,10 @@ it("inspects recorded skill activity without sending the thread note or changing
     Effect.succeed({
       status: "ready",
       samples: [sample],
+      sources: [
+        { category: "skill", label: "examples", evidence: "read", last: at, count: 2 },
+        { category: "md", label: "AGENTS.md", evidence: "included", last: at, count: 1 },
+      ],
       total: 1,
       next: null,
       checkedAt: at,
@@ -1017,6 +1058,10 @@ it("inspects recorded skill activity without sending the thread note or changing
       .filter((c) => c.type === "thread.tool-overrides.set")
       .at(-1)?.toolOverrides;
     return Effect.succeed({
+      inventory: [
+        { category: "hook", label: "PreToolUse" },
+        { category: "skill", label: "examples" },
+      ],
       entries: [
         { category: "hook", source: "Codex", label: "PreToolUse", text: "command", clipped: false },
       ],
@@ -1057,6 +1102,24 @@ it("inspects recorded skill activity without sending the thread note or changing
     ),
   );
   await userEvent.keyboard("{Escape}");
+  await click("[data-qh-mode-switch]");
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({
+        type: "thread.metadata.update",
+        qhMode: false,
+        threadId: normal.id,
+      }),
+    ),
+  );
+  await click("[data-qh-sources-toggle]");
+  await vi.waitFor(() => expect(el("[data-qh-observed=skill]")?.textContent).toContain("examples"));
+  expect(el("[data-qh-observed=md]")?.textContent).toContain("AGENTS.md");
+  expect(el("[data-qh-unconfirmed]")?.textContent).toContain("Hooks");
+  expect(el("[data-qh-inventory]")?.textContent).toContain("PreToolUse");
+  expect(el("[data-qh-inventory]")?.textContent).not.toContain("examples");
+  await userEvent.keyboard("{Escape}");
+  await vi.waitFor(() => expect(el("[data-qh-sources]")).toBeNull());
   await click("[data-qh-context-meter]");
   await vi.waitFor(() => expect(el("[data-qh-context-step]")?.textContent).toContain("test-model"));
   await click('[data-qh-stat="parts"]');

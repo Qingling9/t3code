@@ -493,6 +493,7 @@ const PersistedDraftThreadState = Schema.Struct({
   environmentId: Schema.String,
   projectId: ProjectId,
   logicalProjectKey: Schema.optionalKey(Schema.String),
+  qhMode: Schema.optionalKey(Schema.Boolean),
   qhTemporary: Schema.optionalKey(Schema.Boolean),
   qhDraftTitle: Schema.optionalKey(Schema.String),
   environmentSelection: Schema.optionalKey(Schema.Literals(["auto", "manual"])),
@@ -598,6 +599,7 @@ export function composerDraftHasUserContent(
 
 export interface DraftSessionState {
   qhDraftTitle?: string;
+  qhMode?: boolean;
   qhTemporary?: boolean;
   threadId: ThreadId;
   environmentId: EnvironmentId;
@@ -730,6 +732,7 @@ interface ComposerDraftStoreState {
   setDraftThreadContext: (
     threadRef: ComposerThreadTarget,
     options: {
+      qhMode?: boolean;
       qhTemporary?: boolean;
       qhDraftTitle?: string;
       branch?: string | null;
@@ -1916,6 +1919,7 @@ function createDraftThreadState(
           }
         : {}),
     createdAt: options?.createdAt ?? existingThread?.createdAt ?? new Date().toISOString(),
+    ...(existingThread?.qhMode === false ? { qhMode: false } : {}),
     ...(existingThread?.qhTemporary ? { qhTemporary: true } : {}),
     ...(existingThread?.qhDraftTitle ? { qhDraftTitle: existingThread.qhDraftTitle } : {}),
     runtimeMode: options?.runtimeMode ?? existingThread?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
@@ -1985,6 +1989,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.environmentId === right.environmentId &&
     left.projectId === right.projectId &&
     left.logicalProjectKey === right.logicalProjectKey &&
+    left.qhMode === right.qhMode &&
     left.qhTemporary === right.qhTemporary &&
     left.qhDraftTitle === right.qhDraftTitle &&
     left.environmentSelection === right.environmentSelection &&
@@ -2163,6 +2168,7 @@ function normalizePersistedDraftThreads(
           typeof createdAt === "string" && createdAt.length > 0
             ? createdAt
             : new Date().toISOString(),
+        ...(candidateDraftThread?.qhMode === false ? { qhMode: false } : {}),
         ...(candidateDraftThread.qhTemporary === true ? { qhTemporary: true } : {}),
         ...(typeof candidateDraftThread.qhDraftTitle === "string" &&
         candidateDraftThread.qhDraftTitle.trim()
@@ -3029,6 +3035,7 @@ function toHydratedDraftThreadState(
         ),
       ),
     createdAt: persistedDraftThread.createdAt,
+    ...(persistedDraftThread?.qhMode === false ? { qhMode: false } : {}),
     ...(persistedDraftThread.qhTemporary ? { qhTemporary: true } : {}),
     ...(persistedDraftThread.qhDraftTitle
       ? { qhDraftTitle: persistedDraftThread.qhDraftTitle }
@@ -3346,6 +3353,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 options.createdAt === undefined
                   ? existing.createdAt
                   : options.createdAt || existing.createdAt,
+              ...((options.qhMode ?? existing.qhMode) === false ? { qhMode: false } : {}),
               ...((options.qhTemporary ?? existing.qhTemporary) ? { qhTemporary: true } : {}),
               ...((options.qhDraftTitle ?? existing.qhDraftTitle)?.trim()
                 ? { qhDraftTitle: (options.qhDraftTitle ?? existing.qhDraftTitle ?? "").trim() }
@@ -3372,6 +3380,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.environmentSelection === existing.environmentSelection &&
               nextDraftThread.loadBalancedEnvironmentId === existing.loadBalancedEnvironmentId &&
               nextDraftThread.createdAt === existing.createdAt &&
+              nextDraftThread.qhMode === existing.qhMode &&
               nextDraftThread.qhTemporary === existing.qhTemporary &&
               nextDraftThread.qhDraftTitle === existing.qhDraftTitle &&
               nextDraftThread.runtimeMode === existing.runtimeMode &&

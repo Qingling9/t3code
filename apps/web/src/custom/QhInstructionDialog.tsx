@@ -1,3 +1,4 @@
+import { QhModeRules } from "./QhModeRules";
 import type { EnvironmentId, ThreadId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { AgentToolsSkill } from "@t3tools/contracts/agentTools";
@@ -24,7 +25,7 @@ import { useEnvironmentScope } from "../state/session";
 import { qhChangeSkill, qhSkillDriverSupportsOverrides } from "./qhSkillSwitch";
 import { useQhInspection } from "./useQhInspection";
 
-type Tab = "skills" | "md" | "injection" | "hook";
+type Tab = "skills" | "md" | "injection" | "hook" | "mode";
 interface Props {
   environmentId: EnvironmentId;
   projectId?: ProjectId | null | undefined;
@@ -121,6 +122,7 @@ export function QhInstructionDialog({
     ["md", "MD"],
     ["injection", gt`Extra instructions`],
     ["hook", "Hooks"],
+    ...(window.desktopBridge?.qhModeRules ? [["mode", gt`Qingling mode`] as const] : []),
   ] as const;
   const descriptions: Record<string, string> = {
     threadTitleInstructions: gt`Thread naming`,
@@ -190,7 +192,7 @@ export function QhInstructionDialog({
                 {label}
               </Button>
             ))}
-            {allowed && supported && (
+            {allowed && supported && tab !== "mode" && (
               <Button
                 className="ms-auto"
                 size="icon-sm"
@@ -209,7 +211,9 @@ export function QhInstructionDialog({
         </DialogHeader>
         <DialogPanel>
           <div className="grid gap-3 text-sm" data-qh-inspect="">
-            {!supported ? (
+            {tab === "mode" ? (
+              <QhModeRules />
+            ) : !supported ? (
               <p>{gt`This environment has not reported QH inspection support.`}</p>
             ) : !allowed ? (
               <p>{gt`Environment maintenance and file access are required.`}</p>

@@ -124,6 +124,7 @@ import {
   scheduledRunTaskId,
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
+import { requestedQhMode } from "./QhMode.ts";
 import { qhTitleFromEditor } from "./QhTemporaryTitle.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import {
@@ -5116,6 +5117,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       createdAt: now,
       updatedAt: now,
       archivedAt: null,
+      ...(command.qhMode !== undefined && command.createdBy === "user"
+        ? { qhMode: command.qhMode }
+        : {}),
       ...(command.qhTemporary === true &&
       command.createdBy === "user" &&
       command.delegatedFrom === undefined &&
@@ -6462,6 +6466,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.title === undefined
               ? {}
               : { title: qhTitleFromEditor(thread, command.title), titleRenamed: true }),
+            ...(command.qhMode === undefined ? {} : { qhMode: command.qhMode }),
             ...(command.qhTemporary === undefined
               ? {}
               : {
@@ -9078,6 +9083,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
 
+    // One transaction for the genuine user command and the preference. Do
+    // not replay a historical switch on retry, scheduled delivery or handoff.
+    const requested =
+      command.steerFollowUpOfRunId === undefined &&
+      command.notification === undefined &&
+      command.scheduledTaskId === undefined &&
+      command.manualContinuationOfRunId === undefined &&
+      command.restartContinuationOfRunId === undefined &&
+      command.usageLimitContinuationOfRunId === undefined &&
+      command.delegatedCompletion === undefined
+        ? requestedQhMode(command)
+        : undefined;
+    if (requested !== undefined && requested !== projection.thread.qhMode) {
+      const now = yield* DateTime.now;
+      const event = yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: command.threadId,
+        providerInstanceId: projection.thread.providerInstanceId,
+        occurredAt: now,
+        payload: { ...projection.thread, qhMode: requested, updatedAt: now },
+      });
+      projection = applyToProjection(projection, event);
+    }
     if (projection.thread.lastVisitedAt === null && !isNativeMaintenanceCommand(command)) {
       const now = yield* DateTime.now;
       // Null keeps imported history read. The first fresh dispatch establishes

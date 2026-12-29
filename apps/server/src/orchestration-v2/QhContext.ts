@@ -4,6 +4,7 @@ import type {
   QhContextDetail,
   QhContextSample,
   QhSkillMark,
+  QhSourceUse,
   QhMeter,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
@@ -11,6 +12,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import { getQhCodexSource } from "../provider/QhCodexSources.ts";
 import { qhObject } from "./QhInstructions.ts";
 import { qhCount } from "./QhRollout.ts";
+import { collectUse } from "./QhSourceUsage.ts";
 import { readQhRollout } from "./QhRolloutFile.ts";
 
 interface MeterRow {
@@ -124,7 +126,7 @@ export function qhMeters(rows: ReadonlyArray<MeterRow>): QhMeter[] {
 export async function qhInspectRecords(
   rows: ReadonlyArray<SourceRow>,
   usage: QhMeter[],
-  options: { before?: number; badgesOnly?: boolean },
+  options: { before?: number; badgesOnly?: boolean; inspectSources?: boolean },
   resolveHome: (id: string) => string | undefined,
   checkedAt: string,
 ): Promise<QhContextDetail> {
@@ -149,6 +151,7 @@ export async function qhInspectRecords(
   }
   const samples: QhContextSample[] = [];
   const marks: QhSkillMark[] = [];
+  const observed = new Map<string, QhSourceUse>();
   const tagged = new Set<string>();
   let found = false,
     pending = false;
@@ -169,11 +172,26 @@ export async function qhInspectRecords(
     partial = partial || ledger.skipped > 0 || ledger.incomplete;
     // A copied fork can contain the parent's entire history. A provider-turn
     // reference must map to this QH thread before we expose even the run marker.
+    if (options.inspectSources) {
+      for (const row of ledger.observations) {
+        if (turns.has(row.turn) && !collectUse(observed, row)) partial = true;
+      }
+    }
     for (const tag of ledger.tags) {
       const runId = turns.get(tag.turn);
       const key = JSON.stringify([runId, tag.name.toLowerCase(), tag.at]);
       if (!runId || tagged.has(key)) continue;
       tagged.add(key);
+      if (
+        options.inspectSources &&
+        !collectUse(observed, {
+          category: "skill",
+          label: tag.name,
+          at: tag.at,
+          evidence: tag.evidence,
+        })
+      )
+        partial = true;
       marks.push({ runId, skill: tag.name, at: tag.at, evidence: tag.evidence });
     }
     if (options.badgesOnly) {
@@ -222,11 +240,14 @@ export async function qhInspectRecords(
         ? "missing"
         : "unsupported";
   return {
+    ...(options.inspectSources ? { sources: [...observed.values()] } : {}),
     samples: samples.slice(begin, end),
     total: samples.length,
     next: begin > 0 ? begin : null,
     usage,
-    marks: marks.sort((a, b) => a.at.localeCompare(b.at)).slice(-1024),
+    marks: options.inspectSources
+      ? []
+      : marks.sort((a, b) => a.at.localeCompare(b.at)).slice(-1024),
     status,
     checkedAt,
   };
@@ -234,7 +255,7 @@ export async function qhInspectRecords(
 
 export const readQhContext = Effect.fn("QhContext.read")(function* (
   sql: SqlClient.SqlClient,
-  options: { threadId: ThreadId; before?: number; badgesOnly?: boolean },
+  options: { threadId: ThreadId; before?: number; badgesOnly?: boolean; inspectSources?: boolean },
 ) {
   const id = options.threadId;
   const sources = yield* sql<SourceRow>`

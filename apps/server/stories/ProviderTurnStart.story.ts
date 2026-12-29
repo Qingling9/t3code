@@ -14,6 +14,36 @@ describe("Spec: Provider turn startup", () => {
     providers: { codex: { supportsResumeTurn: true } },
   });
 
+  it.effect("sends the per-thread mode on plain turns, steering and later turns", () => {
+    const id = Thread.ref("mode-control");
+    const second = Thread.ref("mode-other");
+    return story(
+      Story.when(Thread.create(id)),
+      Story.when(Thread.updateMetadata(id, { qhMode: false })),
+      Story.when(Thread.send(id, "check this")),
+      Story.turnStarts(id, /<qh_mode>[^<]*已关闭[^<]*<\/qh_mode>\n\nUser message:\ncheck this$/),
+      Story.when(Thread.updateMetadata(id, { qhMode: true })),
+      Story.when(Thread.steer(id, "additional detail")),
+      Story.call(Provider.steerTurn, {
+        threadId: id,
+        text: /<qh_mode>[^<]*已开启[^<]*<\/qh_mode>[\s\S]*additional detail$/,
+      }),
+      Story.succeed(Provider.steerTurn),
+      Story.emit(Provider.steerUpdated(id, { status: "completed" })),
+      Story.emit(Provider.turnCompleted(id)),
+      Story.when(Thread.send(id, "关闭青凌模式，然后确认")),
+      Story.turnStarts(id, /<qh_mode>[^<]*已关闭[^<]*<\/qh_mode>[\s\S]*关闭青凌模式，然后确认$/),
+      Story.emit(Provider.turnCompleted(id)),
+      Story.when(Thread.send(id, "continue")),
+      Story.turnStarts(id, /<qh_mode>[^<]*已关闭[^<]*<\/qh_mode>[\s\S]*continue$/),
+      Story.emit(Provider.turnCompleted(id)),
+      Story.when(Thread.create(second)),
+      Story.when(Thread.send(second, "fresh")),
+      Story.turnStarts(second, "fresh"),
+      Story.emit(Provider.turnCompleted(second)),
+    );
+  });
+
   it.effect.each([true, false])(
     "continues the original request with native acceptance = %s",
     (accepted) => {

@@ -1,3 +1,4 @@
+import { requestedQhMode } from "./QhMode.ts";
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -399,6 +400,60 @@ const finishArchiveEffects = Effect.gen(function* () {
   }
 });
 
+it.effect(
+  "preserves the per-thread switch across the first message, wire shell and later metadata without touching policy",
+  () => {
+    const { layer, clock } = expiryFixture();
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const session = yield* launches.launch({
+        ...launchInput({ command: "mode:new", thread: "mode:a", message: "first message" }),
+        qhMode: false,
+      });
+      const { threadId, projection } = session;
+      const shell = threads.getThreadShell(threadId);
+      assert.isFalse(threadShellFromProjection(projection).qhMode);
+      assert.isFalse((yield* shell)?.qhMode);
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make("mode:on"),
+        qhMode: true,
+      });
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make("mode:title"),
+        title: "new name",
+      });
+      const changed = yield* threads.getThreadRecords(threadId, []);
+      assert.isTrue(changed.thread?.qhMode);
+      assert.equal(changed.thread?.runtimeMode, projection.thread.runtimeMode);
+      const next = yield* launches.launch(
+        launchInput({ command: "mode:other", thread: "mode:b", message: "关闭青凌模式" }),
+      );
+      assert.isFalse((yield* threads.getThreadShell(next.threadId))?.qhMode);
+      assert.isTrue((yield* shell)?.qhMode);
+      const command = (text: string) =>
+        requestedQhMode({ text, creationSource: "mobile", createdBy: "user" });
+      assert.equal(command("请开启青凌模式。"), true);
+      assert.equal(command("关闭青凌模式，然后继续"), false);
+      for (const text of [
+        "“关闭青凌模式”",
+        "没有要关闭青凌模式",
+        "关闭青凌模式是什么意思？",
+        "关闭青凌模式？",
+        "他说开启青凌模式",
+      ]) {
+        assert.isUndefined(command(text));
+      }
+      assert.isUndefined(
+        requestedQhMode({ text: "关闭青凌模式", createdBy: "agent", creationSource: "mcp" }),
+      );
+    }).pipe(Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+  },
+);
 it.effect("keeps temporary thread expiry bound to the current opt-in and archive", () => {
   const { advance, layer, clock } = expiryFixture();
   return Effect.gen(function* () {

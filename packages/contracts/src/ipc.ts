@@ -298,6 +298,30 @@ export interface DesktopRuntimeInfo {
   runningUnderArm64Translation: boolean;
 }
 
+export const QhRuleAction = Schema.Literals(["status", "check", "enable", "pause", "retry"]);
+export type QhRuleAction = typeof QhRuleAction.Type;
+export const QhRuleStatus = Schema.Struct({
+  phase: Schema.Literals([
+    "off",
+    "checking",
+    "current",
+    "applied",
+    "conflict",
+    "invalid",
+    "unsafe",
+    "repair",
+    "offline",
+    "access",
+    "cli",
+  ]),
+  enabled: Schema.Boolean,
+  version: Schema.NullOr(Schema.String),
+  available: Schema.NullOr(Schema.String),
+  conflicts: Schema.Array(Schema.String),
+  checkedAt: Schema.NullOr(Schema.Number),
+});
+export type QhRuleStatus = typeof QhRuleStatus.Type;
+
 export interface DesktopUpdateState {
   /** In-app installation is enabled. Only status "disabled" rules out release checks too. */
   enabled: boolean;
@@ -1235,6 +1259,8 @@ export interface DesktopBridge {
     environmentId: string;
     workspaceRoot: string;
   }) => Promise<string | null>;
+  qhModeRules?: (action: QhRuleAction) => Promise<QhRuleStatus>;
+  onQhModeRules?: (listener: (status: QhRuleStatus) => void) => () => void;
   openQhGlobalAgents?: () => Promise<"opened" | "missing" | "failed">;
   /** `rejectedToken` is one the local server refused: it is replaced, never returned again. */
   getLocalEnvironmentBearerToken: (rejectedToken?: string) => Promise<string>;

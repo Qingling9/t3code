@@ -599,6 +599,7 @@ export interface ProjectionCheckpointRollbackContext {
 }
 
 export interface ProjectionProviderControlContext {
+  readonly qhMode?: boolean;
   readonly providerThread: OrchestrationV2ThreadProjection["providerThreads"][number] | undefined;
   readonly providerTurn: OrchestrationV2ProviderTurn | undefined;
   readonly attempt: OrchestrationV2ThreadProjection["attempts"][number] | undefined;
@@ -851,6 +852,7 @@ export interface ActiveShellIndexEntry extends Pick<
   | "delegatedFrom"
   | "settledOverride"
   | "settledAt"
+  | "qhMode"
   | "qhTemporarySince"
   | "pinnedAt"
   | "pinOrderKey"
@@ -2783,6 +2785,7 @@ export function threadShellFromProjection(
     createdAt: projection.thread.createdAt,
     updatedAt: projection.thread.updatedAt,
     archivedAt: projection.thread.archivedAt,
+    ...(projection.thread.qhMode === undefined ? {} : { qhMode: projection.thread.qhMode }),
     ...(projection.thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: projection.thread.qhTemporarySince }),
@@ -3069,6 +3072,7 @@ function shellFromState(input: {
     createdAt: input.state.thread.createdAt,
     updatedAt: input.state.updatedAt,
     archivedAt: input.state.thread.archivedAt,
+    ...(input.state.thread.qhMode === undefined ? {} : { qhMode: input.state.thread.qhMode }),
     ...(input.state.thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: input.state.thread.qhTemporarySince }),
@@ -9464,7 +9468,10 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       sql
         .withTransaction(
           Effect.gen(function* () {
-            yield* requireThread(threadId);
+            const threadMode = yield* sql<{
+              readonly mode: number | null;
+            }>`SELECT json_extract(payload_json, '$.qhMode') AS mode FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId} LIMIT 1`;
+            if (!threadMode[0]) return yield* new ProjectionStoreThreadNotFoundError({ threadId });
             const [threadRows, turnRows, attemptRows, messageRows] = yield* Effect.all([
               sql<PayloadRow>`SELECT payload_json FROM orchestration_v2_projection_provider_threads
             WHERE provider_thread_id = ${target.providerThreadId} AND (
@@ -9513,7 +9520,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               AND json_extract(run.payload_json, '$.activeAttemptId') = attempt.attempt_id`;
               if (rows[0] !== undefined) run = yield* decodeRunPayload(rows[0].payload_json);
             }
-            return { providerThread, providerTurn, attempt, message, run };
+            return {
+              providerThread,
+              providerTurn,
+              attempt,
+              message,
+              run,
+              ...(threadMode[0].mode == null ? {} : { qhMode: threadMode[0].mode === 1 }),
+            };
           }),
         )
         .pipe(Effect.mapError(controlReadError(threadId)));

@@ -151,6 +151,7 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly qhMode?: boolean;
   readonly qhTemporary?: boolean;
   readonly limitRecovery?:
     | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate
@@ -185,6 +186,7 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
 
 interface StartThreadBootstrap {
   readonly createThread?: {
+    readonly qhMode?: boolean;
     readonly qhTemporary?: boolean;
     readonly projectId: ProjectId;
     readonly title: string;
@@ -809,6 +811,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     const commandId = yield* allocateCommandId(input);
     let result = null;
     if (
+      input.qhMode !== undefined ||
       input.qhTemporary !== undefined ||
       input.title !== undefined ||
       input.branch !== undefined ||
@@ -819,6 +822,7 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
         ...(input.qhTemporary === undefined ? {} : { qhTemporary: input.qhTemporary }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
@@ -964,6 +968,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       interactionMode: input.interactionMode,
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
+      ...(bootstrap?.qhMode === undefined ? {} : { qhMode: bootstrap.qhMode }),
       ...(bootstrap?.qhTemporary === true ? { qhTemporary: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,

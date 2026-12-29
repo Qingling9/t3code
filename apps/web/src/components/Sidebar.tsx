@@ -3,6 +3,7 @@ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { SidebarReadContext, useSidebarReadMarkers } from "../custom/QhSidebarRead";
+import { useQhRulesNotice } from "../custom/QhModeRules";
 import { QhInstructionDialog } from "../custom/QhInstructionDialog";
 import { useQhProjectGuides } from "../custom/QhProjectGuides";
 import { QhTemporaryThreadShelf } from "../custom/QhTemporaryThreadShelf";
@@ -1437,6 +1438,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
   });
+  useQhRulesNotice();
   const guides = useQhProjectGuides();
   const [viewInstructions, setViewInstructions] = useState(false);
   const showInstructions = useStableCallback(() => setViewInstructions(true));

@@ -628,6 +628,8 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly qhModeControl?: boolean;
+    readonly qhSourceUsage?: boolean;
     readonly qhTemporaryThreads?: boolean;
     readonly qhContext?: boolean;
     readonly qhGuideReview?: boolean;
@@ -644,6 +646,8 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.qhModeControl ? { qhModeControl: true } : {}),
+    ...(options?.qhSourceUsage ? { qhSourceUsage: true } : {}),
     ...(options?.qhTemporaryThreads ? { qhTemporaryThreads: true } : {}),
     ...(options?.qhContext ? { qhContext: true } : {}),
     ...(options?.qhGuideReview ? { qhGuideReview: true } : {}),

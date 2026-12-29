@@ -10,6 +10,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import { qhInspectRecords, qhMeters, readQhContext } from "./QhContext.ts";
 import { collectQhInstructions, qhPreview } from "./QhInstructions.ts";
+import { qhSourceInventory } from "./QhSourceUsage.ts";
+import { qhModeNote } from "./QhMode.ts";
 import { QhRollout, qhCount, qhTextUnits } from "./QhRollout.ts";
 import { readQhRollout } from "./QhRolloutFile.ts";
 
@@ -252,10 +254,92 @@ const fixture = Effect.gen(function* () {
   const save = (lines: readonly string[], end = "\n") =>
     fs.writeFileString(file, lines.join("\n") + end);
   const read = () => Effect.promise(() => readQhRollout(home, native));
-  const inspect = (options: { before?: number; badgesOnly?: boolean } = {}) =>
-    Effect.promise(() => qhInspectRecords([row], [], options, () => home, at));
+  const inspect = (
+    options: { before?: number; badgesOnly?: boolean; inspectSources?: boolean } = {},
+  ) => Effect.promise(() => qhInspectRecords([row], [], options, () => home, at));
   return { save, read, inspect, fs, file, home, path };
 });
+it.effect(
+  "separates configured sources from matched prompt, hook and skill activity without commands or content",
+  () =>
+    Effect.gen(function* () {
+      const { save, inspect } = yield* fixture;
+      yield* save([
+        start,
+        turn("foreign"),
+        item(msg("<skill><name>unrelated</name></skill>")),
+        record("event_msg", { type: "hook_started", event_name: "Stop" }),
+        turn("t"),
+        item(
+          msg("# AGENTS.md instructions for C:/private\n<INSTRUCTIONS>non-public</INSTRUCTIONS>"),
+        ),
+        item(msg("<developer_instructions>non-public</developer_instructions>", "developer")),
+        item(msg("mention # AGENTS.md instructions and 项目.md")),
+        item(msg(qhModeNote(false) + "\n\nUser message:\nhello")),
+        call("a", "Get-Content -LiteralPath 'D:/private/项目.md' -Encoding utf8"),
+        output("a", "Process exited with code 1"),
+        call("b", "Get-Content -LiteralPath 'D:/private/项目.md' -Encoding utf8"),
+        output("b", "non-public"),
+        call("c", command),
+        output("c", entry),
+        call("d", "cat unrelated.md; echo 项目.md"),
+        output("d", "non-public"),
+        call("missing", "cat AGENTS.md"),
+        output("missing", "File not found"),
+        call("denied", "Get-Content ./项目.md"),
+        output("denied", "拒绝访问。"),
+        call("negative", "cat 项目.md"),
+        output("negative", "Exit code: -1"),
+        record("event_msg", {
+          type: "hook_started",
+          event_name: "pre_tool_use",
+          command: "non-public",
+        }),
+        record("event_msg", {
+          type: "hook_completed",
+          event_name: "pre_tool_use",
+          command: "non-public",
+        }),
+        record("event_msg", { type: "hook_started", turn_id: "foreign", event_name: "Stop" }),
+        item(msg("<skill><name>ghp_exampleprivate</name></skill>")),
+        point(65),
+      ]);
+      const data = yield* inspect({ badgesOnly: true, inspectSources: true });
+      expect(data.marks).toHaveLength(0);
+      expect(data.samples).toHaveLength(0);
+      expect(data.sources?.map((x) => [x.category, x.label, x.evidence, x.count])).toEqual([
+        ["md", "AGENTS.md", "included", 1],
+        ["injection", "developer_instructions", "included", 1],
+        ["injection", "qh-mode-off", "included", 1],
+        ["md", "项目.md", "read", 1],
+        ["hook", "PreToolUse", "started", 1],
+        ["hook", "PreToolUse", "finished", 1],
+        ["skill", "example", "read", 1],
+      ]);
+      expect(JSON.stringify(data)).not.toMatch(
+        /non-public|unrelated|private|ghp_|Stop|not-for-the-browser/,
+      );
+      const inventory = qhSourceInventory(
+        [
+          {
+            category: "hook",
+            label: "token-value",
+            source: "C:/private",
+            text: "non-public",
+            clipped: false,
+          },
+        ],
+        [
+          { name: "example", enabled: true },
+          { name: "not-for-the-browser", enabled: false },
+        ],
+      );
+      expect(inventory).toEqual([
+        { category: "hook", label: "Hook" },
+        { category: "skill", label: "example" },
+      ]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 it.effect("reuses the parsed prefix, handles interrupted writes, rotation and wrong files", () =>
   Effect.gen(function* () {
     const { save, read, fs, file, home, path } = yield* fixture;

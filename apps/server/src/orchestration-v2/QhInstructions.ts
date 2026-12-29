@@ -63,6 +63,7 @@ export function qhPreview(text: string) {
 export async function collectQhInstructions(input: {
   userHome: string;
   codexHomes: readonly string[];
+  inventoryOnly?: boolean | undefined;
   workspace?: string | undefined;
   project?: string | undefined;
   mappedGuide?: string | undefined;
@@ -145,7 +146,13 @@ export async function collectQhInstructions(input: {
     }
   };
   for (const root of input.codexHomes.slice(0, 6)) {
-    await folder(root, "Codex", ["AGENTS.override.md", "AGENTS.md", "config.toml", "hooks.json"]);
+    await folder(root, "Codex", [
+      "AGENTS.override.md",
+      "AGENTS.md",
+      ...(input.inventoryOnly ? ["continuity.md"] : []),
+      "config.toml",
+      "hooks.json",
+    ]);
   }
   await folder(input.userHome, "~", [
     ".claude/CLAUDE.md",

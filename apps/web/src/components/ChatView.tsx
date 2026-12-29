@@ -416,6 +416,8 @@ import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
 import { QhContextToggle, QhContextAside, QhContextMeter, QhMonitor } from "../custom/QhMonitor";
 import { TitleHistoryToggle } from "../custom/QhTitleHistory";
+import { QhSourcesToggle } from "../custom/QhSourceActivity";
+import { QhModeControl } from "../custom/QhModeControl";
 import { QhTemporaryThreadControl } from "../custom/QhTemporaryThreadControl";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -4282,9 +4284,12 @@ export default function ChatView(props: ChatViewProps) {
       />
     ) : null;
   const panelToggleControls = (
-    <div className="flex h-full shrink-0 items-center gap-1">
+    <div className="flex h-full shrink-0 items-center gap-1 ps-1.5">
       {!embedded && isServerThread && (
-        <QhContextToggle open={contextOpen} onToggle={toggleQhContext} />
+        <>
+          <QhSourcesToggle key={routeThreadKey} thread={routeThreadRef} />
+          <QhContextToggle open={contextOpen} onToggle={toggleQhContext} />
+        </>
       )}
       {!embedded && activeProject ? (
         <>
@@ -4939,6 +4944,21 @@ export default function ChatView(props: ChatViewProps) {
                                 qhProjectControl={projectControl}
                                 qhThreadNote={threadNote}
                                 qhContextMeter={qhMeter}
+                                qhModeControl={
+                                  temporaryControl && !serverThread?.archivedAt ? (
+                                    <QhModeControl
+                                      key={`mode:${routeThreadKey}`}
+                                      threadRef={routeThreadRef}
+                                      draftId={temporaryControl.draftId}
+                                      disabled={temporaryControl.disabled}
+                                      enabled={
+                                        (isServerThread
+                                          ? serverThread?.qhMode
+                                          : draftThread?.qhMode) !== false
+                                      }
+                                    />
+                                  ) : null
+                                }
                                 qhTemporaryControl={
                                   temporaryControl && (
                                     <QhTemporaryThreadControl
