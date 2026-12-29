@@ -228,17 +228,33 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   expect(active.nextElementSibling).toBe(modes);
   expect(active.querySelector("[data-qh-panel-effort]")).not.toBeNull();
   const currentSpeed = () => active.querySelector("[data-qh-current-speed]");
-  const presetSpeed = () =>
-    controls.querySelector(
-      '[data-ql-model-choice][aria-pressed="true"] [data-qh-model-traits] svg',
-    );
+  const preset = () =>
+    controls.querySelector<HTMLButtonElement>('[data-qh-preset="gpt-6.3-astra"]')!;
+  const presetSpeed = () => preset().querySelector("[data-qh-model-traits] svg");
   expect(currentSpeed()?.querySelector("svg")).not.toBeNull();
   expect(currentSpeed()?.textContent).toBe("");
   expect(currentModel.textContent).not.toContain("Fast");
   expect(
     currentModel.querySelector("button[data-qh-model-current-choice]")?.getAttribute("aria-label"),
   ).toContain("Fast");
-  expect(presetSpeed()).not.toBeNull();
+  const optionRoot = '[data-qh-preset-option="gpt-6.3-astra"]';
+  const configure = controls.querySelector<HTMLButtonElement>("[data-qh-model-edit] button")!;
+  await userEvent.click(configure);
+  const settings = (selector: string) =>
+    document.querySelector<HTMLElement>(optionRoot + " " + selector)!;
+  await vi.waitFor(() => expect(settings("[data-qh-preset-effort]")).not.toBeNull());
+  await userEvent.click(settings("[data-qh-preset-effort]"));
+  await userEvent.click(page.getByRole("option", { name: "high", exact: true }));
+  const chooseSpeed = () => settings("[data-qh-preset-speed]");
+  if (chooseSpeed().getAttribute("aria-pressed") !== "true") await userEvent.click(chooseSpeed());
+  await vi.waitFor(() => expect(presetSpeed()).not.toBeNull());
+  expect(preset().textContent).toContain("high");
+  expect(preset().getAttribute("aria-pressed")).toBe("false");
+  expect(selection()?.options).toContainEqual({ id: "reasoningEffort", value: "low" });
+  const fixed = window.localStorage.getItem("qh.favoritePresets.v1");
+  expect(fixed).toContain("high");
+  await userEvent.click(configure);
+  await vi.waitFor(() => expect(settings("[data-qh-preset-effort]")).toBeNull());
   expect(modes.contains(mode())).toBe(true);
   expect(modes.contains(toggle())).toBe(true);
   expect(modes.nextElementSibling?.hasAttribute("data-qh-panel-models")).toBe(true);
@@ -248,7 +264,8 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   await userEvent.click(fast());
   await vi.waitFor(() => expect(fast().getAttribute("aria-pressed")).toBe("false"));
   expect(currentSpeed()).toBeNull();
-  expect(presetSpeed()).toBeNull();
+  expect(presetSpeed()).not.toBeNull();
+  expect(window.localStorage.getItem("qh.favoritePresets.v1")).toBe(fixed);
   expect(currentModel.textContent).not.toContain("Fast");
   expect(mode().getAttribute("aria-checked")).toBe("true");
   expect(session()?.qhTemporary).toBe(true);
@@ -268,6 +285,20 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   await vi.waitFor(() => expect(effort("persistent").checked).toBe(true));
   expect(effort("persistent").closest("[data-qh-band]")?.getAttribute("data-qh-band")).toBe(
     "persistent",
+  );
+  expect(preset().textContent).toContain("high");
+  expect(window.localStorage.getItem("qh.favoritePresets.v1")).toBe(fixed);
+  await userEvent.click(fast());
+  await vi.waitFor(() => expect(fast().getAttribute("aria-pressed")).toBe("false"));
+  await userEvent.click(preset());
+  await vi.waitFor(() => expect(effort("high").checked).toBe(true));
+  expect(fast().getAttribute("aria-pressed")).toBe("true");
+  expect(preset().getAttribute("aria-pressed")).toBe("true");
+  expect(selection()?.options).toEqual(
+    expect.arrayContaining([
+      { id: "reasoningEffort", value: "high" },
+      { id: "serviceTier", value: "priority" },
+    ]),
   );
   await userEvent.click(effort("low"));
   await vi.waitFor(() => expect(effort("low").checked).toBe(true));
@@ -291,6 +322,12 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   await vi.waitFor(() => expect(current()).not.toContain(id));
   expect(current()).toMatch(/^\/draft\//);
   const other = DraftId.make(decodeURIComponent(current().split("/").pop()!));
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-qh-preset="gpt-6.3-astra"]')?.textContent).toContain(
+      "high",
+    ),
+  );
+  expect(window.localStorage.getItem("qh.favoritePresets.v1")).toBe(fixed);
   expect(drafts().getDraftSession(other)).toMatchObject({ projectId: scratch, qhTemporary: true });
   expect(drafts().getComposerDraft(id)?.prompt).toBe("Preserve this draft");
   await vi.waitFor(() => expect(mode()?.getAttribute("aria-checked")).toBe("true"));
@@ -1125,6 +1162,21 @@ it("inspects recorded skill activity without sending the thread note or changing
   const note = () => document.querySelector<HTMLTextAreaElement>("[data-qh-inline-note-text]")!;
   const favorites = () => el("[data-qh-favorites-toggle]")!;
   await vi.waitFor(() => expect(note()).not.toBeNull());
+  expect(el("[data-qh-run-target]")?.textContent).toContain("Render scenarios");
+  const stage = el("[data-qh-chat-stage]")!;
+  const list = el(".messages-timeline-scroll")!;
+  const panel = el("[data-qh-floating]")!;
+  await vi.waitFor(() => {
+    const bounds = list.getBoundingClientRect();
+    const outer = stage.getBoundingClientRect();
+    expect(Math.abs(bounds.right - outer.right)).toBeLessThan(1.5);
+    expect(bounds.right).toBeGreaterThan(panel.getBoundingClientRect().right + 12);
+    expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth + 1);
+    expect(document.elementsFromPoint(outer.right - 5, bounds.top + bounds.height / 2)).toContain(
+      list,
+    );
+  });
+  expect(el("[data-qh-stage-version]")?.querySelector("[data-ql-build-stamp]")).not.toBeNull();
   expect(favorites().getAttribute("aria-expanded")).toBe("false");
   expect(el("[data-qh-model-rows]")?.hidden).toBe(true);
   await userEvent.click(note());

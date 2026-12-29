@@ -4,6 +4,9 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 // The thread route loads ChatView lazily; its first transform would eat the test's timeout.
 import "~/components/ChatView";
+// Load the same layout as the desktop app. Without the root flex and sizing
+// rules the panel can cover the composer and capture its click.
+import "~/index.css";
 import {
   ENVIRONMENT_ID,
   installFakeEnvironment,
@@ -46,6 +49,14 @@ it("keeps custom thread shortcuts working after the composer takes focus", async
   const path = (id: string) => `/${ENVIRONMENT_ID}/${id}`;
   await using app = await openApp(path(first.id));
   const composer = page.getByTestId("composer-editor");
+  await expect.element(composer).toBeVisible();
+  await vi.waitFor(() => {
+    const panel = document.querySelector("[data-qh-floating]");
+    expect(panel).not.toBeNull();
+    expect(composer.element().getBoundingClientRect().right).toBeLessThan(
+      panel!.getBoundingClientRect().left,
+    );
+  });
   await userEvent.click(composer);
   await userEvent.keyboard("{Control>}e{/Control}");
   await vi.waitFor(() => expect(app.router.history.location.pathname).toBe(path(second.id)));

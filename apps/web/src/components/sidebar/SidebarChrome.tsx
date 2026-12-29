@@ -369,7 +369,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
 }) {
   const update = useDesktopUpdateState();
   return (
-    <SidebarFooter className="@container">
+    <SidebarFooter compact className="@container">
       {isElectron && update?.enabled && <QhOfficialNotice version={update.currentVersion} />}
       <ModelDiscoveryNotice />
       <SidebarQuotaWidget />
@@ -378,10 +378,15 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>
-      <div className={cn(isElectron && "drag-region")}>
+      <div
+        data-qh-utilities=""
+        className={cn("flex items-center gap-1", isElectron && "drag-region")}
+      >
         <SidebarUtilityMenu onInstructions={onInstructions} />
+        <div data-qh-version-fallback="" className="ml-auto min-w-0">
+          <CustomBuildStamp />
+        </div>
       </div>
-      <CustomBuildStamp />
     </SidebarFooter>
   );
 });

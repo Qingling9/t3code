@@ -176,12 +176,20 @@ describe("sidebar header new thread", () => {
   );
 });
 
-it("keeps enlarged project icons and shows to-do and settled states instead of ages", async () => {
+it("keeps large project icons, an activity age and the actual machine in a compact row", async () => {
   using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
   const previousSettings = getClientSettings();
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
   const local = project("web");
+  vi.mocked(useEnvironmentIdentities).mockReturnValue([
+    { environmentId: local.environmentId, label: "Desk QH" },
+  ]);
+  stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
   vi.mocked(useProjects).mockReturnValue([local]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 0), settledOverride: "active" },
@@ -204,21 +212,78 @@ it("keeps enlarged project icons and shows to-do and settled states instead of a
   const folder = screen.getByTestId("sidebar-project-folder").first().element();
   const icon = folder.querySelector(".size-5");
   expect(icon?.getBoundingClientRect().width).toBeGreaterThanOrEqual(19);
-  const resting = (title: string) =>
-    screen
+  const check = (title: string) => {
+    const row = screen
       .getByText(title, { exact: true })
       .first()
       .element()
-      .closest('[role="button"]')
-      ?.querySelector("[data-qh-resting-status]")?.textContent;
-  expect(resting("Thread 0")).toBe("To do");
+      .closest('[role="button"]');
+    expect(row?.querySelector("[data-qh-activity-time]")?.textContent?.trim()).toBeTruthy();
+    expect(row?.querySelector("[data-qh-row-machine]")?.textContent).toContain("Desk QH");
+    expect(row?.getBoundingClientRect().height).toBeLessThanOrEqual(
+      2.625 * parseFloat(getComputedStyle(document.documentElement).fontSize) + 1,
+    );
+  };
+  check("Thread 0");
   const shelf = screen.getByTestId("sidebar-settled-shelf-toggle");
   const collapsed = shelf.element().getAttribute("aria-expanded") !== "true";
   if (collapsed) await userEvent.click(shelf);
   await expect.element(shelf).toHaveAttribute("aria-expanded", "true");
   await expect.element(screen.getByText("Thread 1", { exact: true }).first()).toBeInTheDocument();
-  expect(resting("Thread 1")).toBe("Settled");
+  check("Thread 1");
   if (collapsed) await userEvent.click(shelf);
+});
+
+it("keeps No project available when all of its threads live on other shelves", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+  const local = { ...project("scratch"), isScratch: true as const };
+  const start = vi.fn().mockResolvedValue(null);
+  const prior = vi.mocked(useHandleNewThread).getMockImplementation();
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: null,
+    defaultProjectFallbackReady: true,
+    handleNewThread: start,
+    routeDraftId: null,
+    routeThreadRef: null,
+  });
+  stack.defer(() => {
+    if (prior) vi.mocked(useHandleNewThread).mockImplementation(prior);
+    else vi.mocked(useHandleNewThread).mockRestore();
+  });
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(local.id, 0), qhTemporarySince: "2026-12-28T05:00:00.000Z" },
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const folder = screen.getByTestId("sidebar-project-folder");
+  expect(folder.first().element().textContent).toMatch(/No\s+project/);
+  expect(folder.first().element().querySelector("[data-qh-scratch-icon]")).not.toBeNull();
+  await userEvent.click(
+    screen.getByRole("button", { name: "New conversation without a project" }).first(),
+  );
+  expect(start).toHaveBeenCalledExactlyOnceWith(scopeProjectRef(local.environmentId, local.id));
+  const shelf = screen.getByRole("button", { name: /Temporary threads/ });
+  await expect.element(shelf).toHaveAttribute("aria-expanded", "false");
+  await expect.element(screen.getByText("Thread 0", { exact: true })).not.toBeInTheDocument();
+  await userEvent.click(shelf);
+  await expect.element(screen.getByText("Thread 0", { exact: true })).toBeInTheDocument();
+  expect(screen.getByText("Thread 0", { exact: true }).all()).toHaveLength(1);
+  await userEvent.click(shelf);
 });
 
 it("moves temporary threads out of ordinary rows and starts the group collapsed", async () => {

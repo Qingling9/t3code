@@ -1,4 +1,5 @@
 import { QhGuidePrompt } from "../custom/QhGuidePrompt";
+import { CustomBuildStamp } from "../custom/CustomBuildStamp";
 import { QhThreadNote } from "../custom/QhThreadNote";
 import {
   dispatchNotices,
@@ -140,7 +141,7 @@ import {
   selectThreadStartCheckpointInPagedHistory,
 } from "./chat/threadSelections";
 import { useChatShortcuts } from "./chat/useChatShortcuts";
-import { ChevronDownIcon, FolderIcon } from "lucide-react";
+import { ChevronDownIcon, FolderIcon, ServerIcon } from "lucide-react";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import {
   threadCanChangeProject,
@@ -4377,7 +4378,7 @@ export default function ChatView(props: ChatViewProps) {
       inline={showInlineNote}
     />
   ) : null;
-  const projectControl =
+  const projectField =
     isLocalDraftThread && draftId ? (
       <div data-qh-project-field="" inert={isSendBusy || Boolean(draftThread?.promotedTo)}>
         <DraftHeroHeadline
@@ -4417,6 +4418,26 @@ export default function ChatView(props: ChatViewProps) {
         </SharedTooltipTrigger>
       </div>
     ) : null;
+  // Drafts can be automatically routed. Never present a tentative machine as
+  // the owner of a live conversation.
+  const executionLabel =
+    !isServerThread && autoEnvironmentLabel
+      ? autoEnvironmentLabel
+      : (activeEnvironment?.label ?? gt`Machine unavailable`);
+  const projectControl = controlPanelHost ? (
+    <div data-qh-project-and-machine="">
+      {projectField}
+      <SharedTooltipTrigger label={executionLabel} render={<div data-qh-run-target="" />}>
+        <ServerIcon aria-hidden className="size-3.5 shrink-0" />
+        <span className="shrink-0">{gt`Runs on`}</span>
+        <span className="min-w-0 truncate" dir="auto">
+          {executionLabel}
+        </span>
+      </SharedTooltipTrigger>
+    </div>
+  ) : (
+    projectField
+  );
   const runContextStrip =
     showComposerContextStrip &&
     (() => {
@@ -4591,7 +4612,7 @@ export default function ChatView(props: ChatViewProps) {
           </header>
         )}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div data-qh-chat-stage="" className="relative flex min-h-0 min-w-0 flex-1">
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -5285,6 +5306,11 @@ export default function ChatView(props: ChatViewProps) {
               </>
             )}
           </ThreadFindCanvas>
+          {!embedded && controlPanelHost ? (
+            <div data-qh-stage-version="">
+              <CustomBuildStamp />
+            </div>
+          ) : null}
           {!embedded && (
             <div ref={attachControlPanel} data-qh-panel-host="" inert={isRevertingCheckpoint}>
               {controlPanelHost && !composerMounted && (projectControl || threadNote) ? (

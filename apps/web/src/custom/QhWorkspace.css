@@ -13,7 +13,9 @@
     inset 0 1px 1px var(--qh-up), 0 2px 4px var(--qh-down),
     0 12px 24px color-mix(in srgb, var(--qh-down) 83%, transparent);
   container: qh-float / size;
-  flex: 0 0 clamp(15.05rem, 17.2vw, 16.2rem);
+  flex: 0 0 var(--qh-panel-width);
+  position: relative;
+  pointer-events: none;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -21,10 +23,53 @@
   padding: 1rem 1.42rem 1.4rem 0.7rem;
   color: var(--qh-ink);
 }
+[data-qh-chat-stage] {
+  --qh-panel-width: clamp(15.05rem, 17.2vw, 16.2rem);
+}
+/* The native virtual list still owns wheel, keyboard and scrollbar input.
+   Give only the scroller the extra width. Its content stays aligned with the
+   composer and the fixed controls leave the gutter available for dragging. */
+[data-qh-chat-stage]:has(> [data-qh-panel-host]:not(:empty))
+  > [data-chat-canvas]
+  .messages-timeline-scroll {
+  width: calc(100% + var(--qh-panel-width));
+  padding-inline-end: calc(
+    3rem + var(--chat-lane-inset-end, 0px) - var(--chat-timeline-gutter, 0px) +
+      var(--qh-panel-width)
+  );
+}
+[data-qh-stage-version] {
+  position: absolute;
+  inset-inline-end: 1.42rem;
+  bottom: 0.15rem;
+  z-index: 1;
+}
+[data-qh-stage-version] [data-ql-build-stamp],
+[data-qh-version-fallback] [data-ql-build-stamp] {
+  display: block;
+  padding: 0.14rem 0.12rem;
+  text-align: end;
+  font-size: 0.68rem;
+}
+[data-qh-run-target] {
+  display: flex;
+  min-width: 0;
+  gap: 0.36rem;
+  align-items: center;
+  padding: 0.28rem 0.55rem 0;
+  color: var(--qh-low);
+  font-size: 0.75rem;
+  line-height: 1.15rem;
+}
+[data-qh-run-target] > :last-child {
+  color: var(--qh-ink);
+  font-weight: 520;
+}
 [data-qh-panel-host]:empty {
   display: none;
 }
 [data-qh-floating] {
+  pointer-events: auto;
   --row-height: clamp(2.03rem, 4.3cqh, 2.2rem);
   --choice-height: clamp(1.95rem, 4.25cqh, 2.2rem);
   --panel-gap: clamp(6px, 1.18cqh, 12px);
@@ -613,9 +658,24 @@
   color: var(--qh-nav-accent);
   border-radius: 0.64rem;
 }
+[data-qh-utilities] > [data-slot="sidebar-menu"] {
+  flex: 0 0 auto;
+  width: fit-content;
+}
+body:has([data-qh-chat-stage] > [data-qh-panel-host]:not(:empty)) [data-qh-version-fallback],
+[data-qh-chat-stage]:has(> [data-qh-panel-host]:empty) > [data-qh-stage-version] {
+  display: none;
+}
+[data-qh-row-machine] {
+  color: var(--muted-foreground);
+  font-size: 0.71875rem;
+}
+[data-qh-row-machine] svg {
+  max-height: 0.875rem;
+}
 [data-qh-shelves] {
   border-top: 1px solid var(--qh-nav-hair);
-  padding-top: 0.37rem;
+  padding-top: 0.18rem;
 }
 [data-slot="sidebar-inner"] [data-thread-item] [data-sidebar-row][aria-current="page"],
 [data-qh-shelves] li:has(> button[aria-current="page"]) {
@@ -852,8 +912,9 @@ li:has([data-testid="sidebar-row-outline"]) > [data-qh-read-toggle] {
 [data-testid="sidebar-settled-header"] > :first-child {
   font-size: 0.805rem;
 }
-[data-qh-shelves] [aria-expanded] {
-  height: 2.1rem;
+[data-qh-shelves] [aria-expanded],
+[data-testid="sidebar-settled-header"] [aria-expanded] {
+  height: 1.8rem;
 }
 [data-qh-search] + div {
   gap: 0.11rem;
@@ -1537,6 +1598,23 @@ li:has([data-testid="sidebar-row-outline"]) > [data-qh-read-toggle] {
   [data-qh-mode-group] [data-qh-mode-switch] {
     min-height: 1.9rem;
     padding-block: 0.16rem;
+  }
+}
+@container qh-float (height < 675px) {
+  [data-qh-floating] {
+    --panel-gap: 0.28rem;
+    padding-block: 0.46rem;
+  }
+  [data-qh-project-field] [data-qh-project-selector] {
+    min-height: 1.8rem;
+    padding-block: 0.15rem;
+  }
+  [data-qh-run-target] {
+    padding-block-start: 0.11rem;
+    line-height: 1rem;
+  }
+  [data-qh-panel-models] {
+    padding-block: 0;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

@@ -32,7 +32,21 @@ import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
 import type { AppModelOption } from "../modelSelection";
 import type { ProviderInstanceEntry } from "../providerInstances";
-import { useComposerDraftStore, type DraftId } from "../composerDraftStore";
+import type { DraftId } from "../composerDraftStore";
+import { useLocalStorage } from "../hooks/useLocalStorage";
+import {
+  Select,
+  SelectTrigger,
+  SelectValue,
+  SelectPopup,
+  SelectItem,
+} from "../components/ui/select";
+import {
+  favoriteList,
+  resolveFavorite,
+  useFavoritePresets,
+  type FavoritePick,
+} from "./qhFavoritePresets";
 
 import "./QuickModelEffortBar.css";
 import "./QhWorkspace.css";
@@ -133,44 +147,73 @@ function compactModelName(option: AppModelOption): string {
     .replace(/^GNeon$/i, "Neon");
 }
 
-function readStoredFavorites(): readonly FavoriteModelRef[] | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(FAVORITES_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
-    const items: FavoriteModelRef[] = [];
-    for (const entry of parsed) {
-      if (
-        entry &&
-        typeof entry === "object" &&
-        typeof (entry as Record<string, unknown>).instanceId === "string" &&
-        typeof (entry as Record<string, unknown>).model === "string"
-      ) {
-        items.push({
-          instanceId: (entry as Record<string, unknown>).instanceId as string,
-          model: (entry as Record<string, unknown>).model as string,
-        });
-      }
-    }
-    return items;
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredFavorites(items: readonly FavoriteModelRef[] | null): void {
-  if (typeof window === "undefined") return;
-  try {
-    if (items === null) {
-      window.localStorage.removeItem(FAVORITES_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(FAVORITES_STORAGE_KEY, JSON.stringify(items));
-    }
-  } catch {
-    // Ignore storage quota errors
-  }
+function FavoriteControls({
+  entry,
+  option,
+  preset,
+  onChange,
+}: {
+  entry: ProviderInstanceEntry;
+  option: AppModelOption;
+  preset: ReturnType<typeof resolveFavorite>;
+  onChange: (pick: FavoritePick) => void;
+}) {
+  const gt = useGT();
+  const { level, levels, effortId, speedId, speeds, selectedTier, pick } = preset;
+  const change = (id: string, value: string | boolean) =>
+    onChange({ ...pick, options: [...pick.options.filter((o) => o.id !== id), { id, value }] });
+  const label = entry.displayName + " · " + option.name;
+  if ((!effortId || levels.length < 2) && !speedId) return null;
+  const choices = speeds.filter((item) => serviceTierSpeed(item));
+  return (
+    <div data-qh-preset-settings="" className="flex flex-wrap items-center gap-1.5 px-2 pb-1.5">
+      {effortId && levels.length > 1 && (
+        <Select
+          value={level?.id ?? null}
+          items={levels.map((o) => ({ value: o.id, label: o.label }))}
+          onValueChange={(value) => {
+            if (value !== null) change(effortId, value);
+          }}
+        >
+          <SelectTrigger
+            size="compact"
+            aria-label={label + " · " + gt`Reasoning effort`}
+            data-qh-preset-effort=""
+            className="min-w-28 flex-1"
+          >
+            <SelectValue placeholder={gt`Default`} />
+          </SelectTrigger>
+          <SelectPopup>
+            {levels.map((o) => (
+              <SelectItem key={o.id} value={o.id}>
+                {o.label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      )}
+      {speedId &&
+        (selectedTier ? choices : [null]).map((o) => {
+          const active = o ? selectedTier?.id === o.id : !!preset.speed;
+          const ultra = !!o && serviceTierSpeed(o) === "ultrafast";
+          const text = ultra ? "Ultrafast" : "Fast";
+          return (
+            <button
+              key={o?.id ?? speedId}
+              type="button"
+              data-qh-preset-speed=""
+              aria-pressed={active}
+              aria-label={label + " · " + text}
+              className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-border px-2 text-xs text-muted-foreground hover:bg-muted aria-pressed:border-primary/25 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+              onClick={() => change(speedId, o ? (active ? "default" : o.id) : !active)}
+            >
+              <FastBolt ultra={ultra} />
+              {text}
+            </button>
+          );
+        })}
+    </div>
+  );
 }
 
 function buildDefaultFavorites(
@@ -474,7 +517,6 @@ function PanelActions({
 
 export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   readonly panel?: PanelControls | undefined;
-  readonly threadSelection?: ModelSelection | null | undefined;
   readonly routeKind: "server" | "draft";
   readonly routeThreadRef: ScopedThreadRef;
   readonly draftId?: DraftId | null | undefined;
@@ -496,13 +538,20 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   readonly getModelDisabledReason?:
     | ((instanceId: ProviderInstanceId, model: string) => string | null | undefined)
     | undefined;
-  readonly onProviderModelSelect: (instanceId: ProviderInstanceId, model: string) => void;
+  readonly onProviderModelSelect: (
+    instanceId: ProviderInstanceId,
+    model: string,
+    options?: { exact?: boolean; favorite?: FavoritePick },
+  ) => void;
   readonly onOpenAllModels: () => void;
 }) {
   const gt = useGT();
-  const [storedFavorites, setStoredFavorites] = useState<readonly FavoriteModelRef[] | null>(() =>
-    readStoredFavorites(),
+  const [storedFavorites, setStoredFavorites] = useLocalStorage(
+    FAVORITES_STORAGE_KEY,
+    null,
+    favoriteList,
   );
+  const presets = useFavoritePresets();
   const [configOpen, setConfigOpen] = useState(false);
   const favoritesId = useId();
   const [expandedThread, setExpandedThread] = useState<string | null>(null);
@@ -511,7 +560,6 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       ? scopedThreadKey(props.routeThreadRef)
       : null;
   const expanded = !threadKey || expandedThread === threadKey;
-  const remembered = useComposerDraftStore((state) => state.stickyOptionsByModelByProvider);
   const panel = props.panel;
 
   const applyThreadModelPick = useApplyThreadModelPick();
@@ -581,12 +629,11 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       ? base.filter((fav) => `${fav.instanceId}:${fav.model}` !== key)
       : [...base, { instanceId, model }];
     setStoredFavorites(next);
-    writeStoredFavorites(next);
   };
 
   const resetFavorites = () => {
     setStoredFavorites(null);
-    writeStoredFavorites(null);
+    presets.reset();
   };
 
   const availableProviders = props.providerInstanceEntries
@@ -656,23 +703,18 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
             const entry = entryById.get(item.instanceId);
             const previous = resolvedFavoriteItems[index - 1];
             const isGroupStart = previous && previous.instanceId !== item.instanceId;
-            const options = isActive
-              ? traitsInput?.modelOptions
-              : (remembered[item.instanceId]?.[item.option.slug] ??
-                (props.threadSelection?.instanceId === item.instanceId &&
-                props.threadSelection.model === item.option.slug
-                  ? props.threadSelection.options
-                  : undefined));
-            const summary =
-              entry && panel
-                ? describeShortcut(
-                    entry,
-                    item.option.slug,
-                    options ?? undefined,
-                    isActive ? props.reportedModelSelection : null,
-                    isActive ? props.promptUltrathink : "none",
-                  )
-                : null;
+            if (!entry) return null;
+            const preset = resolveFavorite(
+              entry,
+              item.option.slug,
+              presets.get(item.instanceId, item.option.slug),
+            );
+            const summary = panel ? { label: preset.level?.label, speed: preset.speed } : null;
+            const matches =
+              isActive &&
+              (!panel ||
+                (currentSummary?.label === preset.level?.label &&
+                  currentSummary?.speed === preset.speed));
             const disabledReason = props.disabledReason ?? item.disabledReason;
             const shortcutBase = disabledReason
               ? gt`${{ provider: item.displayName }} · ${{ model: item.option.name }}（${{ reason: disabledReason }}）`
@@ -696,9 +738,15 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                 <button
                   type="button"
                   aria-label={shortcutLabel}
-                  aria-pressed={isActive}
+                  aria-pressed={matches}
                   disabled={Boolean(disabledReason)}
-                  onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
+                  data-qh-preset={item.option.slug}
+                  onClick={() =>
+                    props.onProviderModelSelect(item.instanceId, item.option.slug, {
+                      exact: true,
+                      favorite: preset.pick,
+                    })
+                  }
                   data-ql-model-choice=""
                   className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
                 >
@@ -742,7 +790,13 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
               <SlidersHorizontalIcon className="size-3.5" />
             </PopoverTrigger>
           </SharedTooltipTrigger>
-          <PopoverPopup side="top" align="start" className="w-72" padding="none">
+          <PopoverPopup
+            side="top"
+            align="end"
+            width="auto"
+            className="w-[min(21rem,88vw)]"
+            padding="none"
+          >
             <div className="flex flex-col gap-2 p-2.5 text-xs">
               <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-1.5">
                 <span className="font-semibold text-foreground">{gt`自定义常用模型`}</span>
@@ -754,7 +808,10 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                   {gt`恢复默认`}
                 </button>
               </div>
-              <div className="flex max-h-64 flex-col gap-2 overflow-y-auto pr-0.5">
+              <div
+                data-qh-preset-list=""
+                className="flex max-h-[min(26rem,56dvh)] flex-col gap-2 overflow-y-auto pr-0.5"
+              >
                 {availableProviders.map((entry) => {
                   const models = (props.modelOptionsByInstance.get(entry.instanceId) ?? []).filter(
                     (m) => !m.isUnavailable,
@@ -776,22 +833,42 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                         {models.map((model) => {
                           const checked = favoriteKeySet.has(`${entry.instanceId}:${model.slug}`);
                           return (
-                            <button
+                            <div
                               key={model.slug}
-                              type="button"
-                              onClick={() => toggleFavorite(entry.instanceId, model.slug)}
-                              className={cn(
-                                "flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-2xs transition-colors",
-                                checked
-                                  ? "bg-primary/10 font-medium text-foreground"
-                                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                              )}
+                              data-qh-preset-option={model.slug}
+                              className={cn("rounded-lg", checked && "bg-accent/50")}
                             >
-                              <span className="truncate">{model.name}</span>
-                              {checked ? (
-                                <CheckIcon className="size-3 shrink-0 text-primary" />
-                              ) : null}
-                            </button>
+                              <button
+                                aria-pressed={checked}
+                                type="button"
+                                onClick={() => toggleFavorite(entry.instanceId, model.slug)}
+                                className={cn(
+                                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded px-1.5 py-1 text-left text-2xs transition-colors",
+                                  checked
+                                    ? "bg-primary/10 font-medium text-foreground"
+                                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                                )}
+                              >
+                                <span className="truncate">{model.name}</span>
+                                {checked ? (
+                                  <CheckIcon className="size-3 shrink-0 text-primary" />
+                                ) : null}
+                              </button>
+                              {checked && configOpen && (
+                                <FavoriteControls
+                                  entry={entry}
+                                  option={model}
+                                  preset={resolveFavorite(
+                                    entry,
+                                    model.slug,
+                                    presets.get(entry.instanceId, model.slug),
+                                  )}
+                                  onChange={(options) =>
+                                    presets.save(entry.instanceId, model.slug, options)
+                                  }
+                                />
+                              )}
+                            </div>
                           );
                         })}
                       </div>

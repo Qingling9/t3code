@@ -804,11 +804,16 @@ function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
   );
 }
 
-function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+function SidebarFooter({
+  className,
+  compact = false,
+  ...props
+}: React.ComponentProps<"div"> & { compact?: boolean }) {
   return (
     <div
       className={cn(
-        "flex flex-col gap-2 px-[var(--sidebar-content-inset)] pt-1 pb-[var(--sidebar-content-inset)]",
+        "flex flex-col px-[var(--sidebar-content-inset)] pt-1",
+        compact ? "gap-1 pb-1" : "gap-2 pb-[var(--sidebar-content-inset)]",
         className,
       )}
       data-sidebar="footer"

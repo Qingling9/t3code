@@ -2,6 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
+import { RelativeTimeLabel } from "../components/sidebar/SidebarThreadRow";
 import { resolveThreadRequest } from "@t3tools/client-runtime/state/thread-status";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -233,7 +235,7 @@ function ThreadShelf({
                     <button
                       type="button"
                       aria-current={props.routeKey === key ? "page" : undefined}
-                      className="min-w-0 flex-1 cursor-pointer py-1.5 ps-6 text-start disabled:cursor-default"
+                      className="min-w-0 flex-1 cursor-pointer py-1 ps-6 text-start disabled:cursor-default"
                       disabled={archived && (!canRestore || restoring !== null)}
                       onClick={() => (archived ? void restore(target) : props.onOpen(target))}
                       onContextMenu={
@@ -272,6 +274,13 @@ function ThreadShelf({
                   <ThreadRequestBadge request={request} label={threadRequestLabel(gt, request)} />
                 ) : isThreadWorking(thread) ? (
                   <span className="pe-1 text-2xs text-info-foreground">{workingLabel}</span>
+                ) : !archived ? (
+                  <span
+                    data-qh-activity-time=""
+                    className="shrink-0 pe-1 text-xs text-sidebar-muted-foreground tabular-nums"
+                  >
+                    <RelativeTimeLabel timestamp={resolveThreadActivityTimestamp(thread)} />
+                  </span>
                 ) : null}
                 {archived && canRestore && (
                   <>

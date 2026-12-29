@@ -1,3 +1,4 @@
+import type { FavoritePick } from "../../custom/qhFavoritePresets";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -139,6 +140,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     options?: {
       focusComposer?: boolean;
       exact?: boolean;
+      favorite?: FavoritePick;
       suggestedEffort?: { id: string; value: string } | undefined;
     },
   ) => {
@@ -199,7 +201,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       draft?.modelSelectionByProvider[shownInstanceId] ?? activeThread.modelSelection;
     if (
       !resolvedModel ||
-      (!options?.suggestedEffort &&
+      (!options?.favorite &&
+        !options?.suggestedEffort &&
         instanceId === shownInstanceId &&
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
@@ -225,13 +228,22 @@ export function useComposerSelection(input: ComposerSelectionInput) {
           ? threadSelection.options
           : undefined;
     const effort = options?.suggestedEffort;
+    const favorite = options?.favorite;
     const baseOptions =
-      effort && shownSelection.instanceId === instanceId && shownSelection.model === resolvedModel
+      (effort || favorite) &&
+      shownSelection.instanceId === instanceId &&
+      shownSelection.model === resolvedModel
         ? shownSelection.options
         : pickOptions;
-    const nextOptions = effort
-      ? [...(baseOptions ?? []).filter((option) => option.id !== effort.id), effort]
-      : pickOptions;
+    // A shortcut can re-apply the same model. Preserve every unrelated option on that thread.
+    const nextOptions = favorite
+      ? [
+          ...(baseOptions ?? []).filter((option) => !favorite.managedIds.includes(option.id)),
+          ...favorite.options,
+        ]
+      : effort
+        ? [...(baseOptions ?? []).filter((option) => option.id !== effort.id), effort]
+        : pickOptions;
     const nextModelSelection = normalizeSelectionOptions(
       createModelSelection(instanceId, resolvedModel, nextOptions),
       entry?.driver,

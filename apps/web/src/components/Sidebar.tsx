@@ -1559,7 +1559,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         : scopedProjectGroups
       : null,
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      // A scratch folder can have all of its threads on the separate shelves.
+      // Keep the new-thread target without duplicating those conversations.
+      scopedProjectGroups.length > 0 ||
+      (!group.archived && (group.pinned || group.isScratch === true)),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -4367,6 +4370,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                 onContextMenu={handleProjectFolderContextMenu}
                               />,
                             );
+                            if (
+                              !folder.collapsed &&
+                              folder.group.isScratch &&
+                              folder.threads.length === 0
+                            ) {
+                              items.push(
+                                <li
+                                  key={`scratch-new:${folder.group.projectKey}`}
+                                  className="list-none"
+                                >
+                                  <button
+                                    type="button"
+                                    data-qh-empty-scratch=""
+                                    data-sidebar-row={`${folderRow}:new`}
+                                    data-sidebar-parent={folderRow}
+                                    onClick={() => startThreadInProjectFolder(folder.group)}
+                                    className={REVEAL_ROW_CLASS_NAME}
+                                  >
+                                    <PlusIcon aria-hidden className="size-3.5" />
+                                    <T>New conversation without a project</T>
+                                  </button>
+                                </li>,
+                              );
+                            }
                             for (const thread of folder.threads) {
                               items.push(renderThreadRow(thread, "active", folderRow));
                             }

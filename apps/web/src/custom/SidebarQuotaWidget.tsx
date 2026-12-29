@@ -156,10 +156,10 @@ function QuotaCell({
         data-qh-quota-ring={compact ? "short" : "long"}
         className="relative mx-auto grid place-items-center font-semibold tabular-nums"
         style={{
-          width: compact ? 36 : 38,
-          height: compact ? 36 : 38,
+          width: compact ? 30 : 32,
+          height: compact ? 30 : 32,
           color: percent <= 20 ? color : undefined,
-          fontSize: percent > 99 ? 9.5 : 10.5,
+          fontSize: percent > 99 ? 9 : 10,
           letterSpacing: "-.025em",
         }}
       >
@@ -391,12 +391,12 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
   return (
     <div
       data-ql-quota="1"
-      className="w-full min-w-0 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
+      className="w-full min-w-0 rounded-lg px-2 py-0.5 transition-colors hover:bg-accent/70"
       style={{
         display: "grid",
-        gridTemplateColumns: "minmax(0, 1fr) 36px 38px max-content max-content",
+        gridTemplateColumns: "minmax(0, 1fr) 30px 32px max-content max-content",
         columnGap: 5,
-        rowGap: 4,
+        rowGap: 2,
         fontSize: 11.5,
         lineHeight: "15px",
         overflowY: "auto",
