@@ -2367,6 +2367,27 @@ const threadWorktreePathsIncludeArchivedOnRequest = Effect.gen(function* () {
   yield* create("thread:active", { worktreePath: "/worktrees/active" });
   yield* create("thread:archived", { worktreePath: "/worktrees/archived", archived: true });
   yield* create("thread:local", { worktreePath: null });
+  const temporary = makeThread(ThreadId.make("thread:temporary-link"), now, {
+    projectId: ProjectId.make("project:worktree-paths"),
+    title: "Phone",
+    archivedAt: now,
+    worktreePath: null,
+    qhTemporarySince: now,
+  });
+  yield* store.apply(threadCreatedEvent("event:temporary-link", temporary));
+  const raw = yield* store.getThreadLinkMetadata([temporary.id]);
+  assert.equal(raw[temporary.id]?.title, "Phone");
+  const shown = yield* store.getThreadLinkMetadata([temporary.id], { forDisplay: true });
+  assert.deepEqual(shown[temporary.id], { title: "【临时】Phone", projectId: temporary.projectId });
+  assert.deepEqual(
+    yield* store.getThreadTitles([temporary.id, ThreadId.make("thread:active")], {
+      forDisplay: true,
+    }),
+    {
+      [temporary.id]: "【临时】Phone",
+      [ThreadId.make("thread:active")]: "Title for thread:active",
+    },
+  );
   const deleted = yield* create("thread:deleted", { worktreePath: "/worktrees/deleted" });
   yield* store.apply({
     id: EventId.make("event:thread:deleted:deleted"),

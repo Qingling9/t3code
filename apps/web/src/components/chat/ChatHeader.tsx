@@ -31,6 +31,7 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
 import { useThreadActionMenu } from "~/hooks/useThreadActionMenu";
 import { readLocalApi } from "~/localApi";
+import { useQhProjectGuides } from "~/custom/QhProjectGuides";
 import { useProjects } from "../../state/entities";
 import { useProjectIconFallbacks } from "../../state/projects";
 import { threadEnvironment } from "../../state/threads";
@@ -270,20 +271,34 @@ export const ChatHeader = memo(function ChatHeader({
     closeMenu();
     startRename();
   };
+  const guides = useQhProjectGuides();
   const handleHeaderContextMenu = (event: ReactMouseEvent) => {
     if (renamingTitle !== null) return;
-    if (!isServerThread && onOpenProjectSettings === undefined) return;
+    const projectMenu =
+      activeProject && (event.target as HTMLElement).closest("[data-qh-project-guide]");
+    if (!isServerThread && !projectMenu && onOpenProjectSettings === undefined) return;
     event.preventDefault();
-    if (!isServerThread) {
+    if (!isServerThread || projectMenu) {
       const api = readLocalApi();
       if (!api) return;
       void api.contextMenu
         .show(
-          [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }],
+          [
+            ...(activeProject ? [{ id: "qh-project-guide", label: gt`View 项目.md` }] : []),
+            ...(guides.canOpenGlobalAgents
+              ? [{ id: "qh-global-guidance", label: gt`Edit global AGENTS.md on this computer` }]
+              : []),
+            ...(onOpenProjectSettings
+              ? [{ id: "project-settings", label: gt`Project settings`, icon: "settings" }]
+              : []),
+          ],
           { x: event.clientX, y: event.clientY },
           contextMenuSourceOf(event),
         )
         .then((action) => {
+          if (action === "qh-project-guide" && activeProject)
+            guides.openProjectGuides([activeProject]);
+          if (action === "qh-global-guidance") void guides.openGlobalAgents();
           if (action === "project-settings") onOpenProjectSettings?.();
         });
       return;
@@ -323,8 +338,8 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        // With a project, the hierarchy button shares the three panel controls’ titlebar space.
-        rightPanelOpen ? "pr-10" : activeProject ? "pr-36" : "pr-24",
+        // The files control joins the project hierarchy and panel controls at sm and above.
+        rightPanelOpen ? "pr-10" : activeProject ? "pr-36 sm:pr-44" : "pr-24",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
@@ -334,7 +349,7 @@ export const ChatHeader = memo(function ChatHeader({
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className="shrink" data-qh-project-guide="">
               {onNewThreadInProject === undefined ? (
                 <SharedTooltipTrigger
                   render={
@@ -488,6 +503,7 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
+      {guides.dialog}
     </div>
   );
 });

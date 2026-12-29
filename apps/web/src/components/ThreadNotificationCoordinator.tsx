@@ -120,6 +120,10 @@ export function startThreadNotifications(
       request: string | null;
     }
   >();
+  // The desktop main process waits between checks, even when Chromium throttles this
+  // window. One check covers all environments and only the latest alert per thread.
+  const deferred = new Map<string, { state: NotificationState; kind: ThreadNotificationKind }>();
+  let checking = false;
   const badged = new Set<string>();
   const macDesktop = window.desktopBridge?.getClientPlatform() === "darwin";
   const watched = new Map<EnvironmentId, WatchedEnvironment>();
@@ -175,7 +179,7 @@ export function startThreadNotifications(
       badged.add(tag);
       setNotificationBadge(badged.size);
     }
-    if (macDesktop) {
+    if (macDesktop || taskbar) {
       notification.addEventListener("close", () => forgetNotification(tag, notification));
     }
   };
@@ -183,8 +187,9 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     const entry = pending.get(tag);
     if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
-    // Refocusing the already-open thread also marks it visited.
-    if (macDesktop) {
+    // Refocusing or receiving an update in the already-open thread also marks it visited.
+    if (taskbar && entry.request) return;
+    if (macDesktop || taskbar) {
       if (
         (document.hasFocus() && isOnScreen(environmentId, thread)) ||
         isThreadPopoutFocused(entry)
@@ -210,6 +215,7 @@ export function startThreadNotifications(
   };
   const closeMatchingNotifications = (shouldClose: (key: string) => boolean) => {
     closeToasts(shouldClose);
+    for (const key of deferred.keys()) if (shouldClose(key)) deferred.delete(key);
     const count = badged.size;
     for (const [tag, entry] of pending) {
       if (!shouldClose(threadKey(entry))) continue;
@@ -302,6 +308,7 @@ export function startThreadNotifications(
     if (!taskbar) setNotificationBadge(0);
   };
   const clearPending = () => {
+    deferred.clear();
     for (const { notification } of pending.values()) notification.close();
     pending.clear();
     clearBadge();
@@ -352,8 +359,8 @@ export function startThreadNotifications(
       );
     }
     const threadRef = { environmentId, threadId: thread.id };
-    // A thread watched in its own focused window needs no toast or OS notification.
-    if (isThreadPopoutFocused(threadRef)) return;
+    const popoutFocused = isThreadPopoutFocused(threadRef);
+    if (popoutFocused && !taskbar) return;
     const openThread = () =>
       void router.navigate({
         to: "/$environmentId/$threadId",
@@ -361,7 +368,14 @@ export function startThreadNotifications(
       });
     const focused = document.visibilityState === "visible" && document.hasFocus();
     const viewing = isOnScreen(environmentId, thread) && !isThreadPoppedOut(threadRef);
-    if (inAppNotificationsEnabled && focused && !viewing) {
+    const desktopBanner =
+      allowBanner &&
+      hasDesktopNotifications(mode) &&
+      (mode !== "pending" || needsResponse(status)) &&
+      typeof Notification !== "undefined" &&
+      Notification.permission === "granted";
+    const showInApp = () => {
+      if (!inAppNotificationsEnabled || !focused || viewing || popoutFocused) return;
       const toastKey = threadKey({ environmentId, threadId: thread.id });
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => forgetToast(toastKey, toastId),
@@ -393,24 +407,23 @@ export function startThreadNotifications(
         },
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
+    };
+    // Prefer a single Windows system banner, even for the active conversation.
+    if (!desktopBanner || (!taskbar && focused)) {
+      showInApp();
       return;
     }
-    if (
-      !allowBanner ||
-      !hasDesktopNotifications(mode) ||
-      (mode === "pending" && !needsResponse(status)) ||
-      (focused && (mode !== "pending" || viewing)) ||
-      typeof Notification === "undefined" ||
-      Notification.permission !== "granted"
-    )
-      return;
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
       const notification = new Notification(title, {
         body: thread.title,
         // Closing the previous banner must not withdraw its replacement with the same native ID.
-        tag: windows || macDesktop ? `${tag}-${(notificationSequence += 1)}` : tag,
+        tag: taskbar
+          ? threadNotificationTag(environmentId, thread.id, ++notificationSequence)
+          : windows || macDesktop
+            ? `${tag}-${++notificationSequence}`
+            : tag,
         silent: true,
         // Windows drops clicks after a toast moves into Notification Center.
         requireInteraction: kind === "completion" && windows,
@@ -421,6 +434,17 @@ export function startThreadNotifications(
         notification,
         needsResponse(status) ? state.attention : null,
       );
+      if (taskbar) {
+        notification.addEventListener(
+          "error",
+          () => {
+            if (pending.get(tag)?.notification !== notification) return;
+            forgetNotification(tag, notification);
+            showInApp();
+          },
+          { once: true },
+        );
+      }
       notification.addEventListener("click", () => {
         notification.close();
         forgetNotification(tag, notification);
@@ -431,6 +455,62 @@ export function startThreadNotifications(
       });
     } catch {
       // Some browsers expose Notification but reject desktop presentation.
+      if (taskbar) showInApp();
+    }
+  };
+
+  const probeBanner = async (retry: boolean) => {
+    const bridge = window.desktopBridge;
+    if (retry) {
+      if (bridge?.recheckNotificationBanner) return bridge.recheckNotificationBanner();
+      // An older desktop may still be serving a newer web client.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 2_000));
+    }
+    return bridge?.canShowNotificationBanner?.();
+  };
+  const checkBanners = async () => {
+    if (checking || !deferred.size) return;
+    checking = true;
+    try {
+      let retry = false;
+      while (deferred.size) {
+        const [m, allowed] = await Promise.all([
+          getMessages(),
+          probeBanner(retry).catch(() => undefined),
+        ]);
+        retry = false;
+        for (const [key, { state, kind }] of deferred) {
+          const { environmentId, id } = state.thread;
+          const entry = watched.get(environmentId);
+          // A stale snapshot cannot confirm or cancel an alert. Reconnect resumes checks.
+          if (entry?.reconnecting) continue;
+          const current = entry?.previous.get(id);
+          if (
+            !current ||
+            current.thread.archivedAt !== null ||
+            current.raw.deletedAt ||
+            current.attention !== state.attention ||
+            current.completedAt !== state.completedAt ||
+            (kind === "completion" &&
+              (current.raw.latestRunId !== state.raw.latestRunId ||
+                current.raw.latestRunStopRequested ||
+                current.raw.latestRunQuiet ||
+                isSnoozedForNotification(current.thread, current.completedAt, Date.now())))
+          ) {
+            deferred.delete(key);
+            continue;
+          }
+          if (allowed === false) {
+            retry = true;
+            continue;
+          }
+          deferred.delete(key);
+          present(environmentId, current, kind, m, allowed === true);
+        }
+        if (!retry) break;
+      }
+    } finally {
+      checking = false;
     }
   };
 
@@ -515,6 +595,7 @@ export function startThreadNotifications(
       changed.push([prior, state]);
       closeVisitedPending(environmentId, thread);
     }
+    const resumed = entry.reconnecting;
     entry.reconnecting = false;
     entry.previous = next;
     if (taskbar) {
@@ -549,6 +630,7 @@ export function startThreadNotifications(
       );
     }
     entry.initialized = true;
+    if (resumed && deferred.size) void checkBanners();
   };
 
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
@@ -568,27 +650,22 @@ export function startThreadNotifications(
           !getClientSettings().inAppNotificationsEnabled
         )
           return;
-        const allowed =
-          taskbar && mode !== "off"
-            ? (window.desktopBridge?.canShowNotificationBanner?.().catch(() => false) ?? false)
-            : true;
-        void Promise.all([getMessages(), allowed]).then(([m, allowBanner]) => {
-          if (watched.get(environmentId) !== entry) return;
-          const current = entry.previous.get(threadId);
-          // Permission and translation lookups can finish after a reply on another device.
-          if (!current) return;
+        if (taskbar && mode !== "off") {
+          const key = threadKey({ environmentId, threadId });
           if (
-            taskbar &&
-            (appliedMode !== mode ||
-              entry.reconnecting ||
-              current.thread.archivedAt !== null ||
-              current.raw.deletedAt ||
-              current.attention !== state.attention ||
-              current.completedAt !== state.completedAt)
+            !inProjectScope(environmentId, state.thread) ||
+            registry.get(environmentThreadShells.hiddenThreadKeysAtom).has(key)
           )
             return;
-          if (visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
-            present(environmentId, state, kind, m, allowBanner);
+          deferred.set(key, { state, kind });
+          void checkBanners();
+          return;
+        }
+        void getMessages().then((m) => {
+          if (watched.get(environmentId) !== entry) return;
+          const current = entry.previous.get(threadId);
+          if (current && visitedAtMs(current.thread) <= visitedAtMs(state.thread)) {
+            present(environmentId, state, kind, m, true);
           }
         });
       }),
@@ -669,7 +746,7 @@ export function startThreadNotifications(
     const stops: Array<() => void> = [];
     if (hasDesktopNotifications(nextMode)) {
       const unsubscribeBadgeClear = window.desktopBridge?.onNotificationBadgeClear(clearOnFocus);
-      window.addEventListener("focus", clearOnFocus);
+      if (!taskbar) window.addEventListener("focus", clearOnFocus);
       stops.push(() => {
         unsubscribeBadgeClear?.();
         window.removeEventListener("focus", clearOnFocus);
@@ -757,6 +834,7 @@ export function startThreadNotifications(
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();
     watched.clear();
+    deferred.clear();
     syncRequests();
     stopModeListeners();
     closeToasts(() => true);

@@ -2,6 +2,7 @@ import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { part, plural, T, useGT } from "gt-react";
 import { CheckIcon, FolderIcon, FolderPlusIcon, ListFilterIcon, SettingsIcon } from "lucide-react";
@@ -78,6 +79,11 @@ export interface SidebarProjectScopeMenuProps {
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly onSetProjectScopeKeys: (keys: readonly string[]) => void;
   readonly onToggleProjectScopeKey: (key: string) => void;
+  readonly onOpenProjectMenu: (
+    projectGroup: SidebarProjectSnapshot,
+    position: { x: number; y: number },
+    source: ContextMenuSource,
+  ) => void;
   readonly onOpenProjectSettings: (projectGroup: SidebarProjectSnapshot) => void;
   readonly onOpenAddProject: () => void;
 }
@@ -101,6 +107,7 @@ export function SidebarProjectScopeMenu({
   onSetProjectScopeKeys,
   onToggleProjectScopeKey,
   onOpenProjectSettings,
+  onOpenProjectMenu,
   onOpenAddProject,
 }: SidebarProjectScopeMenuProps) {
   const gt = useGT();
@@ -200,7 +207,14 @@ export function SidebarProjectScopeMenu({
     suppressNextScopeChangeRef.current = true;
     combobox.clearHighlight();
     dispatchMenu({ type: "project-settings-opened" });
-    onOpenProjectSettings(projectGroup);
+    if (event.type === "contextmenu" && "clientX" in event) {
+      onOpenProjectMenu(projectGroup, { x: event.clientX, y: event.clientY }, "mouse");
+    } else if ("key" in event) {
+      const bounds = event.currentTarget.getBoundingClientRect();
+      onOpenProjectMenu(projectGroup, { x: bounds.left, y: bounds.bottom }, "keyboard");
+    } else {
+      onOpenProjectSettings(projectGroup);
+    }
   };
 
   const commitKeySelection = (key: string) => {

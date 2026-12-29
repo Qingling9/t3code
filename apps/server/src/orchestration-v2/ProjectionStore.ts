@@ -93,6 +93,7 @@ import {
   canExpireQhSubagent,
   qhTemporaryArchiveAt,
 } from "./QhTemporaryThreads.ts";
+import { qhDisplayTitleText } from "./QhTemporaryTitle.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { unsentManualContinuationSource } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { truncatedCommandNotificationPrefix } from "@t3tools/shared/toolActivity";
@@ -1114,9 +1115,11 @@ export interface ProjectionStoreV2Shape {
   /** Titles of the given threads that exist, archived ones included. */
   readonly getThreadLinkMetadata: (
     threadIds: ReadonlyArray<ThreadId>,
+    options?: { readonly forDisplay: boolean },
   ) => Effect.Effect<Record<ThreadId, OrchestrationV2ThreadLinkMetadata>, ProjectionStoreV2Error>;
   readonly getThreadTitles: (
     threadIds: ReadonlyArray<ThreadId>,
+    options?: { readonly forDisplay: boolean },
   ) => Effect.Effect<Record<ThreadId, string>, ProjectionStoreV2Error>;
   readonly getThreadWorktreePaths: (options?: {
     readonly includeArchived?: boolean;
@@ -14956,35 +14959,40 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       }));
     }, Effect.mapError(shellSnapshotReadError));
 
+    // The mobile client's fallback for archived and omitted links has no thread shell.
+    // Only decorate outgoing labels here. The session importer needs the unmodified title.
     const getThreadLinkMetadata = Effect.fn("ProjectionStore.getThreadLinkMetadata")(function* (
       threadIds: ReadonlyArray<ThreadId>,
+      options?: { readonly forDisplay: boolean },
     ) {
       if (threadIds.length === 0) return {};
       const rows = yield* sql<{
         readonly thread_id: ThreadId;
         readonly title: string;
         readonly project_id: ProjectId;
+        readonly temporary: number;
       }>`
-        SELECT thread_id, title, project_id
+        SELECT thread_id, title, project_id,
+          ${options?.forDisplay ? sql`CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.qhTemporarySince') IS NOT NULL ELSE 0 END` : sql`0`} AS temporary
         FROM orchestration_v2_projection_threads
         WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
       `;
       return Object.fromEntries(
-        rows.map((row) => [row.thread_id, { title: row.title, projectId: row.project_id }]),
+        rows.map((row) => [
+          row.thread_id,
+          { title: qhDisplayTitleText(row.title, row.temporary === 1), projectId: row.project_id },
+        ]),
       );
     }, Effect.mapError(shellSnapshotReadError));
 
     const getThreadTitles = Effect.fn("ProjectionStore.getThreadTitles")(function* (
       threadIds: ReadonlyArray<ThreadId>,
+      options?: { readonly forDisplay: boolean },
     ) {
-      if (threadIds.length === 0) return {};
-      const rows = yield* sql<{ readonly thread_id: ThreadId; readonly title: string }>`
-        SELECT thread_id, title
-        FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND thread_id IN ${sql.in(threadIds)}
-      `;
-      return Object.fromEntries(rows.map((row) => [row.thread_id, row.title]));
-    }, Effect.mapError(shellSnapshotReadError));
+      const links: Record<ThreadId, OrchestrationV2ThreadLinkMetadata> =
+        yield* getThreadLinkMetadata(threadIds, options);
+      return Object.fromEntries(Object.entries(links).map(([id, link]) => [id, link.title]));
+    });
 
     const findGuestShareThreadId = Effect.fn("ProjectionStore.findGuestShareThreadId")(function* (
       shareId: GuestShareId,

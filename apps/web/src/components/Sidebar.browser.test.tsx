@@ -33,6 +33,7 @@ import { openCommandPalette } from "../commandPaletteBus";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
@@ -67,6 +68,7 @@ vi.mock("@t3tools/client-runtime/state/thread-sort", { spy: true });
 vi.mock("../state/entities", { spy: true });
 vi.mock("../state/environments", { spy: true });
 vi.mock("../hooks/useHandleNewThread", { spy: true });
+vi.mock("../hooks/useScratchProject", { spy: true });
 vi.mock("../hooks/useNowMinute", { spy: true });
 vi.mock("../hooks/useThreadRouteTarget", { spy: true });
 vi.mock("./sidebar/SidebarThreadRow", { spy: true });
@@ -110,51 +112,68 @@ function project(id: string): Project {
 
 describe("sidebar header new thread", () => {
   it.each([
-    { mode: "normal", count: 2, shift: false, picker: true },
-    { mode: "boring", count: 1, shift: false, picker: false },
-  ] as const)("$mode sidebar, $count projects, shift=$shift: picker=$picker", async (scenario) => {
-    using stack = new DisposableStack();
-    const previousSettings = getClientSettings();
-    stack.defer(() => __setClientSettingsForTests(previousSettings));
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      boringSidebarEnabled: scenario.mode === "boring",
-    });
-    const projects = [project("active"), project("idle")].slice(0, scenario.count);
-    const currentProjectRef = {
-      environmentId: projects[0]!.environmentId,
-      projectId: projects[0]!.id,
-    };
-    const startThread = vi.fn().mockResolvedValue(null);
-    vi.mocked(useProjects).mockReturnValue(projects);
-    vi.mocked(useHandleNewThread).mockReturnValue({
-      activeDraftThread: null,
-      activeThread: null,
-      defaultProjectRef: currentProjectRef,
-      defaultProjectFallbackReady: true,
-      handleNewThread: startThread,
-      routeDraftId: null,
-      routeThreadRef: null,
-    });
-    vi.mocked(openCommandPalette).mockClear();
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-      </SidebarProvider>,
-    );
+    { mode: "normal", count: 2, shift: false },
+    { mode: "boring", count: 1, shift: false },
+    { mode: "normal", count: 0, shift: false },
+    { mode: "boring", count: 2, shift: true },
+  ] as const)(
+    "$mode sidebar, $count projects, Shift-click keeps the project ($shift)",
+    async (scenario) => {
+      using stack = new DisposableStack();
+      const previousSettings = getClientSettings();
+      stack.defer(() => __setClientSettingsForTests(previousSettings));
+      __setClientSettingsForTests({
+        ...DEFAULT_CLIENT_SETTINGS,
+        boringSidebarEnabled: scenario.mode === "boring",
+      });
+      const projects = [project("active"), project("idle")].slice(0, scenario.count);
+      const currentProjectRef = projects[0]
+        ? {
+            environmentId: projects[0].environmentId,
+            projectId: projects[0].id,
+          }
+        : null;
+      const quick = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(useScratchProject).mockReturnValue({
+        scratchWorkspaceRootFor: () => null,
+        scratchEnvironmentId: () => null,
+        startScratchThread: vi.fn(),
+        openScratchProject: vi.fn(),
+        startQuickThread: quick,
+      });
+      stack.defer(() => vi.mocked(useScratchProject).mockRestore());
+      const startThread = vi.fn().mockResolvedValue(null);
+      vi.mocked(useProjects).mockReturnValue(projects);
+      vi.mocked(useHandleNewThread).mockReturnValue({
+        activeDraftThread: null,
+        activeThread: null,
+        defaultProjectRef: currentProjectRef,
+        defaultProjectFallbackReady: true,
+        handleNewThread: startThread,
+        routeDraftId: null,
+        routeThreadRef: null,
+      });
+      vi.mocked(openCommandPalette).mockClear();
+      await using screen = await render(
+        <SidebarProvider>
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </SidebarProvider>,
+      );
 
-    await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
-      modifiers: scenario.shift ? ["Shift"] : [],
-    });
+      await userEvent.click(screen.getByRole("button", { name: "New thread", exact: true }), {
+        modifiers: scenario.shift ? ["Shift"] : [],
+      });
 
-    if (scenario.picker) {
-      expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "new-thread-in" });
-      expect(startThread).not.toHaveBeenCalled();
-    } else {
       expect(openCommandPalette).not.toHaveBeenCalled();
-      expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
-    }
-  });
+      if (scenario.shift) {
+        expect(quick).not.toHaveBeenCalled();
+        expect(startThread).toHaveBeenCalledExactlyOnceWith(currentProjectRef);
+      } else {
+        expect(quick).toHaveBeenCalledTimes(1);
+        expect(startThread).not.toHaveBeenCalled();
+      }
+    },
+  );
 });
 
 it("moves temporary threads out of ordinary rows and starts the group collapsed", async () => {
@@ -195,6 +214,43 @@ it("moves temporary threads out of ordinary rows and starts the group collapsed"
   drafts.setDraftThreadContext(draftId, { qhTemporary: false });
   await expect.element(screen.getByText("Unsent temporary")).toBeInTheDocument();
   await expect.element(group).toHaveTextContent("Temporary threads1");
+});
+
+it("keeps agent-created conversations in a collapsed shelf beside the temporary shelf", async () => {
+  using stack = new DisposableStack();
+  const local = project("web");
+  const auto = threadShell(local.id, 2);
+  const remote = {
+    ...threadShell(local.id, 3),
+    environmentId: EnvironmentId.make("peer"),
+    delegatedFrom: { environmentId: local.environmentId, threadId: auto.id, title: auto.title },
+  };
+  vi.mocked(useProjects).mockReturnValue([local]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([
+    { ...threadShell(local.id, 0), qhTemporarySince: "2026-12-28T05:00:00.000Z" },
+    threadShell(local.id, 1),
+    { ...auto, source: { ...auto.source, createdBy: "agent", creationSource: "mcp" } },
+    remote,
+  ]);
+  stack.defer(() => vi.mocked(useProjects).mockRestore());
+  stack.defer(() => vi.mocked(useQuietThreadShells).mockRestore());
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const group = screen.getByRole("button", { name: /Automatically created/ });
+  await expect.element(group).toHaveAttribute("aria-expanded", "false");
+  await expect.element(group).toHaveTextContent("Automatically created2");
+  await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Thread 3")).not.toBeInTheDocument();
+  await group.click();
+  await expect.element(screen.getByText("Thread 2")).toBeVisible();
+  await expect.element(screen.getByText("Thread 3")).toBeVisible();
+  await expect.element(screen.getByText("Thread 0")).not.toBeInTheDocument();
+  await group.click();
+  await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
 });
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {

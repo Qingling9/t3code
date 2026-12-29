@@ -1,3 +1,4 @@
+import { EMPTY_THREAD_HISTORY_META } from "@t3tools/client-runtime/state/threads";
 import { AudioPreview } from "../files/AudioPreview";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
@@ -29,6 +30,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -36,7 +38,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import "~/index.css";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { environmentThreadDetails } from "../../state/threads";
+import { environmentThreadDetails, threadEnvironment } from "../../state/threads";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";
 import { observeResize } from "~/lib/observeResize";
 import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
@@ -2243,6 +2245,182 @@ describe("MessagesTimeline attachments", () => {
       expect(dialog.element().textContent).toContain("-const retries = 1;\n+const retries = 3;"),
     );
   });
+});
+
+it("labels the true start only once the conversation overview has older history", async () => {
+  setup();
+  const host = document.createElement("div");
+  document.body.append(host);
+  onTestFinished(() => host.remove());
+  const onNavigate = vi.fn();
+  const base = baseProps();
+  const entries = ["起初的需求", "做原型", "检查布局", "检查布局", "开始验证"].flatMap(
+    (text, index) => {
+      const runId = RunId.make("run-" + index);
+      return [
+        message(text, { runId }, "user-" + index),
+        work("tool-" + index, { runId, label: "运行脚本", tone: "tool" }),
+        work("test-" + index, { runId, label: "读取文件", tone: "tool" }),
+        message("已处理 " + text, { role: "assistant", runId }, "answer-" + index),
+      ];
+    },
+  );
+  const timeline = (partial: boolean) => (
+    <MessagesTimeline
+      {...base}
+      timelineEntries={partial ? entries.slice(12) : entries}
+      evolution={{
+        host,
+        loading: false,
+        thread: null,
+        onNavigate,
+        runs: [],
+        history: { ...EMPTY_THREAD_HISTORY_META, hasMoreHistory: partial },
+      }}
+    />
+  );
+  await using screen = await renderElement(timeline(true));
+  await click(host.querySelector("button")!);
+  expect(host.textContent).toContain("部分记录尚未加载");
+  expect(host.querySelector("ol")?.textContent).not.toContain("开头");
+  await screen.rerender(timeline(false));
+  const list = host.querySelector("ol")!;
+  expect(list.textContent).toMatch(/开头.*起初的需求.*中段.*检查布局.*最近.*开始验证/);
+  expect(list.textContent).toContain("已处理 检查布局");
+  expect(list.textContent).not.toContain("做原型");
+  const timelineList = base.listRef.current!;
+  using scroll = vi.spyOn(timelineList, "scrollToIndex");
+  await click(list.querySelectorAll("button")[1]!);
+  const position = scroll.mock.calls.at(-1)![0].index;
+  expect(timelineList.getState().data[position]).toMatchObject({ message: { id: "user-2" } });
+  expect(onNavigate).toHaveBeenCalledOnce();
+  await click(
+    [...host.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("展开已加载"),
+    )!,
+  );
+  expect(list.textContent).toContain("做原型");
+  expect(list.querySelectorAll("li")).toHaveLength(5);
+  expect(list.textContent).not.toContain("运行脚本");
+  await click(list.querySelectorAll("button")[3]!);
+  expect(timelineList.getState().data[scroll.mock.calls.at(-1)![0].index]).toMatchObject({
+    message: { id: "user-3" },
+  });
+});
+
+it("requests the opening and middle of a long conversation on its own host and cancels a jump on switch", async () => {
+  setup();
+  const host = document.createElement("div");
+  document.body.append(host);
+  onTestFinished(() => host.remove());
+  const base = baseProps();
+  const threadId = ThreadId.make("same-id");
+  const laptop = EnvironmentId.make("laptop");
+  const runs = Array.from({ length: 101 }, (_, index) => ({
+    id: RunId.make("run-" + index),
+    userMessageId: MessageId.make("user-" + index),
+    status: "completed" as const,
+  }));
+  using load = vi
+    .spyOn(threadEnvironment.loadEarlierHistory, "run")
+    .mockReturnValue(Effect.succeed({ _tag: "loaded" as const }));
+  const times = {
+    startedAt: DateTime.makeUnsafe(CREATED_AT),
+    updatedAt: DateTime.makeUnsafe(CREATED_AT),
+  };
+  const question = (index: number) =>
+    v2Item("user_message", {
+      ...times,
+      id: "user-" + index,
+      messageId: runs[index]!.userMessageId,
+      runId: runs[index]!.id,
+      ordinal: index * 2 + 1,
+      text: "问题 " + index,
+      inputIntent: "turn_start",
+      createdBy: "user",
+    });
+  const answer = (index: number) =>
+    v2Item("assistant_message", {
+      ...times,
+      id: "assistant-" + index,
+      messageId: "assistant-" + index,
+      runId: runs[index]!.id,
+      ordinal: index * 2 + 2,
+      text: "回答 " + index,
+      streaming: false,
+    });
+  // Two holes: an answer at the start of the second page belongs to a missing question.
+  const pages = [
+    question(0),
+    answer(0),
+    answer(49),
+    question(50),
+    question(98),
+    question(99),
+    question(100),
+  ];
+  const gaps = [
+    { seamItemId: "assistant-49", afterOrdinal: 2, ordinal: 100, cursor: "a" },
+    { seamItemId: "user-98", afterOrdinal: 101, ordinal: 197, cursor: "b" },
+  ];
+  const timeline = (environmentId: EnvironmentId, partial: boolean, empty = false) => (
+    <MessagesTimeline
+      {...base}
+      routeThreadKey={environmentId + ":" + threadId}
+      activeThreadEnvironmentId={environmentId}
+      timelineEntries={
+        empty
+          ? []
+          : deriveTimelineEntriesFromVisibleTurnItems({
+              visibleTurnItems: partial ? [question(100)] : pages,
+              optimisticMessages: [],
+            })
+      }
+      evolution={{
+        host,
+        loading: false,
+        thread: { environmentId, threadId },
+        onNavigate: () => {},
+        runs,
+        history: {
+          ...EMPTY_THREAD_HISTORY_META,
+          hasMoreHistory: partial,
+          gaps: partial || empty ? [] : gaps,
+        },
+      }}
+    />
+  );
+  await using screen = await renderElement(timeline(laptop, true));
+  expect(load).not.toHaveBeenCalled();
+  await click(host.querySelector("button")!);
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  expect(load.mock.calls.map((call) => call[1])).toEqual([
+    { environmentId: laptop, input: { threadId, throughStart: true } },
+    {
+      environmentId: laptop,
+      input: { threadId, runId: "run-50", throughEntryId: "user-50", detach: true },
+    },
+  ]);
+  await screen.rerender(timeline(laptop, false));
+  expect(host.textContent).toMatch(/开头.*问题 0.*回答 0.*中段.*问题 50.*最近.*问题 100/);
+  expect(host.textContent).not.toContain("回答 49");
+  expect(host.textContent).not.toContain("问题 98");
+  expect(host.textContent).toContain("部分记录尚未加载");
+  await click(host.querySelector("button")!);
+  const stopped = Promise.withResolvers<void>();
+  load.mockReturnValueOnce(
+    Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => stopped.resolve()))),
+  );
+  await screen.rerender(timeline(laptop, true));
+  await click(host.querySelector("button")!);
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(3));
+  await screen.rerender(timeline(ENVIRONMENT_ID, false, true));
+  await stopped.promise;
+  expect(host.querySelector("ol")).toBeNull();
+  await click(host.querySelector("button")!);
+  expect(host.textContent).toContain("暂无可显示的提问");
+  expect(host.textContent).not.toContain("问题 100");
+  expect(load).toHaveBeenCalledTimes(3);
 });
 
 describe("MessagesTimeline thread find", () => {

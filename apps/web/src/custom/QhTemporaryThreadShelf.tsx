@@ -8,7 +8,13 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
-import { ArchiveRestoreIcon, ChevronRightIcon, LoaderCircleIcon, TimerIcon } from "lucide-react";
+import {
+  ArchiveRestoreIcon,
+  BotIcon,
+  ChevronRightIcon,
+  LoaderCircleIcon,
+  TimerIcon,
+} from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { ThreadRequestBadge, threadRequestLabel } from "../components/ThreadRequestBadge";
@@ -30,6 +36,7 @@ interface Props {
   readonly visible: boolean;
   readonly drafts: { readonly count: number; readonly content: ReactNode } | null;
   readonly active: readonly EnvironmentThreadShell[];
+  readonly automatic: readonly EnvironmentThreadShell[];
   readonly environmentIds: readonly EnvironmentId[];
   readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
   readonly projectNames: ReadonlyMap<string, string>;
@@ -47,9 +54,6 @@ interface Props {
 }
 
 export function QhTemporaryThreadShelf(props: Props) {
-  const gt = useGT();
-  const [expanded, setExpanded] = useState(false);
-  const [restoring, setRestoring] = useState<string | null>(null);
   const configs = useAtomValue(environmentServerConfigsAtom);
   const capable = props.environmentIds
     .filter((id) => configs.get(id)?.qhTemporaryThreads === true)
@@ -60,8 +64,40 @@ export function QhTemporaryThreadShelf(props: Props) {
   const archive = useArchivedThreadSnapshots([...readable]);
   const rows = temporaryRows(props.active, archive.snapshots, readable, props.projectScope);
   if (!props.visible) return null;
+  if (rows.length + (props.drafts?.count ?? 0) + props.automatic.length === 0) {
+    return props.children ?? null;
+  }
+  return (
+    <>
+      <ThreadShelf {...props} rows={rows} operable={operable} kind="temporary" />
+      <ThreadShelf
+        {...props}
+        rows={props.automatic}
+        operable={operable}
+        kind="automatic"
+        drafts={null}
+      />
+    </>
+  );
+}
+
+function ThreadShelf({
+  rows,
+  operable,
+  kind,
+  ...props
+}: Props & {
+  rows: readonly EnvironmentThreadShell[];
+  operable: ReadonlySet<EnvironmentId>;
+  kind: "automatic" | "temporary";
+}) {
+  const gt = useGT();
+  const [expanded, setExpanded] = useState(false);
+  const [restoring, setRestoring] = useState<string | null>(null);
   const count = rows.length + (props.drafts?.count ?? 0);
-  if (count === 0) return props.children ?? null;
+  if (count === 0) return null;
+  const automatic = kind === "automatic";
+  const Icon = automatic ? BotIcon : TimerIcon;
   const pending = new Map<NonNullable<ReturnType<typeof resolveThreadRequest>>, number>();
   let working = 0;
   for (const thread of rows) {
@@ -86,7 +122,11 @@ export function QhTemporaryThreadShelf(props: Props) {
   };
   const workingLabel = gt({ context: "thread status" })`Working`;
   return (
-    <div className="mb-1 min-w-0" data-qh-temporary-threads="">
+    <div
+      className="mb-1 min-w-0"
+      data-qh-temporary-threads={automatic ? undefined : ""}
+      data-qh-automatic-threads={automatic ? "" : undefined}
+    >
       <button
         type="button"
         aria-expanded={expanded}
@@ -97,8 +137,10 @@ export function QhTemporaryThreadShelf(props: Props) {
           aria-hidden
           className={cn("size-3 shrink-0 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
         />
-        <TimerIcon aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">{gt`Temporary threads`}</span>
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+        <span className="truncate">
+          {automatic ? gt`Automatically created` : gt`Temporary threads`}
+        </span>
         <span className="tabular-nums">{count}</span>
         <span className="ms-auto" />
         {working > 0 && (
@@ -130,6 +172,9 @@ export function QhTemporaryThreadShelf(props: Props) {
             const project = props.projectNames.get(`${thread.environmentId}:${thread.projectId}`);
             const device =
               props.environmentLabels.get(thread.environmentId) ?? thread.environmentId;
+            const from = thread.delegatedFrom?.environmentId;
+            const origin =
+              from && from !== thread.environmentId ? props.environmentLabels.get(from) : null;
             const label = archived ? gt`Restore and open` : thread.title;
             return (
               <li
@@ -175,7 +220,7 @@ export function QhTemporaryThreadShelf(props: Props) {
                       <span className="shrink-0 text-warning-foreground">{gt`Archived`} ·</span>
                     )}
                     <span className="truncate">
-                      {device}
+                      {origin ? `${origin} → ${device}` : device}
                       {project ? ` · ${project}` : null}
                     </span>
                   </span>

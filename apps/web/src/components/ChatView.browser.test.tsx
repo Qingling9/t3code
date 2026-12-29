@@ -125,9 +125,183 @@ function acceptAttachmentUploads(): Disposable {
 // One input event, where typing a key at a time takes seconds on a loaded CI runner.
 const insertText = (text: string) => cdp().send("Input.insertText", { text });
 
-/** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
 class LaunchRefused extends Schema.TaggedError<LaunchRefused>()("LaunchRefused", {}) {}
 
+it("quick-create opens a separate, reversible, temporary no-project draft with the current GPT's low + Fast", async () => {
+  const scratch = ProjectId.make("qh-scratch");
+  const existing = threadWithHistory("normal-task", 3);
+  const choices = (id: string, options: string[]) => ({
+    type: "select",
+    id,
+    label: id,
+    options: options.map((value) => ({ id: value, label: value })),
+  });
+  using _environment = installFakeEnvironment([existing], {
+    qhTemporaryThreads: true,
+    scratchWorkspaceRoot: "/workspace/scratch",
+    extraProjects: [{ id: scratch, title: "scratch" }],
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        models: [
+          ...CODEX_PROVIDER.models,
+          {
+            slug: "gpt-6.3-astra",
+            name: "6.3 Astra",
+            isCustom: false,
+            capabilities: {
+              optionDescriptors: [
+                choices("reasoningEffort", [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max",
+                  "ultra",
+                  "persistent",
+                ]),
+                choices("serviceTier", ["default", "priority"]),
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  using _scratch = answerRpc(WS_METHODS.projectsEnsureScratch, () =>
+    Effect.succeed({ projectId: scratch }),
+  );
+  await page.viewport(1440, 960);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${existing.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await expect.element(page.getByText("Answer 2 for normal-task.")).toBeVisible();
+  const newChat = page.getByRole("button", { name: "New thread", exact: true });
+  await newChat.click();
+  const current = () => app.router.state.location.pathname;
+  await vi.waitFor(() => expect(current()).toMatch(/^\/draft\//));
+  const id = DraftId.make(decodeURIComponent(current().split("/").pop()!));
+  const drafts = () => useComposerDraftStore.getState();
+  const session = () => drafts().getDraftSession(id);
+  expect(session()).toMatchObject({ projectId: scratch, qhTemporary: true });
+  await expect.element(editor).toBeVisible();
+  const temporary = () => document.querySelector("div[data-qh-temporary=true]");
+  await vi.waitFor(() => expect(temporary()).not.toBeNull());
+  const toggle = () =>
+    document.querySelector<HTMLButtonElement>(
+      "form[data-chat-composer-form] button[data-qh-temporary]",
+    )!;
+  await vi.waitFor(() => expect(toggle()?.getAttribute("aria-pressed")).toBe("true"));
+  const selection = () =>
+    Object.values(drafts().getComposerDraft(id)?.modelSelectionByProvider ?? {}).find(
+      (entry) => entry?.model === "gpt-6.3-astra",
+    );
+  expect(selection()?.options).toEqual(
+    expect.arrayContaining([
+      { id: "reasoningEffort", value: "low" },
+      { id: "serviceTier", value: "priority" },
+    ]),
+  );
+  await editor.click();
+  await insertText("Preserve this draft");
+  await expect.element(editor).toHaveTextContent("Preserve this draft");
+  await userEvent.click(toggle());
+  await vi.waitFor(() => expect(temporary()).toBeNull());
+  expect(session()?.qhTemporary).not.toBe(true);
+  await expect.element(editor).toHaveTextContent("Preserve this draft");
+  await userEvent.click(toggle());
+  await vi.waitFor(() => expect(temporary()).not.toBeNull());
+  await expect.element(editor).toHaveTextContent("Preserve this draft");
+  await editor.click();
+  await userEvent.keyboard("{Control>}n{/Control}");
+  await vi.waitFor(() => expect(current()).not.toContain(id));
+  expect(current()).toMatch(/^\/draft\//);
+  const other = DraftId.make(decodeURIComponent(current().split("/").pop()!));
+  expect(drafts().getDraftSession(other)).toMatchObject({ projectId: scratch, qhTemporary: true });
+  expect(drafts().getComposerDraft(id)?.prompt).toBe("Preserve this draft");
+  await expect.element(editor).not.toHaveTextContent("Preserve this draft");
+  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
+    ORCHESTRATION_V2_WS_METHODS.launchThread,
+    Effect.fail(new LaunchRefused()),
+  );
+  await editor.click();
+  await insertText("Verify the new thread");
+  await userEvent.keyboard("{Enter}");
+  try {
+    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
+    expect(launch.calls[0]).toMatchObject({
+      projectId: scratch,
+      qhTemporary: true,
+      modelSelection: {
+        model: "gpt-6.3-astra",
+        options: expect.arrayContaining([
+          { id: "reasoningEffort", value: "low" },
+          { id: "serviceTier", value: "priority" },
+        ]),
+      },
+    });
+  } finally {
+    launch.release();
+  }
+});
+
+it("shows the evolution and workspace, keeping the details card closed until explicitly opened", async () => {
+  const normal = {
+    ...threadWithHistory("progress", 5),
+    title: "【临时】Thread progress",
+    temporary: true,
+  };
+  using _environment = installFakeEnvironment([normal], { qhTemporaryThreads: true });
+  using _folders = answerRpc(WS_METHODS.projectsListEntries, () =>
+    Effect.succeed({
+      entries: [
+        { path: "docs", kind: "directory" },
+        { path: "docs/notes.md", kind: "file" },
+        { path: "项目.md", kind: "file" },
+      ],
+      truncated: false,
+    }),
+  );
+  await page.viewport(1520, 960);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${normal.id}`);
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+  await expect.element(page.getByText("Answer 4 for progress.")).toBeVisible();
+  const details = page.getByLabelText("Toggle thread details panel").first();
+  await expect.element(details).toHaveAttribute("aria-pressed", "false");
+  await details.click();
+  await expect.element(details).toHaveAttribute("aria-pressed", "true");
+  await details.click();
+  await expect.element(details).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "项目对话与 Agent 层级图" }).first().click();
+  const evolution = page.getByRole("button", { name: "当前对话演变" });
+  await expect.element(evolution).toHaveAttribute("aria-expanded", "false");
+  await evolution.click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-qh-evolution]")?.textContent).toContain(
+      "progress: question 4",
+    ),
+  );
+  for (const i of [0, 2])
+    expect(document.querySelector("[data-qh-evolution]")?.textContent).toContain(
+      "progress: question " + i,
+    );
+  await page.getByLabelText("关闭层级图侧栏").first().click();
+  await page.getByLabelText("文件夹路径与层级").first().click();
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-qh-file-path]")?.textContent).toContain(
+      "/workspace/render",
+    ),
+  );
+  const entry = () =>
+    Array.from(document.querySelectorAll("*")).find((host) =>
+      host.shadowRoot?.querySelector('[data-item-path="项目.md"]'),
+    );
+  await vi.waitFor(() => expect(entry()).toBeDefined());
+  expect(document.querySelector("div[data-qh-temporary=true]")?.contains(entry()!)).toBe(true);
+  expect(app.router.state.location.pathname).toContain(normal.id);
+});
+
+/** Holds every call to `method` until `release`, then ends it with `end`, until disposed. */
 function holdRpc<Input>(method: string, end: Effect.Effect<never, Error>) {
   let release = () => {};
   const held = new Promise<void>((resolve) => {

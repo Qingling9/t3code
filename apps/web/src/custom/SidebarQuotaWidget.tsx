@@ -354,7 +354,8 @@ function ResetCreditDots({
 
 const GRID_STYLE = {
   display: "grid",
-  gridTemplateColumns: "minmax(58px, 1fr) 28px 34px minmax(52px, auto)",
+  gridColumn: "1 / -1",
+  gridTemplateColumns: "subgrid",
   alignItems: "center",
   gap: 5,
   textAlign: "center",
@@ -390,7 +391,9 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
       className="w-full min-w-0 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
       style={{
         display: "grid",
-        gap: 6,
+        gridTemplateColumns: "minmax(0, 1fr) 28px 34px max-content max-content",
+        columnGap: 5,
+        rowGap: 6,
         fontSize: 11.5,
         lineHeight: "15px",
         overflowY: "auto",
@@ -463,7 +466,10 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
                 </>
               )}
 
-              <div className="flex items-center justify-end gap-1 whitespace-nowrap">
+              <div
+                className="flex items-center justify-end whitespace-nowrap"
+                data-qh-weekly-countdown=""
+              >
                 <Tooltip>
                   <TooltipTrigger
                     render={<button type="button" />}
@@ -476,6 +482,8 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
                   </TooltipTrigger>
                   <TooltipPopup>{resetTip}</TooltipPopup>
                 </Tooltip>
+              </div>
+              <div className="flex items-center justify-start">
                 <ResetCreditDots row={row} onOpenUsageLimits={openUsageLimits} />
               </div>
             </div>
@@ -485,6 +493,7 @@ export const SidebarQuotaWidget = memo(function SidebarQuotaWidget() {
         <button
           type="button"
           onClick={openUsageLimits}
+          style={{ gridColumn: "1 / -1" }}
           className="cursor-pointer truncate text-left text-2xs opacity-70 hover:opacity-100"
         >
           {quotaCopy.viewLimits}

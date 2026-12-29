@@ -330,6 +330,40 @@ describe.each([
 });
 
 describe("useNewThreadHandler", () => {
+  it("creates a separate temporary draft and leaves the open scratch draft and sticky model alone", async () => {
+    testState.reset({
+      draftId: "draft-open",
+      threadId: "thread-open",
+      promotedTo: null,
+      environmentId: "environment-ssh",
+    });
+    testState.openEmptyDraft("draft-open");
+    testState.pickModelInDraft();
+    const selection = {
+      instanceId: "codex" as never,
+      model: "gpt-6.3-astra",
+      options: [{ id: "reasoningEffort", value: "low" }],
+    };
+    const opened = await useNewThreadHandler()(
+      { environmentId: "environment-ssh", projectId: "project-remote" } as never,
+      { envMode: "local", quickThread: { selection } },
+    );
+    expect(opened?.draftId).toBe("draft-delayed");
+    expect(testState.draftStore.setLogicalProjectDraftThreadId.mock.lastCall?.[0]).not.toBe(
+      "remote-project",
+    );
+    expect(testState.draftStore.applyStickyState).not.toHaveBeenCalled();
+    expect(testState.draftStore.setModelSelection).toHaveBeenCalledExactlyOnceWith(
+      "draft-delayed",
+      selection,
+      { replaceOptions: true, explicit: true },
+    );
+    expect(testState.draftStore.setDraftThreadContext).toHaveBeenCalledExactlyOnceWith(
+      "draft-delayed",
+      { qhTemporary: true },
+    );
+  });
+
   it("leaves a draft with a preparing screenshot on its original machine", async () => {
     const draftId = "draft-image";
     testState.reset({

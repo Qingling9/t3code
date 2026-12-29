@@ -1,3 +1,5 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { quickThreadModelSelection } from "@t3tools/client-runtime/model-traits";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -19,6 +21,10 @@ import {
   useEnvironments,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
+import { isProviderInstancePickerReady, providerInstanceEntriesFor } from "../providerInstances";
+import { serverEnvironment } from "../state/server";
+import { readEnvironmentScope } from "../state/session";
+import { getClientSettings } from "./useSettings";
 import { projectEnvironment } from "~/state/projects";
 import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 
@@ -89,7 +95,88 @@ export function createScratchProjectActions(input: {
     }
   };
 
-  return { scratchWorkspaceRootFor, scratchEnvironmentId, openScratchProject, startScratchThread };
+  const startQuickThread = async () => {
+    const environmentId = input.primaryEnvironmentId() ?? scratchEnvironmentId(null);
+    const m = await getMessages();
+    const unavailable = (description: string) => {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: m(msg("Could not start without a project")),
+          description,
+        }),
+      );
+    };
+    if (!environmentId || scratchWorkspaceRootFor(environmentId) === null) {
+      unavailable(m(msg("No machine available")));
+      return;
+    }
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      unavailable(m(msg("This connection cannot change threads.")));
+      return;
+    }
+    const config = serverEnvironment.configValueAtom(environmentId);
+    if (!input.registry.get(config)?.qhTemporaryThreads) {
+      unavailable(m(msg("This environment does not support temporary threads.")));
+      return;
+    }
+    const project = await openScratchProject(environmentId);
+    if (!project) return;
+    // Scratch creation may have waited for a reconnect. Read the current, environment-scoped
+    // catalog rather than the initial provider list stored in the connection config.
+    const current = input.registry.get(config);
+    if (
+      !current?.qhTemporaryThreads ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      unavailable(m(msg("This connection cannot change threads.")));
+      return;
+    }
+    const providers =
+      input.registry.get(serverEnvironment.providersValueAtom(environmentId)) ?? current.providers;
+    const preferences =
+      current.settings.providerModelPreferences ?? getClientSettings().providerModelPreferences;
+    const available = providerInstanceEntriesFor(providers, current.settings, project.id)
+      .filter(
+        (entry) =>
+          isProviderInstancePickerReady(entry) &&
+          entry.installed &&
+          entry.snapshot.enabled &&
+          entry.snapshot.auth.status !== "unauthenticated",
+      )
+      .map((entry) => {
+        const hidden = preferences[entry.instanceId]?.hiddenModels;
+        return hidden?.length
+          ? {
+              ...entry.snapshot,
+              models: entry.models.filter((model) => !hidden.includes(model.slug)),
+            }
+          : entry.snapshot;
+      });
+    const selection = quickThreadModelSelection(available, Date.now());
+    const opened = await input
+      .handleNewThread(scopeProjectRef(environmentId, project.id), {
+        envMode: "local",
+        quickThread: { selection },
+      })
+      .catch((error: unknown) => reportScratchFailure(error));
+    if (opened && !selection) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "warning",
+          title: m(msg("No GPT model is available. Check the model before sending.")),
+        }),
+      );
+    }
+  };
+
+  return {
+    scratchWorkspaceRootFor,
+    scratchEnvironmentId,
+    openScratchProject,
+    startScratchThread,
+    startQuickThread,
+  };
 }
 
 export function useScratchProject() {

@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
+import { useQhProjectGuides } from "../custom/QhProjectGuides";
 import { QhTemporaryThreadShelf } from "../custom/QhTemporaryThreadShelf";
 import { splitTemporaryThreads } from "../custom/qhTemporaryThreadList";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -145,6 +146,7 @@ import {
   useMarkThreadVisited,
   useThreadActions,
 } from "../hooks/useThreadActions";
+import { useScratchProject } from "../hooks/useScratchProject";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
@@ -226,8 +228,6 @@ import {
   resolveSidebarDropTarget,
   resolveSidebarDropVerb,
   resolveSidebarReorderableThreadKeys,
-  shouldCreateNewThreadInCurrentProject,
-  resolveScopedNewThreadProjectRef,
   shouldNavigateAfterThreadPark,
   sidebarListItemId,
   sidebarThreadKeyAtY,
@@ -616,7 +616,7 @@ function useSidebarThreads(input: {
   });
 
   // Placement changes only. Search, visibility, and the shared inbox keep every eligible thread.
-  const partition = splitTemporaryThreads(fullPartition);
+  const partition = splitTemporaryThreads(fullPartition, threads, scopedProjectKeys);
   const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
     partition;
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
@@ -1114,6 +1114,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const groupTintEnabled = useClientSettings((settings) => settings.sidebarThreadGroupTint);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
+  const { startQuickThread } = useScratchProject();
   // Row callbacks capture only the handler; the rest of the context changes with the route.
   const { handleNewThread } = newThreadContext;
   const primaryEnvironmentId = usePrimaryEnvironmentId();
@@ -1433,6 +1434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     const target = entry?.targetProject ?? group;
     void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
   });
+  const guides = useQhProjectGuides();
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -1446,6 +1448,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
+              { id: "qh-project-guide", label: gt`View 项目.md` },
+              ...(guides.canOpenGlobalAgents
+                ? [{ id: "qh-global-guidance", label: gt`Edit global AGENTS.md on this computer` }]
+                : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1465,6 +1471,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "new-thread":
             startThreadInProjectFolder(group);
             return;
+          case "qh-project-guide":
+            guides.openProjectGuides(group.memberProjects.length ? group.memberProjects : [group]);
+            return;
+          case "qh-global-guidance":
+            void guides.openGlobalAgents();
+            return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
             return;
@@ -1483,6 +1495,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const {
     pinnedThreads,
     temporaryThreads,
+    automaticThreads,
     draggableThreadKeys,
     activeThreads,
     workingThreads,
@@ -3743,49 +3756,24 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       )
     : null;
 
-  const viewed = newThreadContext.activeThread ?? newThreadContext.activeDraftThread;
   const hasEnvironmentFilter = excludedEnvironmentIds.size > 0;
-  const canReuseCurrentProject = shouldCreateNewThreadInCurrentProject(
-    hasEnvironmentFilter,
-    scopeGroups.length,
-    projectGroups.length,
-  );
   const handleNewThreadClick = (event?: ReactMouseEvent) => {
-    const scopedProjectRef = resolveScopedNewThreadProjectRef({
-      shiftKey: event?.shiftKey ?? false,
-      scopedProjectGroups:
-        hasEnvironmentFilter && scopeGroups.length === 1
-          ? scopeGroups
-          : boringSidebarEnabled
-            ? []
-            : scopedProjectGroups,
-      viewed,
-    });
-    if (scopedProjectRef) {
-      if (isMobile) setOpenMobile(false);
-      void handleNewThread(readNewThreadProjectRef(scopedProjectRef));
-      return;
-    }
-    if (event?.shiftKey || canReuseCurrentProject) {
-      if (isMobile) setOpenMobile(false);
-      // With no current or open project, such as when every project is archived, pick one.
-      void startNewThreadFromContext({
-        activeDraftThread: newThreadContext.activeDraftThread,
-        activeThread: newThreadContext.activeThread ?? undefined,
-        defaultProjectRef: newThreadContext.defaultProjectRef,
-        handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
-      }).then((started) => {
-        if (!started) openCommandPalette({ open: "new-thread-in" });
-      });
-      return;
-    }
     if (isMobile) setOpenMobile(false);
-    openCommandPalette({ open: "new-thread-in" });
+    if (!event?.shiftKey) {
+      void startQuickThread();
+      return;
+    }
+    void startNewThreadFromContext({
+      activeDraftThread: newThreadContext.activeDraftThread,
+      activeThread: newThreadContext.activeThread ?? undefined,
+      defaultProjectRef: newThreadContext.defaultProjectRef,
+      handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
+    }).then((started) => {
+      if (!started) openCommandPalette({ open: "new-thread-in" });
+    });
   };
 
-  const newThreadShortcutLabel =
-    shortcutLabelForCommand(keybindings, "chat.new") ??
-    (canReuseCurrentProject ? shortcutLabelForCommand(keybindings, "chat.newLocal") : undefined);
+  const newThreadShortcutLabel = shortcutLabelForCommand(keybindings, "chat.new");
   const newThreadInProjectShortcutLabel = shortcutLabelForCommand(keybindings, "chat.newLocal");
   const draftBlock = (temporary: boolean) => (
     <SidebarDraftBlock
@@ -3852,14 +3840,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onSetProjectScopeKeys={setProjectScopeKeys}
                   onToggleProjectScopeKey={toggleProjectScopeKey}
                   onOpenProjectSettings={openProjectSettings}
+                  onOpenProjectMenu={handleProjectFolderContextMenu}
                   onOpenAddProject={openAddProjectCommandPalette}
                 />
               }
               onNewThread={handleNewThreadClick}
-              newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}
               newThreadInProjectShortcutLabel={newThreadInProjectShortcutLabel}
-              showNewThreadInProjectHint={!canReuseCurrentProject}
+              showNewThreadInProjectHint={projects.length > 0}
               searchInputRef={threadSearchInputRef}
               searchQuery={threadSearchQuery}
               onSearchQueryChange={changeThreadSearch}
@@ -3982,6 +3970,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <QhTemporaryThreadShelf
             visible={showThreadList}
             active={temporaryThreads}
+            automatic={automaticThreads}
             drafts={
               temporaryDraftIds.length > 0
                 ? { count: temporaryDraftIds.length, content: draftBlock(true) }
@@ -3991,7 +3980,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             environmentLabels={environmentLabelById}
             projectNames={projectDisplayNameByKey}
             projectScope={scopedProjectKeys}
-            routeKey={routeRowThreadKey}
+            routeKey={routeThreadRef ? scopedThreadKey(routeThreadRef) : null}
             onOpen={navigateToThread}
             onRestore={unarchiveThread}
             onMenu={handleThreadContextMenu}
@@ -4533,6 +4522,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         </SidebarGroup>
       </SidebarContent>
       <SidebarChromeFooter isElectron={isElectron} />
+      {guides.dialog}
     </SidebarFolderDrop>
   );
 }

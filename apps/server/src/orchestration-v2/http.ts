@@ -38,6 +38,7 @@ import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import {
   loadShellUnlessResumable,
+  presentSnapshotTitles,
   loadSubscriberShellSnapshot,
   projectIdentitiesDigest,
 } from "./ShellStream.ts";
@@ -112,7 +113,7 @@ export const layer = HttpApiBuilder.group(
         });
         const projects = yield* enrichProjectShells(snapshot.projects);
         return {
-          ...snapshot,
+          ...presentSnapshotTitles(snapshot),
           eventLogId: applicationEvents.eventLogId,
           projects,
           projectIdentities: projectIdentitiesDigest(projects),

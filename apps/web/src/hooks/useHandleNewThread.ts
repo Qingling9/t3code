@@ -5,6 +5,7 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
@@ -112,6 +113,8 @@ export function createNewThreadHandler(router: AnyRouter) {
       envMode?: DraftThreadEnvMode;
       startFromOrigin?: boolean;
       replace?: boolean;
+      /** A dedicated, fresh, temporary scratch draft. Never borrow an existing draft's settings. */
+      quickThread?: { readonly selection: ModelSelection | null };
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
       /**
@@ -270,15 +273,22 @@ export function createNewThreadHandler(router: AnyRouter) {
       };
       return { envMode, applyProjectFile };
     };
-    const logicalProjectKey = project
-      ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
-      : scopedProjectKey(projectRef);
+    const quick = options?.quickThread;
+    // Scratch also has a regular draft. Sharing its slot would evict its empty session and
+    // let the next ordinary "without a project" action reopen a temporary draft.
+    const logicalProjectKey = quick
+      ? `qh-quick/${encodeURIComponent(scopedProjectKey(projectRef))}`
+      : project
+        ? deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings)
+        : scopedProjectKey(projectRef);
     const hasBranchOption = options?.branch !== undefined;
     const hasWorktreePathOption = options?.worktreePath !== undefined;
     const hasEnvModeOption = options?.envMode !== undefined;
     const hasStartFromOriginOption = options?.startFromOrigin !== undefined;
     const group = options?.group;
-    const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
+    const storedDraftThread = quick
+      ? null
+      : getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
     const storedDraftThreadRef = storedDraftThread
       ? scopeThreadRef(storedDraftThread.environmentId, storedDraftThread.threadId)
       : null;
@@ -381,6 +391,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     }
 
     if (
+      !quick &&
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
@@ -428,13 +439,24 @@ export function createNewThreadHandler(router: AnyRouter) {
           ? { workspaceExplicit: true }
           : {}),
         runtimeMode: defaultRuntimeMode,
-        ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+        ...(quick
+          ? { environmentSelection: "manual" }
+          : carryInteractionMode
+            ? { interactionMode: carryInteractionMode }
+            : {}),
         ...(group ? { group } : {}),
       });
-      applyStickyState(draftId);
-      const modelSelectionOverride = resolveModelSelectionOverride(draftId);
-      if (modelSelectionOverride) {
-        setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
+      if (quick) {
+        setDraftThreadContext(draftId, { qhTemporary: true });
+        if (quick.selection) {
+          setModelSelection(draftId, quick.selection, { replaceOptions: true, explicit: true });
+        }
+      } else {
+        applyStickyState(draftId);
+        const modelSelectionOverride = resolveModelSelectionOverride(draftId);
+        if (modelSelectionOverride) {
+          setModelSelection(draftId, modelSelectionOverride, { replaceOptions: true });
+        }
       }
       seedPrompt(draftId);
       defaultEnvMode?.applyProjectFile(draftId);

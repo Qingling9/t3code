@@ -30,7 +30,8 @@ describe("Windows notification interruptions", () => {
       clientRect: { ...screen, bottom: screen.bottom - 40 },
     };
     const desktop = { ...fullscreen, className: "WorkerW" };
-    for (const window of [maximized, desktop]) {
+    const maximizedWithHiddenTaskbar = { ...fullscreen, maximizedWithCaption: true };
+    for (const window of [maximized, maximizedWithHiddenTaskbar, desktop]) {
       assert.isTrue(
         canShowWindowsNotificationWithApi({ queryState: () => 5, readForeground: () => window }),
       );

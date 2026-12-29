@@ -279,10 +279,13 @@ async function setup(locale = "en") {
   };
 }
 
-function qhWindows(canShowNotificationBanner = async () => true) {
+function qhWindows(
+  canShowNotificationBanner: (retry?: boolean) => Promise<boolean> = async () => true,
+) {
   return stubGlobal("desktopBridge", {
     getClientPlatform: () => "win32",
     canShowNotificationBanner,
+    recheckNotificationBanner: () => canShowNotificationBanner(true),
     revealWindow: vi.fn(async () => undefined),
     onNotificationBadgeClear: () => () => {},
   });
@@ -303,20 +306,53 @@ it("honors an explicit opt-out on Windows instead of silently re-enabling prompt
   }
 });
 
-it("shows localized approvals from other threads without taking focus or repeating the one being read", async () => {
+it("notifies once in the current and other threads without taking focus or duplicating in-app toasts", async () => {
   using _desktop = qhWindows();
   await using app = await setup("zh");
   state.mode = "off";
   focused = true;
+  state.inApp = true;
   app.openThread("one", "thread");
   app.start();
   state.shells.set("one", shell({ hasPendingUserInput: true }));
   state.shells.set("two", shell({ hasPendingApprovals: true }));
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
-  expect(TestNotification.sent[0]?.title).toBe("需要审批");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+  expect(TestNotification.sent[1]?.title).toBe("需要审批");
+  window.dispatchEvent(new Event("focus"));
+  expect(TestNotification.sent[0]?.close).not.toHaveBeenCalled();
+  expect(TestNotification.sent[0]?.tag).toHaveLength(16);
+  expect(state.toast).not.toHaveBeenCalled();
   expect(state.badge).toHaveBeenLastCalledWith(2);
   expect(window.focus).not.toHaveBeenCalled();
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it("keeps explicitly selected pending mode quiet on completion and falls back if Windows rejects an alert", async () => {
+  using _desktop = qhWindows();
+  await using app = await setup();
+  focused = true;
+  state.mode = "off";
+  localStorage.setItem("qh.notifyPending.v1", "true");
+  try {
+    app.start();
+    state.shells.set(
+      "one",
+      shell({
+        latestTurn: { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+      }),
+    );
+    state.inApp = true;
+    state.shells.set("two", shell({ hasPendingApprovals: true }));
+    await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+    expect(TestNotification.sent[0]?.title).toBe("Approval needed");
+    expect(state.toast).not.toHaveBeenCalled();
+    TestNotification.sent[0]?.dispatchEvent(new Event("error"));
+    expect(state.toast).toHaveBeenCalledTimes(1);
+    expect(state.badge).toHaveBeenLastCalledWith(1);
+    expect(window.focus).not.toHaveBeenCalled();
+  } finally {
+    localStorage.removeItem("qh.notifyPending.v1");
+  }
 });
 
 it("counts unresolved conversations across environments independently of focus and visits", async () => {
@@ -373,26 +409,113 @@ it("silently notifies once per pending request and follows the correct conversat
   expect(TestNotification.sent).toHaveLength(1);
 });
 
-it("suppresses full-screen banners and sound while retaining the taskbar count", async () => {
-  const probe = vi.fn(async () => false);
+it("defers current and background alerts during fullscreen, then posts just the live ones without a new event", async () => {
+  const exit = Promise.withResolvers<boolean>();
+  const probe = vi.fn(async () => exit.promise).mockResolvedValueOnce(false);
+  using _desktop = qhWindows(probe);
+  await using app = await setup();
+  state.mode = "off";
+  focused = true;
+  app.openThread("one", "thread");
+  app.start();
+  const completed = { turnId: "turn", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" };
+  state.shells.set("one", shell({ latestTurn: completed }));
+  state.shells.set(
+    "two",
+    shell({ hasPendingApprovals: true }, { id: "other", hasPendingUserInput: true }),
+  );
+  await vi.waitFor(() => expect(probe).toHaveBeenLastCalledWith(true));
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+  expect(TestNotification.sent).toHaveLength(0);
+  expect(state.sound).not.toHaveBeenCalled();
+  state.shells.set("two", shell({}, { id: "other", hasPendingUserInput: true }));
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  exit.resolve(true);
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map((n) => n.title)).toEqual(["Thread completed", "Input needed"]),
+  );
+  expect(probe).toHaveBeenCalledTimes(2);
+  expect(state.sound).not.toHaveBeenCalled();
+  expect(window.focus).not.toHaveBeenCalled();
+  expect(state.navigate).not.toHaveBeenCalled();
+  state.shells.set("two", shell({}, { id: "other", hasPendingUserInput: true }));
+  expect(TestNotification.sent[1]?.close).not.toHaveBeenCalled();
+  state.shells.set("two", shell());
+  expect(TestNotification.sent[1]?.close).toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("rechecks fullscreen again and drops stale runs, archived threads and superseded prompts", async () => {
+  const exit = Promise.withResolvers<boolean>();
+  const probe = vi
+    .fn(async () => exit.promise)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(false);
   using _desktop = qhWindows(probe);
   await using app = await setup();
   state.mode = "notifications-and-sound";
   app.start();
-  state.shells.set("one", shell({ hasPendingApprovals: true }));
-  expect(state.badge).toHaveBeenLastCalledWith(1);
-  expect(probe).toHaveBeenCalledTimes(1);
-  await Promise.resolve();
-  probe.mockResolvedValue(true);
-  state.shells.set("two", shell({ hasPendingUserInput: true }));
+  state.shells.set(
+    "one",
+    shell({
+      latestTurn: { turnId: "done", state: "completed", completedAt: "2026-09-13T07:00:01.000Z" },
+    }),
+  );
+  state.shells.set(
+    "two",
+    shell({ hasPendingApprovals: true }, { id: "other", hasPendingUserInput: true }),
+  );
+  await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(3));
+  expect(TestNotification.sent).toHaveLength(0);
+  expect(state.sound).not.toHaveBeenCalled();
+  state.shells.set("one", shell());
+  state.shells.set(
+    "two",
+    shell(
+      { hasPendingUserInput: true, pendingRequestId: "request-2" },
+      { id: "other", hasPendingUserInput: true, archivedAt: "2026-09-13T08:00:00Z" },
+    ),
+  );
+  exit.resolve(true);
   await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
   expect(TestNotification.sent[0]?.title).toBe("Input needed");
   expect(state.sound).toHaveBeenCalledTimes(1);
-  expect(state.badge).toHaveBeenLastCalledWith(2);
-  state.shells.set("two", shell());
-  expect(TestNotification.sent[0]?.close).toHaveBeenCalled();
-  state.shells.set("one", shell({ hasPendingApprovals: true, archivedAt: "2026-09-13T08:00:00Z" }));
-  expect(state.badge).toHaveBeenLastCalledWith(0);
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+});
+
+it("waits for a fresh snapshot on reconnect and does not replay the queue after opt-out", async () => {
+  const exit = Promise.withResolvers<boolean>();
+  const probe = vi
+    .fn(async () => true)
+    .mockResolvedValueOnce(false)
+    .mockReturnValueOnce(exit.promise);
+  using _desktop = qhWindows(probe);
+  await using app = await setup();
+  app.start();
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(probe).toHaveBeenLastCalledWith(true));
+  using _timers = fakeTimers();
+  state.shells.set("one", { status: "offline", snapshot: Option.none() });
+  exit.resolve(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(TestNotification.sent).toHaveLength(0);
+  state.shells.set("one", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  const delayed = Promise.withResolvers<boolean>();
+  probe.mockReturnValueOnce(delayed.promise);
+  state.shells.set("two", shell({ hasPendingUserInput: true }));
+  state.mode = "off";
+  localStorage.setItem("qh.notifyPending.v1", "false");
+  try {
+    app.changeSettings();
+    delayed.resolve(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(state.badge).toHaveBeenLastCalledWith(0);
+    expect(TestNotification.sent).toHaveLength(1);
+    expect(probe).toHaveBeenCalledTimes(4);
+  } finally {
+    localStorage.removeItem("qh.notifyPending.v1");
+  }
 });
 
 it("does not resurrect a pending prompt after a reply while Windows is being queried", async () => {
@@ -414,7 +537,7 @@ it("does not resurrect a pending prompt after a reply while Windows is being que
   expect(TestNotification.sent[0]?.close).toHaveBeenCalled();
   state.shells.set("two", shell({ hasPendingUserInput: true }));
   expect(state.badge).toHaveBeenLastCalledWith(1);
-  expect(probe).toHaveBeenCalledTimes(2);
+  expect(probe).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the live counter without OS permission and does not badge completions or failures", async () => {

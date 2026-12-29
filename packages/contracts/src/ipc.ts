@@ -1193,6 +1193,8 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   /** Windows shell policy and foreground fullscreen state. Does not change focus. */
   canShowNotificationBanner?: () => Promise<boolean>;
+  /** Wait in the desktop process so minimized renderer timers cannot delay delivery. */
+  recheckNotificationBanner?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;
@@ -1228,6 +1230,12 @@ export interface DesktopBridge {
   /** The environment ID recorded in this app's T3 home, such as its own machine's background service. */
   getHostEnvironmentId?: () => Promise<string | null>;
   getQhConversationImport?: () => QhConversationImport | null;
+  /** Bundled Windows app only. The main process owns the file and editor paths. */
+  getQhProjectGuideRoot?: (input: {
+    environmentId: string;
+    workspaceRoot: string;
+  }) => Promise<string | null>;
+  openQhGlobalAgents?: () => Promise<"opened" | "missing" | "failed">;
   /** `rejectedToken` is one the local server refused: it is replaced, never returned again. */
   getLocalEnvironmentBearerToken: (rejectedToken?: string) => Promise<string>;
   getClientSettings: () => Promise<ClientSettings | null>;

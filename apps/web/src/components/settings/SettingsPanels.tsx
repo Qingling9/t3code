@@ -3,6 +3,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
+import { useNotificationMode } from "./useNotificationMode";
 import { TelemetrySettings } from "./TelemetrySettings";
 import { SidebarNavigationSettings } from "./SidebarNavigationSettings";
 import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -44,6 +45,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { useQhProjectGuides } from "../../custom/QhProjectGuides";
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
@@ -891,6 +893,8 @@ function AutoSettleDaysInput({
 }
 
 export function GeneralSettingsPanel() {
+  const { canOpenGlobalAgents, openGlobalAgents } = useQhProjectGuides();
+  const { mode: notificationMode } = useNotificationMode();
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -913,7 +917,7 @@ export function GeneralSettingsPanel() {
           control={
             <Switch
               checked={settings.notificationsOnlyWhenNeeded}
-              disabled={settings.notificationMode === "off"}
+              disabled={notificationMode === "off" || notificationMode === "pending"}
               onCheckedChange={(checked) =>
                 updateSettings({ notificationsOnlyWhenNeeded: checked })
               }
@@ -958,6 +962,22 @@ export function GeneralSettingsPanel() {
           />
         ) : null}
       </SettingsSection>
+
+      {canOpenGlobalAgents ? (
+        <SettingsSection id="qh-guides" title={gt`Global instructions`}>
+          <SettingsRow
+            devicePreference
+            title={gt`Edit global AGENTS.md on this computer`}
+            control={
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void openGlobalAgents()}
+              >{gt`Edit`}</Button>
+            }
+          />
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />

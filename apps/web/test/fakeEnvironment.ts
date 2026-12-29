@@ -251,6 +251,7 @@ export interface FakeThread {
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
   readonly modelSelection?: ModelSelection;
+  readonly temporary?: boolean;
   readonly runtimeMode?: OrchestrationV2ThreadShell["runtimeMode"];
   /** The first is the thread's active provider thread. */
   readonly providerThreads?: ReadonlyArray<OrchestrationV2ProviderThread>;
@@ -300,6 +301,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     id: thread.id,
     projectId: PROJECT_ID,
     title: thread.title,
+    ...(thread.temporary ? { qhTemporarySince: AT } : {}),
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: thread.runtimeMode ?? "full-access",
@@ -357,6 +359,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       id: shell.id,
       projectId: shell.projectId,
       title: shell.title,
+      ...(thread.temporary ? { qhTemporarySince: AT } : {}),
       providerInstanceId: shell.providerInstanceId,
       modelSelection: shell.modelSelection,
       runtimeMode: shell.runtimeMode,
@@ -625,6 +628,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly qhTemporaryThreads?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
   },
@@ -638,6 +642,7 @@ export function installFakeEnvironment(
       options?.scratchWorkspaceRoot,
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
+    ...(options?.qhTemporaryThreads ? { qhTemporaryThreads: true } : {}),
   };
   dispatched = [];
   acceptCommands = options?.acceptCommands === true;

@@ -1,4 +1,8 @@
-import type { ProviderOptionChoice, ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type {
+  ProviderOptionChoice,
+  ProviderOptionDescriptor,
+  ProviderOptionSelection,
+} from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   buildProviderOptionSelectionsFromDescriptors,
@@ -6,6 +10,11 @@ import {
   getProviderOptionCurrentValue,
   isClaudeUltrathinkPrompt,
 } from "@t3tools/shared/model";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { routingEffort } from "@t3tools/shared/modelRouting";
+import { selectableProviderOptionChoices } from "@t3tools/shared/model";
+import { exhaustedUsageWindow, usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { REASONING_EFFORT_OPTION_IDS } from "./state/threadExecution.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -104,6 +113,74 @@ export function serviceTierSpeed(
   if (option.id === "ultrafast") return "ultrafast";
   if (option.id === "fast" || option.id === "priority") return "fast";
   return option.label === "Fast" ? "fast" : option.label === "Ultrafast" ? "ultrafast" : null;
+}
+
+// Rank numeric releases, not dates, aliases or experimental variants. For the same release
+// prefer the main GPT family on Codex over a similarly named model on a different backend.
+export function quickThreadModelSelection(
+  providers: readonly ServerProvider[],
+  now: number,
+): ModelSelection | null {
+  const candidates = providers.flatMap((provider) =>
+    provider.models.flatMap((model) => {
+      const match = /^gpt-(\d+(?:\.\d+)?)(?:-([a-z]+))?$/i.exec(model.slug);
+      if (
+        !match ||
+        model.isCustom ||
+        model.isLegacy ||
+        /^(?:preview|experimental|latest|chat|realtime|audio|image|search)$/i.test(
+          match[2] ?? "",
+        ) ||
+        provider.subProviders?.some(
+          (sub) => sub.name === model.subProvider && sub.unavailableReason,
+        ) ||
+        exhaustedUsageWindow(provider, now, model.slug)
+      )
+        return [];
+      const version = match[1]!;
+      const priority =
+        (provider.driver === "codex" ? 8 : 0) +
+        (model.slug === DEFAULT_MODEL ? 4 : 0) +
+        (!match[2] || match[2] === "astra" ? 2 : 0) +
+        (model.isDefault ? 1 : 0);
+      return [{ provider, model, version, priority }];
+    }),
+  );
+  const best = candidates.sort(
+    (a, b) =>
+      b.version.localeCompare(a.version, "en", { numeric: true }) || b.priority - a.priority,
+  )[0];
+  if (!best) return null;
+  const { provider, model } = best;
+  const options: ProviderOptionSelection[] = [];
+  const effort = routingEffort(model);
+  if (effort) {
+    const levels = effort.options.filter(({ id }) => id !== "auto" && id !== "default");
+    const lowest =
+      ["none", "minimal", "low", "medium", "high", "xhigh", "max", "persistent"].find((id) =>
+        levels.some((level) => level.id === id),
+      ) ?? levels[0]?.id;
+    if (lowest) options.push({ id: effort.id, value: lowest });
+  }
+  if (!usesChatGptSharing(provider)) {
+    const descriptors = model.capabilities?.optionDescriptors ?? [];
+    const tier = descriptors.find(({ id }) => id === "serviceTier");
+    const fast =
+      tier?.type === "select"
+        ? selectableProviderOptionChoices(tier).find(
+            (option) => serviceTierSpeed(option) === "fast",
+          )
+        : undefined;
+    if (fast) options.push({ id: "serviceTier", value: fast.id });
+    else if (descriptors.some(({ type, id }) => type === "boolean" && id === "fastMode")) {
+      options.push({ id: "fastMode", value: true });
+    }
+  }
+  return {
+    instanceId: provider.instanceId,
+    model: model.slug,
+    ...(options.length ? { options } : {}),
+  };
 }
 
 export function buildTraitsTriggerDisplay(

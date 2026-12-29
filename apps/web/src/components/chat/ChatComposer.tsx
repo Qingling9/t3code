@@ -522,6 +522,7 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
+  qhTemporaryControl?: React.ReactNode;
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
   composerDraftTarget: ScopedThreadRef | DraftId;
@@ -5468,7 +5469,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             <div
               data-chat-composer-footer="true"
               className={cn(
-                "flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
+                "@container/composer-footer flex min-w-0 flex-nowrap items-center overflow-visible px-2 pb-2",
                 pendingUserInputs.length > 0 && "pt-2",
                 showMobilePendingAnswerActions &&
                   keys.length === 0 &&
@@ -5477,6 +5478,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               )}
             >
               {composerAttachButton ? <div className="me-2">{composerAttachButton}</div> : null}
+              {props.qhTemporaryControl}
               {keys.length > 0 ? (
                 <Button
                   type="button"

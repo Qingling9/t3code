@@ -15,6 +15,7 @@ import {
 import {
   BotIcon,
   FolderTreeIcon,
+  FolderOpenIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   GitBranchIcon,
@@ -342,6 +343,34 @@ function HierarchyNodeRow({
   );
 }
 
+export function ProjectFilesToggleButton({
+  open,
+  onToggle,
+}: {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <SharedTooltipTrigger
+      render={<span className="hidden shrink-0 sm:flex" />}
+      label={gt`文件夹路径与层级`}
+      side="bottom"
+    >
+      <Toggle
+        className="shrink-0 [-webkit-app-region:no-drag]"
+        pressed={open}
+        onPressedChange={onToggle}
+        aria-label={gt`文件夹路径与层级`}
+        variant="ghost"
+        size="sm"
+      >
+        <FolderOpenIcon className="size-4" />
+      </Toggle>
+    </SharedTooltipTrigger>
+  );
+}
+
 export const ProjectHierarchyToggleButton = memo(function ProjectHierarchyToggleButton({
   open,
   onToggle,
@@ -373,6 +402,8 @@ export const ProjectHierarchyToggleButton = memo(function ProjectHierarchyToggle
 
 interface DrawerProps {
   readonly open: boolean;
+  readonly onOpenFiles: () => void;
+  readonly evolutionRef: (element: HTMLDivElement | null) => void;
 
   readonly onClose: () => void;
   readonly projectTitle: string | null | undefined;
@@ -389,6 +420,8 @@ export const ProjectThreadHierarchyDrawer = memo(function ProjectThreadHierarchy
 });
 
 function OpenDrawer({
+  onOpenFiles,
+  evolutionRef,
   onClose,
   projectTitle,
   environmentId,
@@ -486,7 +519,15 @@ function OpenDrawer({
       </div>
 
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border/50 px-3 py-1.5 text-3xs text-muted-foreground">
-        <span>{gt`项目 → 对话 → 子节点`}</span>
+        <button
+          type="button"
+          className="inline-flex cursor-pointer items-center gap-1 text-xs text-primary sm:hidden"
+          onClick={onOpenFiles}
+        >
+          <FolderOpenIcon className="size-3.5" aria-hidden />
+          {gt`文件夹路径与层级`}
+        </button>
+        <span className="hidden sm:inline">{gt`项目 → 对话 → 子节点`}</span>
         <span className="ms-auto">{gt`点击对话跳转`}</span>
       </div>
 
@@ -496,6 +537,7 @@ function OpenDrawer({
         </p>
       )}
       <div className="min-h-0 flex-1 overflow-auto px-3 py-3">
+        <div ref={evolutionRef} className="sticky left-0 min-w-0" />
         {forest.length === 0 ? (
           <div className="px-2 py-8 text-center text-xs text-muted-foreground">
             {gt`当前项目暂无可显示的对话节点`}

@@ -37,7 +37,9 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
-import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
+import { deriveTimelineMinimapItems, type TimelineMinimapItem } from "./timelineMinimapItems";
+import { createPortal } from "react-dom";
+import { ProjectThreadEvolution, type EvolutionTarget } from "../../custom/ProjectThreadEvolution";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   expandRunFold,
@@ -392,6 +394,7 @@ interface MessagesTimelineProps {
   activeFindMatch?: ThreadFindMatch | null;
   findNavigationId?: number;
   turnNavigationRef?: Ref<TimelineTurnNavigation>;
+  evolution?: EvolutionTarget | null;
 }
 
 export interface TimelineTurnNavigation {
@@ -459,6 +462,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   activeFindMatch = null,
   findNavigationId = 0,
   turnNavigationRef,
+  evolution,
   latestRun,
   announcedRun = null,
   detailBehindShell = false,
@@ -1853,9 +1857,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     </TimelineListFooter>
   );
 
+  const navigateToTurn = (item: TimelineMinimapItem) => {
+    navigateTimeline();
+    void listRef.current?.scrollToIndex({
+      index: item.rowIndex,
+      animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
+    });
+  };
+  const evolutionTree =
+    evolution &&
+    createPortal(
+      <ProjectThreadEvolution
+        key={routeThreadKey}
+        target={evolution}
+        rows={rows}
+        items={minimapItems}
+        onSelect={navigateToTurn}
+      />,
+      evolution.host,
+    );
   if (showsEmptyState) {
     return (
       <>
+        {evolutionTree}
         {activityAnnouncer}
         <div
           className="relative flex h-full min-h-0 items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
@@ -1890,6 +1915,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
 
   return (
     <TooltipProvider>
+      {evolutionTree}
       {activityAnnouncer}
       <MarkdownFindContext value={findActive}>
         <TimelineRowActivityCtx value={activityState}>
@@ -1970,14 +1996,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                 hasPersistentGutter={minimapHasPersistentGutter}
                 hitStrip={minimapHitStrip}
                 stripMap={minimapStripMap}
-                onSelect={(item) => {
-                  navigateTimeline();
-                  void listRef.current?.scrollToIndex({
-                    index: item.rowIndex,
-                    animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-                    viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
-                  });
-                }}
+                onSelect={navigateToTurn}
               />
             ) : null}
           </TooltipScrollDismissArea>

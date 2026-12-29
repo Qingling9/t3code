@@ -25,6 +25,8 @@ interface TemporaryThreadProps {
   draftId?: DraftId | null;
   temporary: boolean;
   disabled: boolean;
+  composer?: boolean;
+  iconOnly?: boolean;
   archiveRow?: { title: string; refresh: () => void };
 }
 
@@ -33,6 +35,8 @@ export function QhTemporaryThreadControl({
   draftId,
   temporary,
   disabled,
+  composer,
+  iconOnly,
   archiveRow,
 }: TemporaryThreadProps) {
   const gt = useGT();
@@ -117,6 +121,41 @@ export function QhTemporaryThreadControl({
       </SharedTooltipTrigger>
     );
   }
+  const retention = gt`After 24 hours without messages or active tasks, this thread is archived. After 7 more days without messages, it is permanently deleted. Time with the host turned off counts toward both periods.`;
+  if (composer) {
+    const action = temporary ? keep : gt`Make temporary`;
+    return (
+      <SharedTooltipTrigger
+        align="start"
+        label={
+          <span className="block max-w-64">
+            <strong className="mb-1 block">{action}</strong>
+            {retention}
+          </span>
+        }
+        render={
+          <Button
+            type="button"
+            aria-label={action}
+            aria-pressed={temporary}
+            data-qh-temporary={temporary}
+            disabled={disabled || saving || !canChange}
+            size="sm"
+            className="me-1.5 shrink-0"
+            variant={temporary ? "warning-outline" : "outline"}
+            onClick={() => void change()}
+          />
+        }
+      >
+        {temporary ? (
+          <TimerIcon aria-hidden className="size-4" />
+        ) : (
+          <TimerOffIcon aria-hidden className="size-4" />
+        )}
+        <span className="hidden @min-[32rem]/composer-footer:inline">{gt`Temporary`}</span>
+      </SharedTooltipTrigger>
+    );
+  }
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <SharedTooltipTrigger
@@ -137,14 +176,16 @@ export function QhTemporaryThreadControl({
           />
         }
       >
-        <TimerIcon aria-hidden className="size-4" />
-        <span className="hidden lg:inline">{gt`Temporary`}</span>
+        {temporary ? (
+          <TimerIcon aria-hidden className="size-4" />
+        ) : (
+          <TimerOffIcon aria-hidden className="size-4" />
+        )}
+        {temporary && !iconOnly ? <span className="hidden lg:inline">{gt`Temporary`}</span> : null}
       </SharedTooltipTrigger>
       <PopoverPopup align="start" width="md" className="max-w-[calc(100vw-1.5rem)]" touchBackdrop>
         <PopoverTitle>{label}</PopoverTitle>
-        <p className="mt-2 text-sm leading-5 text-muted-foreground">
-          {gt`After 24 hours without messages or active tasks, this thread is archived. After 7 more days without messages, it is permanently deleted. Time with the host turned off counts toward both periods.`}
-        </p>
+        <p className="mt-2 text-sm leading-5 text-muted-foreground">{retention}</p>
         <p className="mt-2 text-sm leading-5">
           {!supported && draftId
             ? gt`This environment does not support temporary threads. Switch environments or turn off temporary mode before sending.`

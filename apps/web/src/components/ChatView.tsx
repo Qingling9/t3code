@@ -503,6 +503,7 @@ import {
   mapCustomDraftEnvironments,
 } from "../custom/DeviceCustomization";
 import {
+  ProjectFilesToggleButton,
   ProjectHierarchyToggleButton,
   ProjectThreadHierarchyDrawer,
 } from "../custom/ProjectThreadHierarchyPanel";
@@ -1318,6 +1319,7 @@ export default function ChatView(props: ChatViewProps) {
     readonly messageId: MessageId | null;
   }>({ threadKey: activeThreadKey, messageId: null });
   const [hierarchyPanelOpen, setHierarchyPanelOpen] = useState(false);
+  const [evolutionHost, setEvolutionHost] = useState<HTMLDivElement | null>(null);
   if (timelineAnchor.threadKey !== activeThreadKey) {
     setTimelineAnchor({ threadKey: activeThreadKey, messageId: null });
   }
@@ -4125,6 +4127,20 @@ export default function ChatView(props: ChatViewProps) {
     runShellCommand: runSideChatShellCommandStable,
   };
 
+  const toggleHierarchyPanel = useStableCallback(() => setHierarchyPanelOpen((open) => !open));
+  const filesVisible = rightPanelOpen && activeRightPanelSurface?.kind === "files";
+  const openProjectFiles = () => {
+    setHierarchyPanelOpen(false);
+    addFilesSurfaceStable();
+  };
+  const openProjectFilesStable = useStableCallback(openProjectFiles);
+  const toggleProjectFiles = useStableCallback(() => {
+    if (filesVisible) closePreviewPanelStable();
+    else openProjectFiles();
+  });
+  const closeHierarchyOnNarrowScreen = useStableCallback(() => {
+    if (!view.matchMedia("(min-width: 64rem)").matches) setHierarchyPanelOpen(false);
+  });
   if (!activeThread) {
     return embedded ? null : <NoActiveThreadState />;
   }
@@ -4207,11 +4223,13 @@ export default function ChatView(props: ChatViewProps) {
     keybindings,
     "rightPanel.toggleMaximized",
   );
-  const toggleHierarchyPanel = () => setHierarchyPanelOpen((open) => !open);
   const panelToggleControls = (
     <div className="flex h-full shrink-0 items-center gap-1">
       {!embedded && activeProject ? (
-        <ProjectHierarchyToggleButton open={hierarchyPanelOpen} onToggle={toggleHierarchyPanel} />
+        <>
+          <ProjectFilesToggleButton open={filesVisible} onToggle={toggleProjectFiles} />
+          <ProjectHierarchyToggleButton open={hierarchyPanelOpen} onToggle={toggleHierarchyPanel} />
+        </>
       ) : null}
       <PanelLayoutControls
         {...panelToggleControlProps}
@@ -4248,9 +4266,19 @@ export default function ChatView(props: ChatViewProps) {
   } = activeThread;
   const detailsTaskList = embedded ? null : findLatestTaskList(serverProjection);
 
+  const temporaryControl =
+    (isServerThread || (isLocalDraftThread && draftId)) && (!serverThread?.archivedAt || temporary)
+      ? {
+          threadRef: routeThreadRef,
+          draftId: isLocalDraftThread ? draftId : null,
+          temporary,
+          disabled: isLocalDraftThread && (isSendBusy || Boolean(draftThread?.promotedTo)),
+        }
+      : null;
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
+      data-qh-temporary={temporary ? "true" : undefined}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
       {embedded ? null : (
@@ -4292,21 +4320,18 @@ export default function ChatView(props: ChatViewProps) {
             {isElectron && rightPanelControlsAtRoot ? (
               <span
                 aria-hidden
-                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-28 [-webkit-app-region:no-drag]"
+                className="pointer-events-none fixed top-[var(--workspace-controls-top)] right-[var(--workspace-controls-right)] h-[var(--workspace-topbar-height)] w-40 [-webkit-app-region:no-drag]"
               />
             ) : null}
             {!rightPanelControlsAtRoot && !rightPanelControlsInPanel ? panelLayoutControls : null}
             {inlineRightPanelOwnsTitleBar ? threadPanelHeaderControl : null}
-            {(isServerThread || (isLocalDraftThread && draftId)) &&
-            (!serverThread?.archivedAt || temporary) ? (
+            {temporaryControl && (
               <QhTemporaryThreadControl
                 key={routeThreadKey}
-                threadRef={routeThreadRef}
-                draftId={isLocalDraftThread ? draftId : null}
-                temporary={temporary}
-                disabled={isLocalDraftThread && (isSendBusy || Boolean(draftThread?.promotedTo))}
+                {...temporaryControl}
+                iconOnly={activeThread.title.startsWith("【临时】")}
               />
-            ) : null}
+            )}
             <ChatHeader
               activeThreadEnvironmentId={activeThread.environmentId}
               activeThreadId={activeThread.id}
@@ -4379,6 +4404,7 @@ export default function ChatView(props: ChatViewProps) {
             />
             <div
               {...conversationArea}
+              data-qh-temporary-body={temporary ? (isDraftHeroState ? "draft" : "chat") : undefined}
               onPointerDownCapture={(event) => {
                 if (!event.isPrimary || event.button !== 0) return;
                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
@@ -4388,6 +4414,19 @@ export default function ChatView(props: ChatViewProps) {
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
                   turnNavigationRef={turnNavigationRef}
+                  evolution={
+                    hierarchyPanelOpen && evolutionHost && !embedded
+                      ? {
+                          host: evolutionHost,
+                          history: serverThreadHistory,
+                          thread: routeThreadDetailRef,
+                          runs: serverProjection?.runs ?? EMPTY_RUNS,
+                          loading: threadSyncPhase === "loading",
+                          loadError: threadLoadError?.message,
+                          onNavigate: closeHierarchyOnNarrowScreen,
+                        }
+                      : null
+                  }
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -4595,9 +4634,7 @@ export default function ChatView(props: ChatViewProps) {
                         onSelect={onProviderModelSelectStable}
                       />
                     ) : null}
-                    <div
-                      className={cn("relative", temporary && "rounded-2xl ring-2 ring-warning/50")}
-                    >
+                    <div className="relative">
                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                         <ComposerSurface.Host
                           inert={queuedRunEdit.isSaving}
@@ -4632,6 +4669,15 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                qhTemporaryControl={
+                                  temporaryControl && (
+                                    <QhTemporaryThreadControl
+                                      key={routeThreadKey}
+                                      composer
+                                      {...temporaryControl}
+                                    />
+                                  )
+                                }
                                 onPromptEdit={prepareWorktreeOnEdit}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
@@ -5052,6 +5098,7 @@ export default function ChatView(props: ChatViewProps) {
       {rightPanelPresent && activeThreadRef && !embedded ? (
         <ChatRightPanel
           ref={rightPanelTabsRef}
+          projectControls={activeProject !== null && !hierarchyPanelOpen}
           threadRef={activeThreadRef}
           sheet={shouldUsePlanSidebarSheet}
           workspaceLayoutElement={workspaceLayoutElement}
@@ -5134,6 +5181,8 @@ export default function ChatView(props: ChatViewProps) {
       {!embedded && activeThread && activeProject ? (
         <ProjectThreadHierarchyDrawer
           open={hierarchyPanelOpen}
+          evolutionRef={setEvolutionHost}
+          onOpenFiles={openProjectFilesStable}
           projectRefs={
             hierarchyPanelOpen
               ? logicalProjectEnvironments.flatMap(({ environmentId, projectId }) =>

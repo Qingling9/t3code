@@ -2,6 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 
+import { DiffFilePathCopyButton } from "../DiffFilePathCopyButton";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import type {
   ContextMenuItem as TreeContextMenuItem,
@@ -81,6 +82,35 @@ interface FileBrowserPanelProps {
 
 function treePath(entry: ProjectEntry): string {
   return entry.kind === "directory" ? `${entry.path}/` : entry.path;
+}
+
+function BrowserPath({
+  model,
+  cwd,
+}: {
+  readonly model: ReturnType<typeof useFileTree>["model"];
+  readonly cwd: string;
+}) {
+  const highlightedPath = useFileTreeSelector(model, (tree) =>
+    tree.getSelectedPaths().at(-1)?.replace(/\/$/, ""),
+  );
+  const absolutePath = highlightedPath ? joinHostPath(cwd, highlightedPath) : cwd;
+  return (
+    <div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-2 py-1.5">
+      <code
+        dir="ltr"
+        className="max-h-16 min-w-0 flex-1 overflow-auto wrap-anywhere text-2xs leading-4 text-muted-foreground select-all"
+        data-qh-file-path
+      >
+        {absolutePath}
+      </code>
+      <DiffFilePathCopyButton
+        key={absolutePath}
+        filePath={absolutePath}
+        workspaceRoot={undefined}
+      />
+    </div>
+  );
 }
 
 function RefreshFilesButton(props: { isPending: boolean; onRefresh: () => void }) {
@@ -755,6 +785,7 @@ export default function FileBrowserPanel({
           </SharedTooltipTrigger>
         ) : null}
       </div>
+      <BrowserPath model={model} cwd={cwd} />
       {error || pathSearch.error ? (
         <button
           type="button"

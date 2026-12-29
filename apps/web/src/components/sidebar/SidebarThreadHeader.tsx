@@ -24,7 +24,6 @@ export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
-  newThreadDisabled: boolean;
   newThreadShortcutLabel: string | null | undefined;
   newThreadInProjectShortcutLabel: string | null | undefined;
   showNewThreadInProjectHint: boolean;
@@ -43,7 +42,6 @@ export function SidebarThreadHeader({
   hasProjects,
   projectScope,
   onNewThread,
-  newThreadDisabled,
   newThreadShortcutLabel,
   newThreadInProjectShortcutLabel,
   showNewThreadInProjectHint,
@@ -97,20 +95,18 @@ export function SidebarThreadHeader({
         <SidebarHeaderIconButton
           label={gt`New thread`}
           tooltip={
-            showNewThreadInProjectHint ? (
-              <span className="flex flex-col gap-0.5">
-                <span>{newThreadLabel}</span>
+            <span className="flex flex-col gap-0.5">
+              <span>{newThreadLabel}</span>
+              <span>{gt`Temporary · No project · Latest GPT · Lowest effort · Fast`}</span>
+              {showNewThreadInProjectHint && (
                 <span className="text-muted-foreground">
                   {newThreadInProjectShortcutLabel
                     ? gt`New thread in current project: Shift+click (${{ shortcut: newThreadInProjectShortcutLabel }})`
                     : gt`New thread in current project: Shift+click`}
                 </span>
-              </span>
-            ) : (
-              newThreadLabel
-            )
+              )}
+            </span>
           }
-          disabled={newThreadDisabled}
           onClick={onNewThread}
         >
           <SquarePenIcon />

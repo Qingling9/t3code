@@ -38,6 +38,34 @@ import type * as OrchestrationEventStore from "../persistence/OrchestrationEvent
 import { bufferLatestLiveStream } from "./LiveStreamBudget.ts";
 import type { ActiveShellIndexEntry } from "./ProjectionStore.ts";
 import type { ShellChanges } from "./ShellChangeLog.ts";
+import { qhTitleForDisplay } from "./QhTemporaryTitle.ts";
+
+// Decorate before diffing, so a mode-only change also updates the title on older clients.
+function presentTemporaryTitles(
+  item: OrchestrationV2ShellStreamItem,
+): OrchestrationV2ShellStreamItem {
+  if (item.kind === "thread.updated") {
+    const thread = qhTitleForDisplay(item.thread);
+    return thread === item.thread ? item : { ...item, thread };
+  }
+  if (item.kind !== "snapshot") return item;
+  return { ...item, snapshot: presentSnapshotTitles(item.snapshot) };
+}
+
+export function presentSnapshotTitles(
+  snapshot: OrchestrationV2ShellSnapshot,
+): OrchestrationV2ShellSnapshot {
+  if (
+    !snapshot.threads.some((t) => t.qhTemporarySince != null) &&
+    !snapshot.archivedThreads.some((t) => t.qhTemporarySince != null)
+  )
+    return snapshot;
+  return {
+    ...snapshot,
+    threads: snapshot.threads.map(qhTitleForDisplay),
+    archivedThreads: snapshot.archivedThreads.map(qhTitleForDisplay),
+  };
+}
 
 type ShellDelta = Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>;
 
@@ -978,9 +1006,10 @@ export function applyShellStreamWireOptions<E, R>(
   const compactShell = options.compactShell === true;
   const compactIds = options.compactIds === true;
   const acceptShellDeltas = options.acceptShellDeltas === true;
-  if (!compactShell && !compactIds && !acceptShellDeltas) return stream;
+  const displayed = stream.pipe(Stream.map(presentTemporaryTitles));
+  if (!compactShell && !compactIds && !acceptShellDeltas) return displayed;
   // Transform per chunk so rechunked replay+synchronized batches stay in one RPC frame.
-  return stream.pipe(
+  return displayed.pipe(
     Stream.mapAccumArrayEffect(
       () => new Map<OrchestrationV2ThreadShell["id"], TrackedShellEntry>(),
       (lastSent, items) =>

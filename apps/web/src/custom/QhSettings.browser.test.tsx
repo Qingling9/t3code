@@ -35,12 +35,12 @@ it("shows the product version by default and the T3 baseline on hover or right-c
   );
   await using screen = await render(
     <SharedTooltipProvider>
-      <QhVersionLabel version="1.2.0-qh.26" sidebar />
+      <QhVersionLabel version="1.3.0-qh.28" sidebar />
     </SharedTooltipProvider>,
   );
-  const stamp = screen.getByRole("button", { name: "青凌 Harness 1.2.0" });
+  const stamp = screen.getByRole("button", { name: "青凌 Harness 1.3.0" });
   await expect.element(stamp).toBeVisible();
-  expect(stamp.element().textContent).toBe("青凌 Harness 1.2.0");
+  expect(stamp.element().textContent).toBe("青凌 Harness 1.3.0");
   await userEvent.hover(stamp);
   await expect.element(page.getByText("v0.1.18", { exact: true })).toBeVisible();
   await expect.element(page.getByText("v0.1.19", { exact: true })).toBeVisible();
@@ -49,7 +49,7 @@ it("shows the product version by default and the T3 baseline on hover or right-c
     stamp.element().dispatchEvent(menu);
   });
   expect(menu.defaultPrevented).toBe(true);
-  const popup = page.getByRole("dialog", { name: "青凌 Harness 1.2.0" });
+  const popup = page.getByRole("dialog", { name: "青凌 Harness 1.3.0" });
   await expect.element(popup).toBeVisible();
   expect(popup.element().textContent).toContain("v0.1.18");
   expect(popup.element().textContent).toContain("v0.1.19");
@@ -69,7 +69,7 @@ it("reports failed checks even when the last known T3 version matched, retaining
     }),
   );
   const copy = vi.fn();
-  await using screen = await render(<QhVersionLabel version="1.2.0-qh.26" onCopy={copy} />);
+  await using screen = await render(<QhVersionLabel version="1.3.0-qh.28" onCopy={copy} />);
   const button = screen.getByRole("button");
   await userEvent.hover(button);
   await expect.element(page.getByText(/Latest check failed/)).toBeVisible();

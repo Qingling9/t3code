@@ -1,4 +1,5 @@
 import { ProjectId, type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isMovedThreadId } from "@t3tools/contracts/orchestrationV2";
 import {
   foldSearchQuery,
   isMessageWordMatch,
@@ -232,6 +233,20 @@ export interface ThreadListPartition<T> {
   readonly settledThreads: readonly T[];
   readonly searchableThreads: readonly T[];
   readonly nextSnoozeWakeAt: string | null;
+}
+
+/** A handoff is imported by an agent even when the original conversation was started by a user. */
+export function isAutomaticallyCreatedThread(
+  thread: Pick<EnvironmentThreadShell, "id" | "source" | "lineage" | "delegatedFrom">,
+): boolean {
+  if (thread.lineage.sideChat || isMovedThreadId(thread.id)) return false;
+  return (
+    thread.delegatedFrom != null ||
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.lineage.workflowStep === true ||
+    thread.source.createdBy === "agent" ||
+    (thread.source.createdBy === "system" && thread.source.creationSource === "server")
+  );
 }
 
 export function partitionThreadList<T extends PartitionableThread>(

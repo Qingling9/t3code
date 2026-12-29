@@ -1,3 +1,4 @@
+import { qhTitleForDisplay } from "./QhTemporaryTitle.ts";
 import type { CheckpointId, MessageId, NodeId } from "@t3tools/contracts/baseSchemas";
 import {
   isIntermediateCheckpointBaseline,
@@ -724,6 +725,9 @@ export function projectThreadProjectionForWire(
   };
   return {
     ...projection,
+    ...(projection.thread?.qhTemporarySince == null
+      ? {}
+      : { thread: qhTitleForDisplay(projection.thread) }),
     checkpoints: projection.checkpoints.map(projectRewindCheckpoint),
     contextHandoffs: projection.contextHandoffs.map(projectContextHandoffForWire),
     ...(options?.compactItemBodies === true
@@ -737,6 +741,12 @@ export function projectThreadProjectionForWire(
   };
 }
 
+function presentThreadTitle<T extends OrchestrationV2DomainEvent>(event: T): T {
+  if (!("qhTemporarySince" in event.payload) || event.payload.qhTemporarySince == null)
+    return event;
+  return { ...event, payload: qhTitleForDisplay(event.payload) };
+}
+
 export function projectDomainEventForWire(
   event: OrchestrationV2DomainEvent,
 ): OrchestrationV2DomainEvent {
@@ -746,7 +756,7 @@ export function projectDomainEventForWire(
       ? { ...event, payload: projectContextHandoffForWire(event.payload) }
       : event.type === "checkpoint.captured"
         ? { ...event, payload: projectRewindCheckpoint(event.payload) }
-        : event;
+        : presentThreadTitle(event);
 }
 
 // Keyed on the stored event PubSub hands every subscriber, so all of them share one projection

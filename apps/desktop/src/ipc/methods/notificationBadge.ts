@@ -65,10 +65,14 @@ export const installNotificationBadge = Effect.fn("desktop.ipc.installNotificati
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
         channel: CAN_SHOW_NOTIFICATION_BANNER_CHANNEL,
-        payload: Schema.Void,
+        payload: Schema.UndefinedOr(Schema.Boolean),
         result: Schema.Boolean,
-        handler: () =>
-          platform === "win32" ? Effect.promise(canShowWindowsNotification) : Effect.succeed(true),
+        handler: (retry) => {
+          if (platform !== "win32") return Effect.succeed(true);
+          const check = Effect.promise(canShowWindowsNotification);
+          // Only the renderer with queued alerts requests another check. No idle polling.
+          return retry ? Effect.delay(check, "2 seconds") : check;
+        },
       }),
     );
     yield* ipc.handle(
@@ -88,8 +92,8 @@ export const installNotificationBadge = Effect.fn("desktop.ipc.installNotificati
           }),
       }),
     );
-    // A focused window has read the banners. An unanswered request is still pending.
-    yield* app.on("browser-window-focus", platform === "win32" ? dismissNotifications : clear);
+    // Focusing a Windows window neither answers a request nor acknowledges a banner.
+    if (platform !== "win32") yield* app.on("browser-window-focus", clear);
     yield* app.on("before-quit", clear);
     yield* Effect.addFinalizer(() => Effect.sync(clear));
   },

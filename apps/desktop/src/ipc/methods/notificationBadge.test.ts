@@ -1,9 +1,11 @@
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import { beforeEach, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 const native = vi.hoisted(() => ({
+  probe: vi.fn(async () => true),
   setBadgeCount: vi.fn(),
   setOverlayIcon: vi.fn(),
   isDestroyed: vi.fn(() => false),
@@ -12,6 +14,9 @@ const native = vi.hoisted(() => ({
   createFromDataURL: vi.fn(),
   webContents: { send: vi.fn() },
   listeners: new Map<string, () => void>(),
+}));
+vi.mock("../../electron/WindowsNotificationState.ts", () => ({
+  canShowWindowsNotification: native.probe,
 }));
 vi.mock("electron", () => ({
   app: {
@@ -51,12 +56,21 @@ it.effect("keeps the Windows pending count on focus and clears on resolution or 
         yield* installNotificationBadge();
         const handler = handlers.get("desktop:set-notification-badge")!;
         const event = { sender: { id: 1 } };
+        const check = handlers.get("desktop:can-show-notification-banner")!;
+        native.probe.mockResolvedValueOnce(false);
+        expect(yield* Effect.promise(() => Promise.resolve(check(event, undefined)))).toBe(false);
+        const retry = Promise.resolve(check(event, true));
+        yield* TestClock.adjust("1 second");
+        expect(native.probe).toHaveBeenCalledTimes(1);
+        yield* TestClock.adjust("1 second");
+        expect(yield* Effect.promise(() => retry)).toBe(true);
+        expect(native.probe).toHaveBeenCalledTimes(2);
         native.getFocusedWindow.mockReturnValue({});
         native.createFromDataURL.mockReturnValue(native.image);
         yield* Effect.promise(() => Promise.resolve(handler(event, badge)));
         expect(native.setOverlayIcon).toHaveBeenLastCalledWith(native.image, "2 个会话待处理");
-        native.listeners.get("browser-window-focus")!();
-        expect(native.webContents.send).toHaveBeenCalledWith("desktop:set-notification-badge");
+        native.listeners.get("browser-window-focus")?.();
+        expect(native.webContents.send).not.toHaveBeenCalled();
         expect(native.setOverlayIcon).toHaveBeenCalledTimes(1);
         yield* Effect.promise(() => Promise.resolve(handler(event, { count: 0, image: null })));
         expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");

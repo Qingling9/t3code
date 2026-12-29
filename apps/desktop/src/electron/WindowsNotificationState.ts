@@ -11,6 +11,7 @@ interface Rect {
 
 interface Foreground {
   readonly className: string;
+  readonly maximizedWithCaption?: boolean;
   readonly clientRect: Rect;
   readonly screen: Rect;
 }
@@ -35,7 +36,8 @@ export function canShowWindowsNotificationWithApi(api: {
   if (state !== undefined && state !== QUNS_ACCEPTS_NOTIFICATIONS) return false;
 
   const foreground = tryRead(api.readForeground);
-  if (!foreground || shellClasses.has(foreground.className)) return true;
+  if (!foreground || foreground.maximizedWithCaption || shellClasses.has(foreground.className))
+    return true;
 
   // Maximized window frames may extend beyond the monitor. Compare the client to the
   // whole screen, including the taskbar, in the same virtual desktop coordinates.
@@ -65,6 +67,7 @@ function bindForeground(koffi: Koffi) {
   const monitorInfo = koffi.struct({ size: "uint32", screen: rect, work: rect, flags: "uint32" });
 
   const foreground = ui.func("void * __stdcall GetForegroundWindow()");
+  const getWindowLong = ui.func("int __stdcall GetWindowLongW(void *hwnd, int index)");
   const getClassName = ui.func("int __stdcall GetClassNameW(void *hwnd, void *name, int length)");
   const monitorFromWindow = ui.func("void * __stdcall MonitorFromWindow(void *hwnd, uint32 flags)");
   const getMonitorInfo = ui.func("__stdcall", "GetMonitorInfoW", "int", [
@@ -97,6 +100,9 @@ function bindForeground(koffi: Koffi) {
     const length = getClassName(hwnd, name, name.byteLength / 2);
     return {
       className: name.toString("utf16le", 0, length * 2),
+      // A custom title bar with an auto-hidden taskbar can fill the monitor when maximized.
+      // Borderless games and F11 windows drop WS_CAPTION, even if WS_MAXIMIZE remains set.
+      maximizedWithCaption: (getWindowLong(hwnd, -16) & 0x01c00000) === 0x01c00000,
       screen: info.screen,
       clientRect: {
         left: Math.min(start.x, end.x),

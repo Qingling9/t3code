@@ -32,6 +32,78 @@ it("keeps temporary threads searchable without duplicating them in any ordinary 
   expect(result.searchableThreads).toBe(rows);
 });
 
+it("separates local and remote automation even when children are folded under their parents", () => {
+  const agent = makeThreadFixture({ id: ThreadId.make("automated") });
+  const local = {
+    ...agent,
+    source: { ...agent.source, createdBy: "agent" as const, creationSource: "mcp" as const },
+  };
+  const linked = {
+    ...local,
+    environmentId: EnvironmentId.make("peer"),
+    delegatedFrom: {
+      environmentId: regular.environmentId,
+      threadId: regular.id,
+      title: regular.title,
+    },
+  };
+  const child = {
+    ...local,
+    id: ThreadId.make("child"),
+    lineage: {
+      ...local.lineage,
+      parentThreadId: regular.id,
+      relationshipToParent: "subagent" as const,
+    },
+  };
+  const handoff = { ...local, id: ThreadId.make("thread:import:move") };
+  const side = {
+    ...local,
+    id: ThreadId.make("side"),
+    lineage: { ...local.lineage, sideChat: true },
+  };
+  const hidden = {
+    ...local,
+    id: ThreadId.make("out-of-scope"),
+    projectId: ProjectId.make("not-shown"),
+  };
+  const opted = { ...local, id: ThreadId.make("temp"), qhTemporarySince: since };
+  const visible = [local, regular, handoff, opted];
+  const partition = {
+    visibleThreads: visible,
+    searchableThreads: visible,
+    pinnedThreads: visible,
+    workingThreads: visible,
+    activeThreads: visible,
+    settledThreads: visible,
+    snoozedThreads: visible,
+  };
+  const result = splitTemporaryThreads(
+    partition,
+    [
+      ...visible,
+      linked,
+      child,
+      side,
+      hidden,
+      { ...local, archivedAt: since },
+      { ...linked, deletedAt: since },
+    ],
+    new Set([local, linked].map((t) => `${t.environmentId}:${t.projectId}`)),
+  );
+  expect(result.automaticThreads).toEqual([local, linked, child]);
+  expect(result.temporaryThreads).toEqual([opted]);
+  for (const rows of [
+    result.pinnedThreads,
+    result.activeThreads,
+    result.workingThreads,
+    result.snoozedThreads,
+    result.settledThreads,
+  ])
+    expect(rows).toEqual([regular, handoff]);
+  expect(result.searchableThreads).toBe(visible);
+});
+
 it("deduplicates restored rows by environment while respecting archived scope, cancellation and removal", () => {
   const remote = EnvironmentId.make("remote");
   const qhTemporarySince = DateTime.makeUnsafe(since);

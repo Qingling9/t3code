@@ -249,6 +249,7 @@ import {
   projectThreadProjectionForWire,
   threadStreamEventItem,
 } from "./orchestration-v2/WireProjection.ts";
+import { qhTitleForDisplay } from "./orchestration-v2/QhTemporaryTitle.ts";
 import { dedupeSnapshotBodies } from "@t3tools/shared/orchestrationV2DedupedBodies";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ThreadSearch from "./orchestration-v2/ThreadSearch.ts";
@@ -3080,7 +3081,10 @@ export const layerOrchestrationReadWsRpc = OrchestrationReadWsRpcGroup.toLayer(
         }).pipe(
           Effect.mapError((cause) => new OrchestrationV2GetShellSnapshotError({ message, cause })),
         );
-        return { snapshotSequence, threads: [...threads.threads, ...threads.archivedThreads] };
+        return {
+          snapshotSequence,
+          threads: [...threads.threads, ...threads.archivedThreads].map(qhTitleForDisplay),
+        };
       },
     );
     return OrchestrationReadWsRpcGroup.of({
@@ -3681,7 +3685,7 @@ const layerWsRpc = (
               schemaVersion: threads.schemaVersion,
               snapshotSequence,
               projects: enriched.projects,
-              threads: threads.archivedThreads,
+              threads: threads.archivedThreads.map(qhTitleForDisplay),
               ...(input.compactShell === true ? { compactShell: true as const } : {}),
               ...(input.compactIds === true ? { idTable: true as const } : {}),
             } as const;
@@ -3817,6 +3821,7 @@ const layerWsRpc = (
             }).pipe(
               Effect.map((page) => ({
                 ...page,
+                threads: page.threads.map(qhTitleForDisplay),
                 ...(input.compactShell === true ? { compactShell: true as const } : {}),
                 ...(input.compactIds === true ? { idTable: true as const } : {}),
               })),

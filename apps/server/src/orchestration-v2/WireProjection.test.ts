@@ -63,6 +63,31 @@ const base = {
 };
 
 describe("orchestration V2 wire projection", () => {
+  it("labels a temporary mobile deep link and metadata events without changing the stored thread", () => {
+    const thread = { id: base.threadId, title: "Notes", qhTemporarySince: base.startedAt };
+    const projection = {
+      thread,
+      checkpoints: [],
+      contextHandoffs: [],
+      turnItems: [],
+      visibleTurnItems: [],
+      subagents: [],
+    } as unknown as OrchestrationV2ThreadProjection;
+    const view = projectThreadProjectionForWire(projection, { compactItemBodies: true });
+    expect(view.thread.title).toBe("【临时】Notes");
+    expect(projectThreadProjectionForWire(view).thread.title).toBe("【临时】Notes");
+    const event = {
+      id: EventId.make("event:phone"),
+      threadId: base.threadId,
+      type: "thread.metadata-updated",
+      payload: thread,
+      occurredAt: base.startedAt,
+    } as unknown as OrchestrationV2DomainEvent;
+    expect(projectDomainEventForWire(event)).toMatchObject({ payload: { title: "【临时】Notes" } });
+    expect(thread.title).toBe("Notes");
+    const regular = { ...projection, thread: { ...projection.thread, qhTemporarySince: null } };
+    expect(projectThreadProjectionForWire(regular).thread.title).toBe("Notes");
+  });
   it("keeps copied handoff transcripts out of activity items and live events", () => {
     const item = {
       ...base,

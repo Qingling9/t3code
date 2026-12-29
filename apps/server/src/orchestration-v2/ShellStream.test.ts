@@ -21,6 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { qhTitleFromEditor, qhTitleForDisplay } from "./QhTemporaryTitle.ts";
 import {
   applyShellStreamWireOptions,
   bufferShellLiveStream,
@@ -1039,6 +1040,69 @@ describe("diffThreadShell and applyShellStreamWireOptions", () => {
       Stream.runCollect,
       Effect.map((items) => Array.from(items)),
     );
+
+  it.effect(
+    "presents temporary titles on stock clients across snapshots, archive, rename and mode-only patches",
+    () =>
+      Effect.gen(function* () {
+        const ordinary = fullShell("regular");
+        const temporary = fullShell("a", { title: "原题", qhTemporarySince: at(5) });
+        const archived = fullShell("b", {
+          title: "存档",
+          qhTemporarySince: at(4),
+          archivedAt: at(8),
+        });
+        const snapshot = {
+          ...emptyShellSnapshot,
+          snapshotSequence: 1,
+          threads: [ordinary, temporary],
+          archivedThreads: [archived],
+        };
+        const renamed = { ...temporary, title: qhTitleFromEditor(temporary, "【临时】新标题") };
+        const permanent = { ...renamed, qhTemporarySince: null };
+        for (const compact of [false, true]) {
+          const sent = yield* runWithOptions(
+            [
+              { kind: "snapshot", snapshot },
+              { kind: "thread.updated", sequence: 2, location: "active", thread: renamed },
+              { kind: "thread.updated", sequence: 3, location: "active", thread: permanent },
+              {
+                kind: "thread.updated",
+                sequence: 4,
+                location: "active",
+                thread: { ...permanent, qhTemporarySince: at(10) },
+              },
+            ],
+            { compactShell: compact, compactIds: compact, acceptShellDeltas: compact },
+          );
+          expect(sent[0]).toMatchObject({
+            snapshot: {
+              threads: [{ title: "Thread" }, { title: "【临时】原题" }],
+              archivedThreads: [{ title: "【临时】存档" }],
+            },
+          });
+          for (const [i, title] of ["【临时】新标题", "新标题", "【临时】新标题"].entries()) {
+            const update = sent[i + 1];
+            expect(update).toMatchObject(
+              compact
+                ? { kind: "thread.patched", patch: { title } }
+                : { kind: "thread.updated", thread: { title } },
+            );
+          }
+          for (const item of sent) expect(() => encodeStreamItem(item)).not.toThrow();
+        }
+        expect(temporary.title).toBe("原题");
+        expect(archived.title).toBe("存档");
+        expect(renamed.title).toBe("新标题");
+        expect(qhTitleForDisplay(ordinary)).toBe(ordinary);
+        const literal = fullShell("manual", { title: "【临时】我自己写的" });
+        expect(qhTitleForDisplay(literal)).toBe(literal);
+        const optedIn = { ...literal, qhTemporarySince: at(12) };
+        expect(qhTitleForDisplay(optedIn)).toBe(optedIn);
+        expect(qhTitleFromEditor(optedIn, literal.title)).toBe(literal.title);
+        expect(qhTitleFromEditor(temporary, "【临时】")).toBe("原题");
+      }),
+  );
 
   it.effect(
     "emits thread.patched (>80% smaller), updatedAt-only patches, and cursor heartbeats after an authoritative snapshot",

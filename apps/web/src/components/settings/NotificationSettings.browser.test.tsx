@@ -41,7 +41,7 @@ it("lets Windows users opt out across launches and re-enable pending alerts with
   {
     await using screen = await renderSettings("zh");
     const mode = screen.getByRole("combobox", { name });
-    await expect.element(mode).toHaveTextContent("仅审批和回复");
+    await expect.element(mode).toHaveTextContent("仅通知");
     await mode.click();
     await page.getByRole("option", { name: "关闭", exact: true }).click();
     await expect.element(mode).toHaveTextContent("关闭");
@@ -55,6 +55,10 @@ it("lets Windows users opt out across launches and re-enable pending alerts with
     await page.getByRole("option", { name: "仅审批和回复" }).click();
     await expect.element(mode).toHaveTextContent("仅审批和回复");
     expect(getClientSettings().notificationMode).toBe("off");
+  }
+  {
+    await using screen = await renderSettings("zh");
+    await expect.element(screen.getByRole("combobox", { name })).toHaveTextContent("仅审批和回复");
   }
 });
 

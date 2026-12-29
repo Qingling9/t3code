@@ -3,6 +3,7 @@ import {
   presentThreadShell,
   type EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/shell";
+import { isAutomaticallyCreatedThread } from "@t3tools/client-runtime/state/thread-list";
 import type { ArchivedSnapshotEntry } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
@@ -18,15 +19,31 @@ export function splitTemporaryThreads<
     snoozedThreads: Rows;
     settledThreads: Rows;
   },
->(partition: T) {
-  const temporaryThreads = partition.visibleThreads.filter(
-    (thread) => thread.qhTemporarySince != null,
-  );
+>(
+  partition: T,
+  // Child and cross-environment tasks can be absent from the top-level inbox.
+  accessible: Rows = partition.visibleThreads,
+  projectScope: ReadonlySet<string> | null = null,
+) {
+  const temporaryThreads: EnvironmentThreadShell[] = [];
+  const automaticThreads: EnvironmentThreadShell[] = [];
+  for (const thread of accessible) {
+    if (thread.archivedAt != null || thread.deletedAt != null) continue;
+    if (projectScope && !projectScope.has(`${thread.environmentId}:${thread.projectId}`)) continue;
+    if (thread.qhTemporarySince != null) temporaryThreads.push(thread);
+    else if (isAutomaticallyCreatedThread(thread)) automaticThreads.push(thread);
+  }
+  automaticThreads.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   const ordinary = (rows: Rows) =>
-    temporaryThreads.length === 0 ? rows : rows.filter((thread) => thread.qhTemporarySince == null);
+    temporaryThreads.length === 0 && automaticThreads.length === 0
+      ? rows
+      : rows.filter(
+          (thread) => thread.qhTemporarySince == null && !isAutomaticallyCreatedThread(thread),
+        );
   return {
     ...partition,
     temporaryThreads,
+    automaticThreads,
     pinnedThreads: ordinary(partition.pinnedThreads),
     activeThreads: ordinary(partition.activeThreads),
     workingThreads: ordinary(partition.workingThreads),

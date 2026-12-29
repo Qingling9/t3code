@@ -1,5 +1,7 @@
 import { QhConversationImport } from "@t3tools/contracts/ipc";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import { localDirectory, openGlobalAgents } from "../../custom/globalAgents.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Schema from "effect/Schema";
 
@@ -45,6 +47,65 @@ export const getHostEnvironmentId = makeIpcMethod({
       .readFileString(environment.path.join(environment.stateDir, "environment-id"))
       .pipe(Effect.orElseSucceed(() => ""));
     return contents.trim() || null;
+  }),
+});
+
+const parseGuideRoots = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ workspaceRoot: Schema.String, guideRoot: Schema.String })),
+  ),
+);
+
+// A project guide may live in the user's documents, outside its source checkout. Return a
+// configured directory for this host only. The normal, permission-checked reader opens 项目.md.
+export const getQhProjectGuideRoot = makeIpcMethod({
+  channel: IpcChannels.QH_PROJECT_GUIDE_ROOT_CHANNEL,
+  payload: Schema.Struct({ environmentId: Schema.String, workspaceRoot: Schema.String }),
+  result: Schema.NullOr(Schema.String),
+  handler: Effect.fn("desktop.ipc.localEnvironment.projectGuideRoot")(function* (input) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+    if (
+      !environment.isPackaged ||
+      environment.isDevelopment ||
+      environment.platform !== "win32" ||
+      frontend.current() !== undefined ||
+      !localDirectory(input.workspaceRoot)
+    )
+      return null;
+    if ((yield* getHostEnvironmentId.handler(undefined)) !== input.environmentId) return null;
+    const files = yield* FileSystem.FileSystem;
+    const file = environment.path.join(environment.stateDir, "qh-project-guides.json");
+    return yield* Effect.gen(function* () {
+      if ((yield* files.stat(file)).size > 65536n) return null;
+      const mappings = yield* parseGuideRoots(yield* files.readFileString(file));
+      const found = mappings.find(
+        (row) =>
+          localDirectory(row.workspaceRoot) &&
+          environment.path.relative(row.workspaceRoot, input.workspaceRoot) === "",
+      );
+      return found && localDirectory(found.guideRoot) ? found.guideRoot : null;
+    }).pipe(Effect.orElseSucceed(() => null));
+  }),
+});
+
+export const openQhGlobalAgents = makeIpcMethod({
+  channel: IpcChannels.QH_OPEN_GLOBAL_AGENTS_CHANNEL,
+  payload: Schema.Undefined,
+  result: Schema.Literals(["opened", "missing", "failed"]),
+  handler: Effect.fn("desktop.ipc.localEnvironment.openGlobalAgents")(function* () {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const frontend = yield* DesktopCustomFrontend.DesktopCustomFrontend;
+    if (
+      !environment.isPackaged ||
+      environment.isDevelopment ||
+      environment.platform !== "win32" ||
+      frontend.current() !== undefined
+    ) {
+      return "failed" as const;
+    }
+    const env = yield* HostProcess.Environment;
+    return yield* Effect.promise(() => openGlobalAgents(environment.homeDirectory, env));
   }),
 });
 

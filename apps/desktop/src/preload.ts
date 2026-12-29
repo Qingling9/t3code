@@ -131,6 +131,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   restartAudioService: () => ipcRenderer.invoke(IpcChannels.RESTART_AUDIO_SERVICE_CHANNEL),
   canShowNotificationBanner: () =>
     ipcRenderer.invoke(IpcChannels.CAN_SHOW_NOTIFICATION_BANNER_CHANNEL),
+  recheckNotificationBanner: () =>
+    ipcRenderer.invoke(IpcChannels.CAN_SHOW_NOTIFICATION_BANNER_CHANNEL, true),
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {
@@ -188,6 +190,14 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   getHostEnvironmentId: () => ipcRenderer.invoke(IpcChannels.GET_HOST_ENVIRONMENT_ID_CHANNEL),
   getQhConversationImport: () => ipcRenderer.sendSync(IpcChannels.QH_CONVERSATION_IMPORT_CHANNEL),
+  ...(clientPlatform === "win32" &&
+  ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === false
+    ? {
+        openQhGlobalAgents: () => ipcRenderer.invoke(IpcChannels.QH_OPEN_GLOBAL_AGENTS_CHANNEL),
+        getQhProjectGuideRoot: (input: { environmentId: string; workspaceRoot: string }) =>
+          ipcRenderer.invoke(IpcChannels.QH_PROJECT_GUIDE_ROOT_CHANNEL, input),
+      }
+    : {}),
   getClientSettings: () => ipcRenderer.invoke(IpcChannels.GET_CLIENT_SETTINGS_CHANNEL),
   setClientSettings: (settings) =>
     ipcRenderer.invoke(IpcChannels.SET_CLIENT_SETTINGS_CHANNEL, settings),

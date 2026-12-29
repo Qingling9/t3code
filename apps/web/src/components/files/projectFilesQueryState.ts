@@ -56,6 +56,7 @@ interface ProjectQueryState<A> {
 
 interface ProjectFileQueryState extends ProjectQueryState<ProjectReadFileResult> {
   readonly readError: ProjectReadFileError | null;
+  readonly isMissing: boolean;
   readonly isNotFile: boolean;
   readonly isFile: boolean;
   /** A save was refused, because the file has another text on disk. */
@@ -79,13 +80,14 @@ export function getProjectFileQueryAtom(
   environmentId: EnvironmentId,
   cwd: string,
   relativePath: string | null,
+  allowMissing = false,
 ) {
   return projectEnvironment.readFile({
     environmentId,
     input: {
       cwd,
       relativePath: relativePath ?? EMPTY_PROJECT_FILE_PATH,
-      ...(relativePath === T3_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
+      ...(allowMissing || relativePath === T3_PROJECT_FILE_NAME ? { allowMissing: true } : {}),
     },
   });
 }
@@ -307,6 +309,7 @@ export function useProjectFileQuery(
   relativePath: string | null,
   enabled = true,
   providedResolve?: MessageResolver,
+  allowMissing = false,
 ): ProjectFileQueryState {
   const currentMessages = useMessages();
   const resolve = providedResolve ?? currentMessages;
@@ -316,7 +319,7 @@ export function useProjectFileQuery(
   const isQueryEnabled = enabled;
   const atom =
     enabled && canReadFiles
-      ? getProjectFileQueryAtom(environmentId, cwd, relativePath)
+      ? getProjectFileQueryAtom(environmentId, cwd, relativePath, allowMissing)
       : EMPTY_PROJECT_FILE_QUERY_ATOM;
   const result = useAtomValue(atom);
   const refreshAtom = useAtomRefresh(atom);
@@ -348,6 +351,7 @@ export function useProjectFileQuery(
           : (fileAccess.error ?? resolve(msg("This connection cannot read host files."))),
     isPending: isQueryEnabled && (fileAccess.isPending || result.waiting),
     readError,
+    isMissing: canReadFiles && isMissing && !optimisticFile,
     isNotFile,
     isFile: !isNotFile && (data !== null || readError?.failure === "binary_file"),
     changedOnDisk: optimisticFile?.saved === false && optimisticFile.changedOnDisk,

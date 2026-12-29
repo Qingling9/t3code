@@ -144,6 +144,7 @@ describe("FileBrowserPanel", () => {
       await vi.waitFor(() => expect(onOpenInSidebar).toHaveBeenCalledExactlyOnceWith("README.md"));
       expect(openDefault).not.toHaveBeenCalled();
       click(0, 1);
+      await expect.element(_screen.getByText("/repo/README.md", { exact: true })).toBeVisible();
       click(0, 2);
       expect(openDefault).toHaveBeenCalledExactlyOnceWith({
         environmentId,

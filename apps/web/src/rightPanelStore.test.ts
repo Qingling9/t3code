@@ -453,6 +453,23 @@ describe("rightPanelStore", () => {
     expect(activePanel()).toBeNull();
   });
 
+  it("keeps thread details hidden until explicitly opened, scoped to the thread", () => {
+    const store = useRightPanelStore.getState();
+    const inline = () =>
+      selectThreadPanelOpen(
+        useRightPanelStore.getState().threadPanelVisibilityByThreadKey,
+        refA,
+        "inline",
+      );
+    expect(inline()).toBe(false);
+    store.toggleThreadPanel(refA, "inline");
+    expect(inline()).toBe(true);
+    store.toggleThreadPanel(refA, "inline");
+    store.open(refA, "files");
+    expect(inline()).toBe(false);
+    expect(useRightPanelStore.getState().threadPanelVisibilityByThreadKey).toEqual({});
+  });
+
   it("closes an open thread details popover when opening a thread tab while the panel is open", () => {
     const store = useRightPanelStore.getState();
     const popoverOpen = () =>

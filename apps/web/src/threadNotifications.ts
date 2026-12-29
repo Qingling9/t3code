@@ -26,8 +26,12 @@ const TAG_HASH_PRIME = 0x100000001b3n;
 const TAG_HASH_MASK = 0xffffffffffffffffn;
 
 /** Windows drops toast notifications with the 73-character environment/thread tag. */
-export function threadNotificationTag(environmentId: EnvironmentId, threadId: ThreadId): string {
-  const key = `${environmentId}:${threadId}`;
+export function threadNotificationTag(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  sequence?: number,
+): string {
+  const key = `${environmentId}:${threadId}${sequence === undefined ? "" : `:${sequence}`}`;
   let hash = TAG_HASH_OFFSET_BASIS;
   for (let index = 0; index < key.length; index += 1) {
     hash ^= BigInt(key.charCodeAt(index));
