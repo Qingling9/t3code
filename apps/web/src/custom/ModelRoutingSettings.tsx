@@ -1,4 +1,3 @@
-import { useEffortName } from "./ModelEffortLabel";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   MODEL_ROUTING_LIMIT,
@@ -259,7 +258,6 @@ function PriorityList({
   onChange: (next: readonly ModelRoutingCandidate[]) => void;
 }) {
   const gt = useGT();
-  const effortName = useEffortName();
   const move = (index: number, step: number) => {
     const next = [...items];
     const [item] = next.splice(index, 1);
@@ -371,14 +369,14 @@ function PriorityList({
                   >
                     <SelectTrigger size="sm" aria-label={gt`Reasoning effort`}>
                       <SelectValue>
-                        {selected ? effortName(selected.label) : (effort ?? gt`Agent decides`)}
+                        {selected ? selected.label : (effort ?? gt`Agent decides`)}
                       </SelectValue>
                     </SelectTrigger>
                     <SelectPopup>
                       <SelectItem value="">{gt`Agent decides`}</SelectItem>
                       {choices?.map((choice) => (
                         <SelectItem key={choice.id} value={choice.id}>
-                          {effortName(choice.label)}
+                          {choice.label}
                         </SelectItem>
                       ))}
                     </SelectPopup>

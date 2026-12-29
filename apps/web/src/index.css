@@ -1675,30 +1675,18 @@ html[data-theme-id] [data-chat-header] {
   color: var(--contrast-toolbar-foreground);
 }
 
+/* Keep the reading surface neutral. Only the non-interactive perimeter catches the light. */
 div[data-qh-temporary="true"] {
-  --qh-temporary-accent: light-dark(#c5620d, #ffb04f);
+  --qh-temporary-accent: light-dark(#a36932, #d2a771);
 }
 
 [data-qh-temporary-body] {
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--qh-temporary-accent) 7%, transparent),
-    color-mix(in srgb, var(--qh-temporary-accent) 2%, transparent) 32%,
-    color-mix(in srgb, var(--qh-temporary-accent) 4%, transparent)
-  );
+  background-color: light-dark(white, var(--background));
 }
 
 [data-qh-temporary-body="draft"] [data-slot="composer-context-strip"] {
   background: transparent;
   backdrop-filter: none;
-}
-
-div[data-qh-temporary="true"] > [data-chat-column] > [data-chat-header] {
-  background-image: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--qh-temporary-accent) 13%, transparent),
-    color-mix(in srgb, var(--qh-temporary-accent) 5%, transparent)
-  );
 }
 
 div[data-qh-temporary="true"]::after {
@@ -1707,8 +1695,12 @@ div[data-qh-temporary="true"]::after {
   inset: 0;
   pointer-events: none;
   content: "";
-  border: 2px solid color-mix(in srgb, var(--qh-temporary-accent) 74%, transparent);
-  box-shadow: inset 0 0 18px color-mix(in srgb, var(--qh-temporary-accent) 7%, transparent);
+  border: 2px solid var(--qh-temporary-accent);
+  border-inline: 2px solid color-mix(in srgb, var(--qh-temporary-accent) 88%, transparent);
+  box-shadow:
+    inset 0 0 0 1px light-dark(#fff9, #fff2),
+    inset 0 0 0 2px color-mix(in srgb, var(--qh-temporary-accent) 32%, transparent),
+    inset 0 0 9px color-mix(in srgb, var(--qh-temporary-accent) 18%, transparent);
 }
 
 html[data-theme-id] [data-chat-header] [data-slot="button"],

@@ -644,12 +644,8 @@ export function startThreadNotifications(
         const state = entry.previous.get(threadId);
         if (!state) return;
         const mode = appliedMode;
-        if (
-          mode === "pending" &&
-          !needsResponse(state.status) &&
-          !getClientSettings().inAppNotificationsEnabled
-        )
-          return;
+        // Pending mode should not queue completion banners or duplicate them as in-app toasts.
+        if (mode === "pending" && !needsResponse(state.status)) return;
         if (taskbar && mode !== "off") {
           const key = threadKey({ environmentId, threadId });
           if (

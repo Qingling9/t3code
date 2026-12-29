@@ -8,16 +8,11 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
-import {
-  ArchiveRestoreIcon,
-  BotIcon,
-  ChevronRightIcon,
-  LoaderCircleIcon,
-  TimerIcon,
-} from "lucide-react";
+import { ArchiveRestoreIcon, LoaderCircleIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { ThreadRequestBadge, threadRequestLabel } from "../components/ThreadRequestBadge";
+import { CollapsibleSectionHeader } from "../components/ui/collapsible-section-header";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { toastManager } from "../components/ui/toast";
 import { contextMenuSourceOf } from "../contextMenuSource";
@@ -33,7 +28,7 @@ import { QhTemporaryThreadControl } from "./QhTemporaryThreadControl";
 import { temporaryRows } from "./qhTemporaryThreadList";
 
 interface Props {
-  readonly visible: boolean;
+  readonly alignBottom: boolean;
   readonly drafts: { readonly count: number; readonly content: ReactNode } | null;
   readonly active: readonly EnvironmentThreadShell[];
   readonly automatic: readonly EnvironmentThreadShell[];
@@ -63,12 +58,21 @@ export function QhTemporaryThreadShelf(props: Props) {
   // The same compact, tag-filtered archive query as Settings. The shell invalidates it on change.
   const archive = useArchivedThreadSnapshots([...readable]);
   const rows = temporaryRows(props.active, archive.snapshots, readable, props.projectScope);
-  if (!props.visible) return null;
-  if (rows.length + (props.drafts?.count ?? 0) + props.automatic.length === 0) {
-    return props.children ?? null;
+  const empty = rows.length + (props.drafts?.count ?? 0) + props.automatic.length === 0;
+  if (empty) {
+    return (
+      <>
+        {props.children ? <li role="presentation">{props.children}</li> : null}
+        {props.alignBottom ? <li role="presentation" aria-hidden className="mt-auto h-0" /> : null}
+      </>
+    );
   }
   return (
-    <>
+    <li
+      role="presentation"
+      data-qh-shelves=""
+      className={cn("mx-0.5 min-w-0", props.alignBottom && "mt-auto")}
+    >
       <ThreadShelf {...props} rows={rows} operable={operable} kind="temporary" />
       <ThreadShelf
         {...props}
@@ -77,7 +81,7 @@ export function QhTemporaryThreadShelf(props: Props) {
         kind="automatic"
         drafts={null}
       />
-    </>
+    </li>
   );
 }
 
@@ -97,7 +101,6 @@ function ThreadShelf({
   const count = rows.length + (props.drafts?.count ?? 0);
   if (count === 0) return null;
   const automatic = kind === "automatic";
-  const Icon = automatic ? BotIcon : TimerIcon;
   const pending = new Map<NonNullable<ReturnType<typeof resolveThreadRequest>>, number>();
   let working = 0;
   for (const thread of rows) {
@@ -123,43 +126,41 @@ function ThreadShelf({
   const workingLabel = gt({ context: "thread status" })`Working`;
   return (
     <div
-      className="mb-1 min-w-0"
+      className="min-w-0"
       data-qh-temporary-threads={automatic ? undefined : ""}
       data-qh-automatic-threads={automatic ? "" : undefined}
     >
-      <button
-        type="button"
-        aria-expanded={expanded}
+      <CollapsibleSectionHeader
+        expanded={expanded}
         onClick={() => setExpanded(!expanded)}
-        className="flex h-8 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+        accessory={
+          <>
+            {working > 0 && (
+              <span className="flex shrink-0 items-center gap-1 text-info-foreground tabular-nums">
+                <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />
+                <span className="sr-only">{workingLabel}</span>
+                {working}
+              </span>
+            )}
+            {[...pending].map(([request, count]) => (
+              <span
+                key={request}
+                className="flex shrink-0 items-center gap-1 font-semibold tabular-nums"
+              >
+                <ThreadRequestBadge
+                  compact
+                  request={request}
+                  label={threadRequestLabel(gt, request)}
+                />
+                {count}
+              </span>
+            ))}
+            <span className="font-normal tabular-nums">{count}</span>
+          </>
+        }
       >
-        <ChevronRightIcon
-          aria-hidden
-          className={cn("size-3 shrink-0 rtl:rotate-180", expanded && "rotate-90 rtl:rotate-90")}
-        />
-        <Icon aria-hidden className="size-3.5 shrink-0" />
-        <span className="truncate">
-          {automatic ? gt`Automatically created` : gt`Temporary threads`}
-        </span>
-        <span className="tabular-nums">{count}</span>
-        <span className="ms-auto" />
-        {working > 0 && (
-          <span className="flex shrink-0 items-center gap-1 text-info-foreground tabular-nums">
-            <LoaderCircleIcon aria-hidden className="size-3 motion-safe:animate-spin" />
-            <span className="sr-only">{workingLabel}</span>
-            {working}
-          </span>
-        )}
-        {[...pending].map(([request, count]) => (
-          <span
-            key={request}
-            className="flex shrink-0 items-center gap-1 font-semibold tabular-nums"
-          >
-            <ThreadRequestBadge compact request={request} label={threadRequestLabel(gt, request)} />
-            {count}
-          </span>
-        ))}
-      </button>
+        {automatic ? gt`Automatically created` : gt`Temporary threads`}
+      </CollapsibleSectionHeader>
       {expanded && (
         <ul className="min-w-0 space-y-0.5">
           {props.drafts?.content}

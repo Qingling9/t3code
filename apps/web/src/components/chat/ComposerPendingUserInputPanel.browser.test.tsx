@@ -185,6 +185,12 @@ it("lets active option digits answer the question before type-to-focus types int
     <PanelWithChatShortcuts composerKeys={composerKeys} onToggleOption={onToggleOption} />,
   );
   await expect.element(screen.getByText("Incremental")).toBeVisible();
+  const option = screen.getByRole("button", { name: /Incremental/ }).element();
+  const number = option.querySelector("kbd");
+  expect(number?.textContent).toBe("1");
+  expect(number?.compareDocumentPosition(screen.getByText("Incremental").element())).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 
   await userEvent.click(screen.getByLabelText("Timeline"));
   await userEvent.keyboard("12a");

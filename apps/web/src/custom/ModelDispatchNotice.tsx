@@ -13,7 +13,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { routingEffort } from "@t3tools/shared/modelRouting";
 import { Button } from "../components/ui/button";
-import { ModelEffortLabel, useEffortName } from "./ModelEffortLabel";
+import { ModelEffortLabel } from "./ModelEffortLabel";
 
 export function dispatchNotices(
   rows: readonly ThreadStructureVisibleTurnItem[],
@@ -155,7 +155,6 @@ export function ModelSuggestionCard({
   runId: RunId;
 }) {
   const gt = useGT();
-  const effortName = useEffortName();
   const [dismissed, setDismissed] = useState(false);
   const key = `qh.model-hint.${threadKey}`;
   const [muted] = useState(() => {
@@ -203,7 +202,7 @@ export function ModelSuggestionCard({
       <p className="font-medium">
         {gt`Suggested for this chat`} · {candidate.name} ·{" "}
         {provider.displayName ?? providerInstanceId}
-        {choice && ` · ${effortName(choice.label)}`}
+        {choice && ` · ${choice.label}`}
       </p>
       <p className="text-muted-foreground">{reason}</p>
       <div className="flex flex-wrap gap-1">

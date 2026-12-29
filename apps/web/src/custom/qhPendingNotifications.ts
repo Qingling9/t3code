@@ -8,7 +8,7 @@ import {
 
 // Keep QH's additional choice local. Older T3 clients only understand the four upstream modes.
 const key = "qh.notifyPending.v1";
-// An absent preference used to default to pending. Keep both explicit choices on upgrade.
+// Default to requests for action. An explicit opt-out still wins on upgrade.
 const preference = Schema.NullOr(Schema.Boolean);
 export type QhNotificationMode = ClientSettings["notificationMode"] | "pending";
 
@@ -22,8 +22,7 @@ export function effectiveNotificationMode(
   enabled = readLocalStorageValue(key, null, preference),
 ): QhNotificationMode {
   if (mode !== "off" || !supportsPendingNotifications()) return mode;
-  if (enabled === null) return "notifications";
-  return enabled ? "pending" : "off";
+  return enabled === false ? "off" : "pending";
 }
 
 export function subscribePendingNotifications(listener: () => void) {

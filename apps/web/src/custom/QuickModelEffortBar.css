@@ -45,6 +45,12 @@
     inset 0 1px 1px #fff8d845;
 }
 
+/* Give the seven English stops room on a wide desktop without changing the reading column. */
+:root:not([data-chat-width="wide"], [data-chat-width="full"])
+  [data-chat-composer-stack]:has([data-ql-effort-slider]) {
+  --chat-content-max-width: 56rem;
+}
+
 [data-ql-effort-slider] {
   --qh-step: calc(100% / var(--qh-levels));
   --qh-accent: color-mix(
@@ -52,7 +58,31 @@
     #0086da,
     #6339ee calc(var(--qh-selected) * 100% / (var(--qh-levels) - 1))
   );
-  min-width: min(100cqi, var(--qh-levels) * clamp(1.875rem, 4.15cqi, 2.5rem));
+  /* Use the provider's full level names. Adjacent short labels leave room for Extra High. */
+  width: min(calc(100cqi - 0.75rem), var(--qh-levels) * clamp(3.3rem, 6cqi, 4.125rem));
+  margin-inline: 0.375rem;
+}
+
+@container quick-model (width < 58rem) {
+  [data-ql-effort-step] {
+    font-size: 0.75rem;
+  }
+}
+
+@container quick-model (width < 25rem) {
+  [data-ql-effort-slider] {
+    width: max-content;
+    min-width: 100%;
+    max-width: none;
+    grid-auto-columns: minmax(4rem, 1fr);
+    margin-inline: 0;
+  }
+
+  [data-ql-quick-model-bar] > :has([data-ql-effort-slider]) {
+    max-width: 100%;
+    justify-content: flex-start;
+    overflow-x: auto;
+  }
 }
 
 /* Centers stay on the same grid as the labels, including fractional column widths. */

@@ -3792,6 +3792,82 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       onFileDropDraft={handleFileDrop}
     />
   );
+  const qhShelves = (
+    <QhTemporaryThreadShelf
+      key="qh-shelves"
+      alignBottom={workingThreads.length + snoozedThreads.length === 0}
+      active={temporaryThreads}
+      automatic={automaticThreads}
+      drafts={
+        temporaryDraftIds.length > 0
+          ? { count: temporaryDraftIds.length, content: draftBlock(true) }
+          : null
+      }
+      environmentIds={connectedEnvironmentIds}
+      environmentLabels={environmentLabelById}
+      projectNames={projectDisplayNameByKey}
+      projectScope={scopedProjectKeys}
+      routeKey={routeThreadRef ? scopedThreadKey(routeThreadRef) : null}
+      onOpen={navigateToThread}
+      onRestore={unarchiveThread}
+      onMenu={handleThreadContextMenu}
+    >
+      {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
+      {showEmptyState ? (
+        <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
+          {projects.length === 0 ? (
+            <>
+              <span>
+                <T>No projects yet</T>
+              </span>
+              <button
+                type="button"
+                onClick={openAddProjectCommandPalette}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <PlusIcon className="-mx-0.5 size-3" />
+                <T>Add project</T>
+              </button>
+            </>
+          ) : scopedProjectGroups.length > 0 ? (
+            <>
+              <span>
+                {settledCount > 0
+                  ? scopedProjectGroups.length > 1
+                    ? gt`No active threads in these projects`
+                    : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
+                  : scopedProjectGroups.length > 1
+                    ? gt`No threads in these projects yet`
+                    : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setProjectScopeKeys([])}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <T>Show all projects</T>
+              </button>
+            </>
+          ) : hasEnvironmentFilter ? (
+            <>
+              <span>
+                <T>No threads in the selected environments</T>
+              </span>
+              <button
+                type="button"
+                onClick={() => changeEnvironmentFilter(new Set())}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
+              >
+                <T>Show all environments</T>
+              </button>
+            </>
+          ) : (
+            <T>No threads yet</T>
+          )}
+        </div>
+      ) : null}
+    </QhTemporaryThreadShelf>
+  );
   return (
     <SidebarFolderDrop>
       <SidebarChromeHeader isElectron={isElectron} />
@@ -3967,79 +4043,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               </p>
             )
           ) : null}
-          <QhTemporaryThreadShelf
-            visible={showThreadList}
-            active={temporaryThreads}
-            automatic={automaticThreads}
-            drafts={
-              temporaryDraftIds.length > 0
-                ? { count: temporaryDraftIds.length, content: draftBlock(true) }
-                : null
-            }
-            environmentIds={connectedEnvironmentIds}
-            environmentLabels={environmentLabelById}
-            projectNames={projectDisplayNameByKey}
-            projectScope={scopedProjectKeys}
-            routeKey={routeThreadRef ? scopedThreadKey(routeThreadRef) : null}
-            onOpen={navigateToThread}
-            onRestore={unarchiveThread}
-            onMenu={handleThreadContextMenu}
-          >
-            {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
-            {showEmptyState ? (
-              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-                {projects.length === 0 ? (
-                  <>
-                    <span>
-                      <T>No projects yet</T>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={openAddProjectCommandPalette}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <PlusIcon className="-mx-0.5 size-3" />
-                      <T>Add project</T>
-                    </button>
-                  </>
-                ) : scopedProjectGroups.length > 0 ? (
-                  <>
-                    <span>
-                      {settledCount > 0
-                        ? scopedProjectGroups.length > 1
-                          ? gt`No active threads in these projects`
-                          : gt`No active threads in ${{ project: scopedProjectGroups[0]!.displayName }}`
-                        : scopedProjectGroups.length > 1
-                          ? gt`No threads in these projects yet`
-                          : gt`No threads in ${{ project: scopedProjectGroups[0]!.displayName }} yet`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setProjectScopeKeys([])}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <T>Show all projects</T>
-                    </button>
-                  </>
-                ) : hasEnvironmentFilter ? (
-                  <>
-                    <span>
-                      <T>No threads in the selected environments</T>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => changeEnvironmentFilter(new Set())}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                    >
-                      <T>Show all environments</T>
-                    </button>
-                  </>
-                ) : (
-                  <T>No threads yet</T>
-                )}
-              </div>
-            ) : null}
-          </QhTemporaryThreadShelf>
           {showThreadList ? (
             <DndContext
               sensors={dndSensors}
@@ -4066,8 +4069,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   // controls.
                   role="presentation"
                   className={cn(
-                    "relative flex flex-col gap-px",
-                    sidebarListItems.length > 0 && "flex-1",
+                    "relative flex flex-1 flex-col gap-px",
                     actionSweep !== null && "**:pointer-events-none",
                     // Projected rows (two boundary labels, two hints) extend the scroll range; a range that
                     // shrinks as the target changes clamps scrollTop and flips the target under a still pointer.
@@ -4440,12 +4442,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           break;
                         case "settled-header":
                           items.push(
+                            qhShelves,
                             <SidebarSectionHeader
                               key="settled-shelf-header"
                               marker="settled-header"
-                              className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
-                              )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}
                               dragging={from !== null}
@@ -4477,6 +4477,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           break;
                       }
                     }
+                    if (sidebarListItems.length === 0) items.push(qhShelves);
                     return items;
                   })()}
                   {settledShelfExpanded && hiddenSettledCount > 0 ? (

@@ -344,7 +344,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                 className={cn("pt-0.5 text-foreground/85", questionTextAlign)}
               />
             </div>
-            {/* Rows span the header row's width so the radios align with the question text and the shortcut column sits under the dismiss button. */}
+            {/* Keep the option number next to its label, including when the answer box takes focus. */}
             <div
               ref={optionsRef}
               role="group"
@@ -375,6 +375,9 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         <OptionRadio checked={isSelected} />
                       )}
                     </span>
+                    <Kbd aria-hidden="true" dir="ltr" className="shrink-0">
+                      {index + 1}
+                    </Kbd>
                     <div className="min-w-0 flex-1 flex flex-col gap-0.5">
                       <span className="text-sm font-medium" dir={textDirection(option.label)}>
                         {option.label}
@@ -388,7 +391,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         </span>
                       ) : null}
                     </div>
-                    {index < 9 ? (
+                    {index < 9 && shortcutBadgePrefix ? (
                       <span className="flex h-5 min-w-7 shrink-0 items-center justify-end sm:min-w-6">
                         <Kbd>{`${shortcutBadgePrefix}${index + 1}`}</Kbd>
                       </span>
@@ -415,7 +418,7 @@ const ComposerPendingUserInputCard = memo(function ComposerPendingUserInputCard(
                         cwd={cwd}
                         threadRef={threadRef}
                         lineBreaks
-                        className="ps-9 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-8"
+                        className="ps-16 pe-2 pb-1.5 text-xs text-foreground/70 sm:ps-15"
                       />
                     ) : null}
                   </div>

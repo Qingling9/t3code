@@ -10,7 +10,7 @@ import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { CheckIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
-import { msg, useGT, useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { memo, type CSSProperties, type PointerEvent, useId, useState } from "react";
 
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
@@ -47,20 +47,6 @@ const PREFERRED_DEFAULT_MODELS = [
   "claude-sonnet-5-5",
   "gpt-6.2-sol",
 ];
-
-const EFFORT_SHORT_LABELS: Record<string, string> = {
-  auto: msg("自动"),
-  none: msg("关"),
-  minimal: msg("极低"),
-  low: msg("低"),
-  medium: msg("中"),
-  high: msg("高"),
-  xhigh: msg("极高"),
-  max: msg("最大"),
-  ultra: msg("超强"),
-  ultrathink: msg("深度"),
-  persistent: msg("Persistent"),
-};
 
 function compactModelName(option: AppModelOption): string {
   const base = (option.shortName || option.name || option.slug).trim();
@@ -216,9 +202,9 @@ function QuickModelTraits({
   if (levels.length < 2 && !speeds.length) return null;
 
   return (
-    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 @max-[792px]/quick-model:gap-x-1">
+    <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 @max-[916px]/quick-model:gap-x-1">
       {speeds.map(({ id, ultra, active, description, toggle }) => {
-        const label = ultra ? gt`Ultrafast` : gt`Fast`;
+        const label = ultra ? "Ultrafast" : "Fast";
         return (
           <SharedTooltipTrigger
             key={id}
@@ -231,7 +217,7 @@ function QuickModelTraits({
               disabled={Boolean(disabledReason)}
               onClick={toggle}
               data-ql-speed-choice=""
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 @max-[792px]/quick-model:px-1.5"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-2 text-xs font-medium text-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 @max-[916px]/quick-model:px-1.5"
             >
               <FastBolt ultra={ultra} />
               {label}
@@ -244,7 +230,7 @@ function QuickModelTraits({
           role="radiogroup"
           aria-label={gt`推理强度`}
           data-ql-effort-slider="1"
-          className="relative grid w-max max-w-full touch-pan-y grid-flow-col auto-cols-fr select-none has-disabled:opacity-50"
+          className="relative grid max-w-full touch-pan-y grid-flow-col auto-cols-fr select-none has-disabled:opacity-50"
           style={
             {
               "--qh-levels": levels.length,
@@ -264,8 +250,7 @@ function QuickModelTraits({
         >
           {selectedIndex >= 0 ? <span aria-hidden="true" data-ql-effort-thumb="" /> : null}
           {levels.map((option, index) => {
-            const short = EFFORT_SHORT_LABELS[option.id.toLowerCase()];
-            const label = short ? m(short) : option.label;
+            const label = option.label;
             const checked = index === selectedIndex;
             return (
               <SharedTooltipTrigger
@@ -291,9 +276,7 @@ function QuickModelTraits({
                   onChange={() => traits.changeSelect(effort, option.id)}
                   className="absolute inset-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                 />
-                <span className="pointer-events-none max-w-full truncate px-1 @max-[792px]/quick-model:px-0.5">
-                  {label}
-                </span>
+                <span className="pointer-events-none whitespace-nowrap">{label}</span>
               </SharedTooltipTrigger>
             );
           })}
@@ -416,7 +399,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
       data-ql-quick-model-bar="1"
       className="@container/quick-model flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/40 px-2.5 py-1.5"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[792px]/quick-model:gap-0.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1 @max-[916px]/quick-model:gap-0.5">
         {resolvedFavoriteItems.map((item) => {
           const isActive =
             item.instanceId === props.selectedInstanceId &&
@@ -438,7 +421,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                 disabled={Boolean(disabledReason)}
                 onClick={() => props.onProviderModelSelect(item.instanceId, item.option.slug)}
                 data-ql-model-choice=""
-                className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[792px]/quick-model:gap-1 @max-[792px]/quick-model:px-1"
+                className="inline-flex h-8 max-w-40 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-45 @max-[916px]/quick-model:gap-1 @max-[916px]/quick-model:px-1.5 @max-[792px]/quick-model:px-1"
               >
                 <ProviderInstanceIcon
                   driverKind={item.driverKind}
@@ -540,7 +523,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
               type="button"
               disabled={Boolean(props.disabledReason)}
               onClick={props.onOpenAllModels}
-              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 @max-[792px]/quick-model:px-1"
+              className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-xl px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40 @max-[916px]/quick-model:px-1"
             >
               <span>{gt`全部`}</span>
               <ChevronDownIcon className="size-3" />

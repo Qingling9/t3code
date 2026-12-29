@@ -242,6 +242,15 @@ it("keeps agent-created conversations in a collapsed shelf beside the temporary 
   const group = screen.getByRole("button", { name: /Automatically created/ });
   await expect.element(group).toHaveAttribute("aria-expanded", "false");
   await expect.element(group).toHaveTextContent("Automatically created2");
+  const temporary = screen.getByRole("button", { name: /Temporary threads/ });
+  const settled = screen.getByTestId("sidebar-settled-header");
+  const normal = screen.getByText("Thread 1").first().element();
+  const rows = [normal, temporary.element(), group.element(), settled.element()];
+  for (const [index, row] of rows.slice(1).entries()) {
+    expect(
+      rows[index]!.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  }
   await expect.element(screen.getByText("Thread 1").first()).toBeInTheDocument();
   await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Thread 3")).not.toBeInTheDocument();
