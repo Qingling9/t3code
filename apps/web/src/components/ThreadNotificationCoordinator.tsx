@@ -1,3 +1,4 @@
+import { isAutomaticallyCreatedThread } from "@t3tools/client-runtime/state/thread-list";
 import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
@@ -152,6 +153,16 @@ export function startThreadNotifications(
     if (active.environmentId !== environmentId || active.threadId === undefined) return false;
     if (active.threadId === thread.id) return true;
     return thread.lineage.sideChat === true && activePanelThreadId() === thread.id;
+  };
+  const isForegroundThread = (environmentId: EnvironmentId, thread: EnvironmentThreadShell) => {
+    const ref = { environmentId, threadId: thread.id };
+    return (
+      isThreadPopoutFocused(ref) ||
+      (document.visibilityState === "visible" &&
+        document.hasFocus() &&
+        isOnScreen(environmentId, thread) &&
+        !isThreadPoppedOut(ref))
+    );
   };
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
@@ -333,9 +344,12 @@ export function startThreadNotifications(
     )
       return;
     const { inAppNotificationsEnabled, notificationsOnlyWhenNeeded } = getClientSettings();
-    // Only when needed quiets sounds and system notifications for finished turns; toasts are their own setting.
+    // Check again after the asynchronous Windows/fullscreen probe, before any sound.
+    if (taskbar && isForegroundThread(environmentId, thread)) return;
+    // Windows "Notifications only" includes direct results. Pending mode stays requests-only.
     const mode =
       kind === "completion" &&
+      !(taskbar && appliedMode === "notifications") &&
       !resolveThreadAlertKinds(notificationsOnlyWhenNeeded).notifyOnCompletion
         ? "off"
         : (appliedMode ?? "off");
@@ -408,7 +422,7 @@ export function startThreadNotifications(
       });
       openToasts.set(toastKey, [...(openToasts.get(toastKey) ?? []), toastId]);
     };
-    // Prefer a single Windows system banner, even for the active conversation.
+    // Prefer one Windows banner over a second in-app toast.
     if (!desktopBanner || (!taskbar && focused)) {
       showInApp();
       return;
@@ -554,6 +568,9 @@ export function startThreadNotifications(
         continue;
       }
       const thread = presentThreadShell(environmentId, rawThread, subagentRequest);
+      // A delegated request is already reflected on its parent, even across environments.
+      // Skip child alerts and badge entries, without hiding the task or marking it read.
+      if (taskbar && isAutomaticallyCreatedThread(thread)) continue;
       let status = resolveThreadListStatus(thread);
       if (status === "ready" && thread.latestRun?.status === "failed") status = "failed";
       // The parent already represents any pending request from a side chat.
@@ -646,6 +663,7 @@ export function startThreadNotifications(
         const mode = appliedMode;
         // Pending mode should not queue completion banners or duplicate them as in-app toasts.
         if (mode === "pending" && !needsResponse(state.status)) return;
+        if (taskbar && isForegroundThread(environmentId, state.thread)) return;
         if (taskbar && mode !== "off") {
           const key = threadKey({ environmentId, threadId });
           if (

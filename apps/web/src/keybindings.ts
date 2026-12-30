@@ -1,3 +1,4 @@
+import { qhComposerEnter } from "./custom/qhComposerKeys";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
@@ -114,7 +115,7 @@ function evaluateWhenNode(node: KeybindingWhenNode, context: ShortcutMatchContex
   }
 }
 
-function matchesWhenClause(
+export function matchesWhenClause(
   whenAst: KeybindingWhenNode | undefined,
   context: ShortcutMatchContext,
 ): boolean {
@@ -181,6 +182,7 @@ export function effectiveShortcutsForCommand(
     if (!matchesWhenClause(binding.whenAst, context)) continue;
 
     const shortcut = shortcutForContext(binding, context);
+    if (context.composerFocus && qhComposerEnter(shortcut)) continue;
     const conflictKey = shortcutConflictKey(shortcut, platform);
     if (claimedShortcuts.has(conflictKey)) {
       continue;
@@ -322,6 +324,8 @@ function matchShortcutCommand(
     if (!binding) continue;
     if (!matchesKey(binding)) continue;
     const bindingContext = readContext();
+    // These keys belong to the editor even when the prompt is empty and a queue exists.
+    if (bindingContext.composerFocus && qhComposerEnter(event)) return null;
     const contextDependent = resolveShortcutForComposerModifier(binding, true) !== binding.shortcut;
     if (contextDependent && !matchesEvent(shortcutForContext(binding, bindingContext))) continue;
     if (!matchesWhenClause(binding.whenAst, bindingContext)) continue;

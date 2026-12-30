@@ -13169,7 +13169,6 @@
   "8411300c8b7d4c5f": "Copia el texto en esta respuesta. Se conservan el borrador original y los adjuntos.",
   "cc6e3450ffea3123": "Incluir borrador",
   "a879b501398ec896": ["Modelos nuevos (", ["count"], ")"],
-  "857f65a48fc03518": "Delegado con",
   "629d2712977ce8f8": ["Modelos y esfuerzo de razonamiento de ", ["count"], " tareas"],
   "09bd77fe55fb2a4d": ["Tarea ", ["number"]],
   "5d16b83a3c5d85be": "Sugerencia para este chat",
@@ -13651,5 +13650,13 @@
   "2c2dff80f91e72c9": "Usar ajustes del portátil",
   "e46402acbc8d1de2": "Sugerencias automáticas",
   "45efa5e8a15ce860": "Sin favoritos",
-  "6f71b5032db7cc22": "Revisar cambios"
+  "6f71b5032db7cc22": "Revisar cambios",
+  "f2450030f46fe2fc": "Chat: Salto de línea",
+  "ccf2378dc883874e": "Chat: Encolar o enviar",
+  "45ca544a5d7053a7": "Chat: Nuevo chat temporal",
+  "d68ceaf43c69e3a9": "Ctrl+Enter inserta un salto de línea. Mayús+Enter encola si hay una tarea en curso o envía si no la hay. Fuera del terminal, Ctrl+N abre un chat temporal.",
+  "aaee97b5cc9343c2": "Mayús+Enter pone el mensaje de seguimiento en cola independientemente de este ajuste.",
+  "c80907d29a0c3906": "Fuera del chat, se muestran avisos silenciosos de resultados, errores, preguntas y aprobaciones. Se aplazan en pantalla completa. Las tareas automáticas no avisan por separado.",
+  "7f2c3d6eda6c8c5e": ["Turno principal: ", ["level"]],
+  "2f2632790a3fb8f4": ["Selección del panel: ", ["level"]]
 }

@@ -53,13 +53,19 @@ export function dispatchNotices(
 type DispatchRow = Pick<
   OrchestrationV2Subagent,
   "modelSelection" | "model" | "executedModel" | "title" | "remoteChild"
-> & { id: string };
+> & { id: string; providerInstanceId?: ProviderInstanceId | undefined };
+
+type ParentSelections = {
+  runSelection?: ModelSelection | undefined;
+  panelSelection?: ModelSelection | null | undefined;
+};
 
 export function LaunchedModelNotice({
   ids,
   environmentId,
   providers,
-}: {
+  ...parent
+}: ParentSelections & {
   ids: readonly string[];
   environmentId: EnvironmentId;
   providers: readonly ServerProvider[];
@@ -70,6 +76,7 @@ export function LaunchedModelNotice({
   );
   return (
     <ModelDispatchNotice
+      {...parent}
       tasks={rows.map((thread) => ({
         id: thread.id,
         title: thread.title,
@@ -84,32 +91,44 @@ export function LaunchedModelNotice({
 export function ModelDispatchNotice({
   tasks,
   providers,
-}: {
+  runSelection,
+  panelSelection,
+}: ParentSelections & {
   tasks: readonly DispatchRow[];
   providers: readonly ServerProvider[];
 }) {
   const gt = useGT();
   const first = tasks[0];
   if (!first) return null;
-  const label = (task: DispatchRow) => (
-    <ModelEffortLabel
-      selection={task.modelSelection}
-      model={task.model}
-      executed={task.executedModel}
-      provider={
-        task.remoteChild
-          ? undefined
-          : providers.find((p) => p.instanceId === task.modelSelection?.instanceId)
-      }
-    />
-  );
+  const label = (task: DispatchRow) => {
+    const instanceId = task.providerInstanceId ?? task.modelSelection?.instanceId;
+    const slug = task.executedModel || task.modelSelection?.model || task.model;
+    const provider = providers.find((item) => item.instanceId === instanceId);
+    // A linked machine can have different option descriptors. Only reuse a display name
+    // when the parent selected this exact model on the same provider.
+    const parent = runSelection ?? panelSelection;
+    const name =
+      !task.remoteChild || (parent?.model === slug && parent?.instanceId === instanceId)
+        ? provider?.models.find((item) => item.slug === slug)?.name
+        : undefined;
+    return (
+      <ModelEffortLabel
+        selection={task.modelSelection}
+        runSelection={runSelection}
+        panelSelection={panelSelection}
+        dispatchInstanceId={instanceId}
+        dispatchName={name}
+        model={task.model}
+        executed={task.executedModel}
+        provider={task.remoteChild ? undefined : provider}
+      />
+    );
+  };
   return (
     <div className="mb-1.5 min-w-0 px-1 text-xs text-muted-foreground">
       {tasks.length === 1 ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span>
-            {gt`Model routing`} · {gt`Dispatched with`}
-          </span>
+          <span>{gt`Subagent`}</span>
           {label(first)}
         </div>
       ) : (

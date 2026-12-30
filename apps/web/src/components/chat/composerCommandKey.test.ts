@@ -231,3 +231,40 @@ describe("composer menu arrows", () => {
     },
   );
 });
+
+describe("Windows QH editor", () => {
+  it.each(["ready", "running", "connecting"] as const)(
+    "keeps Ctrl+Enter local and Shift+Enter in the same chat when %s",
+    (phase) => {
+      vi.stubGlobal("window", { desktopBridge: { getClientPlatform: () => "win32" } });
+      try {
+        for (const followUpBehavior of ["steer", "queue"] as const) {
+          for (const sendShortcut of ["enter", "mod-enter", "mod-enter-multiline"] as const) {
+            const { input, submitComposer } = setup("first\nsecond", true);
+            const onKey = composerCommandKeyHandler({
+              ...input,
+              phase,
+              sendShortcut,
+              followUpBehavior,
+            });
+            const key = (overrides: Partial<KeyboardEvent>) =>
+              ({ ...keyEvent("Enter", false), ...overrides }) as KeyboardEvent;
+            expect(onKey("Enter", key({ ctrlKey: true }))).toBe(false);
+            expect(onKey("Enter", key({ shiftKey: true, isComposing: true }))).toBe(true);
+            expect(onKey("Enter", key({ shiftKey: true, repeat: true }))).toBe(true);
+            expect(onKey("Enter", key({ shiftKey: true, keyCode: 229 }))).toBe(true);
+            expect(submitComposer).not.toHaveBeenCalled();
+            expect(onKey("Enter", key({ shiftKey: true }))).toBe(true);
+            expect(submitComposer).toHaveBeenCalledExactlyOnceWith(
+              undefined,
+              phase === "ready" ? "auto" : "queue",
+              "foreground",
+            );
+          }
+        }
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+});

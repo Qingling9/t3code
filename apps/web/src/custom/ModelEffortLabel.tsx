@@ -1,4 +1,4 @@
-import { formatSelectedEffort } from "@t3tools/client-runtime/state/thread-execution";
+import { resolveModelEffort } from "./resolveModelEffort";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { useGT } from "gt-react";
@@ -22,7 +22,15 @@ export function ModelEffortLabel({
   executed,
   provider,
   label,
+  runSelection,
+  panelSelection,
+  dispatchInstanceId,
+  dispatchName,
 }: {
+  runSelection?: ModelSelection | undefined;
+  panelSelection?: ModelSelection | null | undefined;
+  dispatchInstanceId?: ModelSelection["instanceId"] | undefined;
+  dispatchName?: string | undefined;
   selection?: ModelSelection | null | undefined;
   model?: string | null | undefined;
   executed?: string | null | undefined;
@@ -31,16 +39,24 @@ export function ModelEffortLabel({
 }) {
   const gt = useGT();
   const slug = executed || selection?.model || model;
-  const matching = selection?.model === slug ? selection : undefined;
-  const descriptors = provider?.models.find((m) => m.slug === slug)?.capabilities
-    ?.optionDescriptors;
-  const effort = formatSelectedEffort(matching ?? undefined, descriptors);
-  const modelText = (!executed && label) || slug || gt`Unknown model`;
-  const effortText = effort
-    ? Object.hasOwn(fallbackLabels, effort)
-      ? fallbackLabels[effort]
-      : effort
-    : gt`Effort not reported`;
+  const catalogModel = provider?.models.find((item) => item.slug === slug);
+  const { effort, source } = resolveModelEffort({
+    slug,
+    selection,
+    runSelection,
+    panelSelection,
+    dispatchInstanceId,
+    descriptors: catalogModel?.capabilities?.optionDescriptors,
+  });
+  const modelText = (!executed && label) || dispatchName || slug || gt`Unknown model`;
+  const level = effort && Object.hasOwn(fallbackLabels, effort) ? fallbackLabels[effort] : effort;
+  const effortText = !level
+    ? gt`Effort not reported`
+    : source === "run"
+      ? gt`Parent turn selected ${{ level }}`
+      : source === "panel"
+        ? gt`Panel selection: ${{ level }}`
+        : level;
   return (
     <SharedTooltipTrigger
       render={<span className="inline-flex min-w-0 max-w-full items-baseline gap-1" />}

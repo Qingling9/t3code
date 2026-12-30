@@ -12909,7 +12909,6 @@
   "8411300c8b7d4c5f": "Kopiera texten till svaret. Utkastet och bilagorna finns kvar.",
   "cc6e3450ffea3123": "Infoga utkast",
   "a879b501398ec896": ["Nya modeller (", ["count"], ")"],
-  "857f65a48fc03518": "Delegerat med",
   "629d2712977ce8f8": ["Modeller och resonemangsnivå för ", ["count"], " uppgifter"],
   "09bd77fe55fb2a4d": ["Uppgift ", ["number"]],
   "5d16b83a3c5d85be": "Förslag för den här chatten",
@@ -13391,5 +13390,13 @@
   "2c2dff80f91e72c9": "Använd den bärbara datorns inställningar",
   "e46402acbc8d1de2": "Automatiska förslag",
   "45efa5e8a15ce860": "Inga favoriter",
-  "6f71b5032db7cc22": "Granska ändringar"
+  "6f71b5032db7cc22": "Granska ändringar",
+  "f2450030f46fe2fc": "Chatt: Radbrytning",
+  "ccf2378dc883874e": "Chatt: Köa eller skicka",
+  "45ca544a5d7053a7": "Chatt: Ny tillfällig chatt",
+  "d68ceaf43c69e3a9": "Ctrl+Enter infogar en ny rad. Skift+Enter köar under pågående arbete, annars skickas meddelandet. Utanför terminalen startar Ctrl+N en tillfällig chatt.",
+  "aaee97b5cc9343c2": "Skift+Enter köar ett följdmeddelande oavsett den här inställningen.",
+  "c80907d29a0c3906": "När du lämnat chatten visas tysta aviseringar om resultat, fel, frågor och godkännanden. Helskärm fördröjer dem. Automatiska uppgifter aviseras inte separat.",
+  "7f2c3d6eda6c8c5e": ["Val i huvudchatten för den här turen: ", ["level"]],
+  "2f2632790a3fb8f4": ["Val i panelen: ", ["level"]]
 }

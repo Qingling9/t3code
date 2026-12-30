@@ -1,3 +1,4 @@
+import { windowsQhKeys } from "../custom/qhComposerKeys";
 import { QhGuidePrompt } from "../custom/QhGuidePrompt";
 import { CustomBuildStamp } from "../custom/CustomBuildStamp";
 import { QhThreadNote } from "../custom/QhThreadNote";
@@ -1846,6 +1847,10 @@ export default function ChatView(props: ChatViewProps) {
   });
   const optimisticCompactionMessage = optimisticUserMessages.at(-1);
   const routingRun = serverConfig?.settings.modelRouting?.enabled ? activeLatestRun?.runId : null;
+  // The panel may already have changed since this run was submitted.
+  const routingSelection = routingRun
+    ? serverProjection?.runs.findLast((run) => run.id === routingRun)?.modelSelection
+    : undefined;
   const { launchedIds, suggestion } = dispatchNotices(
     serverConversationRows,
     routingRun,
@@ -3943,7 +3948,7 @@ export default function ChatView(props: ChatViewProps) {
       });
   });
   const steerShortcuts = effectiveShortcutsForCommand(keybindings, "thread.steerQueuedMessage", {
-    context: { terminalFocus: false },
+    context: { terminalFocus: false, composerFocus: windowsQhKeys(), composerEmpty: true },
   });
   const steerShortcut =
     (steerShortcuts[0]?.key === "enter" &&
@@ -4899,12 +4904,20 @@ export default function ChatView(props: ChatViewProps) {
                     />
                     {routingRun && projectedSubagents.length > 0 ? (
                       <ModelDispatchNotice
+                        runSelection={routingSelection}
+                        panelSelection={
+                          composerSelectedModelSelection ?? activeThread?.modelSelection
+                        }
                         tasks={projectedSubagents.filter((task) => task.runId === routingRun)}
                         providers={providerStatuses}
                       />
                     ) : null}
                     {launchedIds.length > 0 ? (
                       <LaunchedModelNotice
+                        runSelection={routingSelection}
+                        panelSelection={
+                          composerSelectedModelSelection ?? activeThread?.modelSelection
+                        }
                         ids={launchedIds}
                         environmentId={environmentId}
                         providers={providerStatuses}

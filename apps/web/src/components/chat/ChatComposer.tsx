@@ -1,3 +1,4 @@
+import { qhComposerEnter, shiftEnterMode, windowsQhKeys } from "../../custom/qhComposerKeys";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -3246,12 +3247,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       event.stopImmediatePropagation();
       submitComposer(
         undefined,
-        resolveComposerDispatchMode({
-          running: phase === "running" || phase === "connecting",
-          alternateModifier: intent === "alternate",
-          canSteer,
-          activeTurnDefault: followUpBehavior,
-        }),
+        qhComposerEnter(event) === "send"
+          ? shiftEnterMode(phase === "running" || phase === "connecting")
+          : resolveComposerDispatchMode({
+              running: phase === "running" || phase === "connecting",
+              alternateModifier: intent === "alternate",
+              canSteer,
+              activeTurnDefault: followUpBehavior,
+            }),
         intent === "next" && readSendAndNextChord(event).staysInThread ? "foreground" : intent,
       );
     },
@@ -5151,18 +5154,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     />
   );
   // Resolved outside the footer's JSX: inline, the prompt becomes a dependency of the whole footer and every typed character rebuilds it.
-  const alternateSendShortcutLabel = shortcutLabelForCommand(
-    keybindings,
-    "composer.sendAlternate",
-    {
-      context: {
-        composerFocus: true,
-        draftThreadRoute: routeKind === "draft",
-        turnRunning: true,
-        composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
-      },
-    },
-  );
+  const alternateSendShortcutLabel =
+    windowsQhKeys() && followUpBehavior === "steer"
+      ? "Shift+Enter"
+      : shortcutLabelForCommand(keybindings, "composer.sendAlternate", {
+          context: {
+            composerFocus: true,
+            draftThreadRoute: routeKind === "draft",
+            turnRunning: true,
+            composerRequiresModifier: composerRequiresModifier(settings.sendShortcut, prompt),
+          },
+        });
   const stopShortcutLabel = backgroundThread
     ? null
     : shortcutLabelForCommand(keybindings, "thread.stop", {

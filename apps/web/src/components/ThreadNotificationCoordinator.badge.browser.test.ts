@@ -146,6 +146,7 @@ class TestNotification extends EventTarget {
 const thread = {
   id: "thread",
   title: "Test thread",
+  createdBy: "user",
   archivedAt: null as string | null,
   hasPendingApprovals: false,
   hasPendingUserInput: false,
@@ -177,7 +178,7 @@ function toV2ThreadShell(input: typeof thread) {
       relationshipToParent: null,
     },
     forkedFrom: null,
-    createdBy: "user",
+    createdBy: input.createdBy,
     creationSource: "web",
     latestRunId: latestTurn.turnId,
     activeRunId: null,
@@ -306,7 +307,7 @@ it("honors an explicit opt-out on Windows instead of silently re-enabling prompt
   }
 });
 
-it("notifies once in the current and other threads without taking focus or duplicating in-app toasts", async () => {
+it("only banners the other chat while focused, and retains both real requests on the taskbar", async () => {
   using _desktop = qhWindows();
   await using app = await setup("zh");
   state.mode = "off";
@@ -316,8 +317,8 @@ it("notifies once in the current and other threads without taking focus or dupli
   app.start();
   state.shells.set("one", shell({ hasPendingUserInput: true }));
   state.shells.set("two", shell({ hasPendingApprovals: true }));
-  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
-  expect(TestNotification.sent[1]?.title).toBe("需要审批");
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.title).toBe("需要审批");
   window.dispatchEvent(new Event("focus"));
   expect(TestNotification.sent[0]?.close).not.toHaveBeenCalled();
   expect(TestNotification.sent[0]?.tag).toHaveLength(16);
@@ -325,6 +326,91 @@ it("notifies once in the current and other threads without taking focus or dupli
   expect(state.badge).toHaveBeenLastCalledWith(2);
   expect(window.focus).not.toHaveBeenCalled();
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it("alerts a personal result after leaving QH, even with the old quiet-completion preference", async () => {
+  using _desktop = qhWindows();
+  await using app = await setup();
+  state.mode = "notifications";
+  state.onlyWhenNeeded = true;
+  state.inApp = true;
+  app.openThread("one", "thread");
+  app.start();
+  const latestTurn = {
+    turnId: "turn",
+    state: "completed",
+    completedAt: "2026-09-13T07:00:01.000Z",
+  };
+  state.shells.set("one", shell({ latestTurn }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  state.shells.set("one", shell({ latestTurn }));
+  expect(TestNotification.sent.map((x) => x.title)).toEqual(["Thread completed"]);
+  expect(TestNotification.sent[0]?.options.silent).toBe(true);
+  expect(state.sound).not.toHaveBeenCalled();
+  expect(state.toast).not.toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+  expect(window.focus).not.toHaveBeenCalled();
+});
+
+it("when QH is focused, alerts other chats but not the one being read", async () => {
+  using _desktop = qhWindows();
+  await using app = await setup();
+  focused = true;
+  state.onlyWhenNeeded = true;
+  app.openThread("one", "thread");
+  app.start();
+  const latestTurn = {
+    turnId: "turn",
+    state: "completed",
+    completedAt: "2026-09-13T07:00:01.000Z",
+  };
+  state.shells.set("one", shell({ latestTurn, title: "Reading" }));
+  state.shells.set("two", shell({ latestTurn, title: "Other device" }));
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map((n) => n.options.body)).toEqual(["Other device"]),
+  );
+});
+
+it("does not make a second alert or badge for automatic conversations", async () => {
+  using _desktop = qhWindows();
+  await using app = await setup();
+  const child = { id: "child", title: "Automatic", createdBy: "agent" };
+  state.shells.set("one", shell({}, child));
+  state.shells.set("two", shell({ createdBy: "agent" }));
+  app.start();
+  const latestTurn = {
+    turnId: "turn",
+    state: "completed",
+    completedAt: "2026-09-13T07:00:01.000Z",
+  };
+  state.shells.set(
+    "one",
+    shell({ title: "Parent", hasPendingApprovals: true }, { ...child, latestTurn }),
+  );
+  state.shells.set("two", shell({ createdBy: "agent", hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  expect(TestNotification.sent[0]?.options.body).toBe("Parent");
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  state.shells.set("one", shell({}, child));
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("checks focus again on leaving fullscreen before replaying queued alerts", async () => {
+  const exit = Promise.withResolvers<boolean>();
+  const probe = vi.fn(async () => exit.promise).mockResolvedValueOnce(false);
+  using _desktop = qhWindows(probe);
+  await using app = await setup();
+  app.start();
+  state.shells.set("one", shell({ title: "Now viewing", hasPendingUserInput: true }));
+  state.shells.set("two", shell({ title: "Other", hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(probe).toHaveBeenLastCalledWith(true));
+  focused = true;
+  app.openThread("one", "thread");
+  exit.resolve(true);
+  await vi.waitFor(() =>
+    expect(TestNotification.sent.map((n) => n.options.body)).toEqual(["Other"]),
+  );
+  expect(state.badge).toHaveBeenLastCalledWith(2);
 });
 
 it.each([null, "true"])(
@@ -425,7 +511,8 @@ it.each(["off", "notifications"] as const)(
     using _desktop = qhWindows(probe);
     await using app = await setup();
     state.mode = mode;
-    focused = true;
+    // The user is in a full-screen game, with this same chat still open behind it.
+    focused = false;
     app.openThread("one", "thread");
     app.start();
     const completed = {

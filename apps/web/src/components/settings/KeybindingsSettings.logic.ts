@@ -1,3 +1,4 @@
+import { windowsQhKeys, qhComposerEnter } from "../../custom/qhComposerKeys";
 import {
   STATIC_KEYBINDING_COMMANDS,
   type KeybindingCommand,
@@ -24,6 +25,7 @@ import {
   formatShortcutKeyParts,
   formatShortcutLabel,
   shortcutConflictKey,
+  matchesWhenClause,
   shortcutForContext,
   shortcutKeyFromEvent,
 } from "../../keybindings";
@@ -248,6 +250,44 @@ export function keybindingConflictLabels(
   // Compare resolved chords so mod+k and ctrl+k collide where mod is Ctrl.
   const conflictKey = shortcutConflictKey(shortcut, platform);
   const conflicts: Array<string> = [];
+  const chatKey = qhComposerEnter(shortcut);
+  const temporary =
+    windowsQhKeys() &&
+    shortcut.key === "n" &&
+    (shortcut.ctrlKey || shortcut.modKey) &&
+    !shortcut.shiftKey &&
+    !shortcut.metaKey &&
+    !shortcut.altKey;
+  if (chatKey || temporary) {
+    const condition = parseWhenExpressionDraft(input.when, resolve);
+    const activeInComposer =
+      condition.ok &&
+      [false, true].some((turnRunning) =>
+        [false, true].some((draftThreadRoute) =>
+          [false, true].some((composerEmpty) =>
+            matchesWhenClause(condition.value, {
+              terminalFocus: false,
+              terminalOpen: false,
+              previewFocus: false,
+              previewOpen: false,
+              isDesktop: true,
+              isWeb: false,
+              composerFocus: true,
+              editableFocus: true,
+              turnRunning,
+              draftThreadRoute,
+              composerEmpty,
+            }),
+          ),
+        ),
+      );
+    if (activeInComposer) {
+      if (chatKey === "newline") conflicts.push(resolve(msg("Chat: Insert line break")));
+      if (chatKey === "send") conflicts.push(resolve(msg("Chat: Queue or send")));
+      if (temporary && rows.find((row) => row.id === input.rowId)?.command !== "chat.new")
+        conflicts.push(commandLabel("chat.new", resolve));
+    }
+  }
   for (const candidate of rows) {
     if (
       candidate.id !== input.rowId &&
@@ -660,6 +700,7 @@ export function commandLabel(
   command: KeybindingCommand,
   resolve: MessageResolver = mSource,
 ): string {
+  if (command === "chat.new" && windowsQhKeys()) return resolve(msg("Chat: New temporary chat"));
   const label = COMMAND_LABELS[command];
   if (label) return resolve(label);
   const usageLabel = USAGE_COMMAND_LABELS[command as keyof typeof USAGE_COMMAND_LABELS];

@@ -1,3 +1,4 @@
+import { qhComposerEnter } from "./custom/qhComposerKeys";
 import "./composer-markdown-math";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
@@ -101,6 +102,8 @@ export function composerSubmissionIntentForKey(input: {
 }): ComposerSubmissionIntent | null {
   const { event } = input;
   if (event.isComposing || event.keyCode === 229 || event.repeat) return null;
+  const chatEnter = qhComposerEnter(event);
+  if (chatEnter) return chatEnter === "send" ? "foreground" : null;
   // A software keyboard's Enter has no physical key behind it, so its `code` is empty. Android
   // resizes both viewports for the keyboard, which the viewport check reads as a window resize.
   // Dictation and macro tools on a computer inject Enter with an empty `code` too, and theirs sends.

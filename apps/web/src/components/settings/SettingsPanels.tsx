@@ -1,3 +1,4 @@
+import { windowsQhKeys } from "../../custom/qhComposerKeys";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -894,7 +895,7 @@ function AutoSettleDaysInput({
 
 export function GeneralSettingsPanel() {
   const { canOpenGlobalAgents, openGlobalAgents } = useQhProjectGuides();
-  const { mode: notificationMode } = useNotificationMode();
+  const { mode: notificationMode, supportsPending } = useNotificationMode();
   const gt = useGT();
   const m = useMessages();
   const setting = useSearchableSetting();
@@ -911,20 +912,22 @@ export function GeneralSettingsPanel() {
     <SettingsPageContainer>
       <SettingsSection id="notifications" title={gt`Notifications`}>
         <NotificationSettings />
-        <SettingsRow
-          {...setting("notifications-only-when-needed")}
-          description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}
-          control={
-            <Switch
-              checked={settings.notificationsOnlyWhenNeeded}
-              disabled={notificationMode === "off" || notificationMode === "pending"}
-              onCheckedChange={(checked) =>
-                updateSettings({ notificationsOnlyWhenNeeded: checked })
-              }
-              aria-label={gt`Only when a thread needs you`}
-            />
-          }
-        />
+        {!(supportsPending && notificationMode === "notifications") && (
+          <SettingsRow
+            {...setting("notifications-only-when-needed")}
+            description={<T>Approvals, questions and failures. Finished turns stay quiet.</T>}
+            control={
+              <Switch
+                checked={settings.notificationsOnlyWhenNeeded}
+                disabled={notificationMode === "off" || notificationMode === "pending"}
+                onCheckedChange={(checked) =>
+                  updateSettings({ notificationsOnlyWhenNeeded: checked })
+                }
+                aria-label={gt`Only when a thread needs you`}
+              />
+            }
+          />
+        )}
         <SettingsRow
           {...setting("in-app-notifications")}
           description={
@@ -1370,13 +1373,15 @@ export function ChatSettingsPanel() {
   const setting = useSearchableSetting();
   const gt = useGT();
   const modifierLabel = isMacPlatform(navigator.platform) ? "⌘" : "Ctrl";
+  const chatKeys = windowsQhKeys();
+  const sendModifier = chatKeys ? "Shift" : modifierLabel;
   const sendShortcutOptions = [
     { value: "enter", label: "Enter" },
     {
       value: "mod-enter-multiline",
-      label: gt`${{ modifierLabel }} + Enter for multiline prompts`,
+      label: gt`${{ modifierLabel: sendModifier }} + Enter for multiline prompts`,
     },
-    { value: "mod-enter", label: gt`${{ modifierLabel }} + Enter always` },
+    { value: "mod-enter", label: gt`${{ modifierLabel: sendModifier }} + Enter always` },
   ] as const;
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
@@ -1413,7 +1418,11 @@ export function ChatSettingsPanel() {
         />
         <SettingsRow
           {...setting("send-shortcut")}
-          description={gt`Choose when Enter sends a prompt or inserts a new line`}
+          description={
+            chatKeys
+              ? gt`Ctrl+Enter adds a new line. Shift+Enter queues while busy and sends when idle. Ctrl+N starts a temporary chat outside the terminal.`
+              : gt`Choose when Enter sends a prompt or inserts a new line`
+          }
           resetAction={
             settings.sendShortcut !== DEFAULT_UNIFIED_SETTINGS.sendShortcut ? (
               <SettingResetButton
@@ -1510,11 +1519,13 @@ export function ChatSettingsPanel() {
         <SettingsRow
           {...setting("follow-up-behavior")}
           description={
-            settings.sendShortcut === "mod-enter-multiline"
-              ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter for single-line prompts or ${{ modifier: modifierLabel }} + Shift + Enter for multiline prompts to do the opposite for one message.`
-              : settings.sendShortcut === "mod-enter"
-                ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Shift + Enter to do the opposite for one message.`
-                : gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter to do the opposite for one message.`
+            chatKeys
+              ? gt`Use Shift+Enter to queue a follow-up regardless of this setting.`
+              : settings.sendShortcut === "mod-enter-multiline"
+                ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter for single-line prompts or ${{ modifier: modifierLabel }} + Shift + Enter for multiline prompts to do the opposite for one message.`
+                : settings.sendShortcut === "mod-enter"
+                  ? gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Shift + Enter to do the opposite for one message.`
+                  : gt`Queue follow-ups while the agent runs or steer the current run. Press ${{ modifier: modifierLabel }} + Enter to do the opposite for one message.`
           }
           resetAction={
             settings.followUpBehavior !== DEFAULT_UNIFIED_SETTINGS.followUpBehavior ? (

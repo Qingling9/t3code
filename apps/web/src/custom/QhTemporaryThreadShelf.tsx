@@ -1,3 +1,4 @@
+import { isAutomaticallyCreatedThread } from "@t3tools/client-runtime/state/thread-list";
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
@@ -138,6 +139,8 @@ function ThreadShelf({
   const pending = new Map<NonNullable<ReturnType<typeof resolveThreadRequest>>, number>();
   let working = 0;
   for (const thread of rows) {
+    // Keep the collection count, without a second alert alongside the parent.
+    if (automatic || isAutomaticallyCreatedThread(thread)) continue;
     const request = resolveThreadRequest(thread);
     if (request) pending.set(request, (pending.get(request) ?? 0) + 1);
     else if (isThreadWorking(thread)) working++;

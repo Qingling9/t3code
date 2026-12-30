@@ -1357,6 +1357,105 @@ it.each(["default", "queue", "steer"] as const)(
   },
 );
 
+it.each([false, true])(
+  "Windows QH composer keeps Ctrl+Enter and IME local and sends Shift+Enter in place (running %s)",
+  async (running) => {
+    await using _viewport = await desktopViewport();
+    const history = threadWithHistory("qh-windows-keys", 1);
+    const thread = running
+      ? {
+          ...history,
+          runs: [{ ...history.runs[0]!, status: "running" as const, completedAt: null }],
+        }
+      : history;
+    using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      followUpBehavior: "steer",
+    });
+    const editor = page.getByTestId("composer-editor");
+    await editor.click();
+    const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    const sent = () =>
+      dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    const win = () =>
+      stubGlobal("desktopBridge", {
+        getClientPlatform: () => "win32",
+        getLocalEnvironmentEnabled: () => true,
+        getLocalEnvironmentBootstraps: () => [],
+        getWindowZoomFactor: () => 1,
+      });
+    await userEvent.keyboard("first");
+    {
+      using _bridge = win();
+      editor.element().dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          code: "Enter",
+          shiftKey: true,
+          isComposing: true,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(sent()).toHaveLength(0);
+      await userEvent.keyboard("{Control>}{Enter}{/Control}");
+    }
+    await userEvent.keyboard("second");
+    await vi.waitFor(() => expect(readComposerDraftPrompt(ref)).toBe("first\nsecond"));
+    expect(sent()).toHaveLength(0);
+    {
+      using _bridge = win();
+      await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    }
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toMatchObject({
+      threadId: thread.id,
+      text: "first\nsecond",
+      dispatchMode: { type: running ? "queue_after_active" : "start_immediately" },
+    });
+    expect(sent()[0]?.deliveryIntent).not.toBe("steer");
+  },
+);
+
+it("Windows QH Ctrl+Enter does not steer an existing queued run from an empty editor", async () => {
+  await using _viewport = await desktopViewport();
+  const history = threadWithHistory("qh-ctrl-empty", 1);
+  const run = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const queued = {
+    ...run,
+    id: RunId.make("queued-run"),
+    ordinal: 2,
+    userMessageId: MessageId.make("queued-user"),
+    status: "queued" as const,
+    startedAt: null,
+  };
+  const thread = { ...history, runs: [run, queued] };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await editor.click();
+  await expect.element(page.getByLabelText("Edit queued message")).toBeVisible();
+  const commandsBefore = dispatchedCommands().map((command) => command.type);
+  {
+    using _bridge = stubGlobal("desktopBridge", {
+      getClientPlatform: () => "win32",
+      getLocalEnvironmentEnabled: () => true,
+      getLocalEnvironmentBootstraps: () => [],
+      getWindowZoomFactor: () => 1,
+    });
+    await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  }
+  await userEvent.keyboard("Draft");
+  await vi.waitFor(() =>
+    expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id))).toBe("\nDraft"),
+  );
+  expect(dispatchedCommands().map((command) => command.type)).toEqual(commandsBefore);
+  await expect.element(page.getByLabelText("Edit queued message")).toBeVisible();
+});
+
 it("leaves permissions staged when steering the current turn without stopping it", async () => {
   const history = threadWithHistory("permissions-steer", 1);
   const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };

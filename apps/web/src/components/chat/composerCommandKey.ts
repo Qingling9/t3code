@@ -1,3 +1,4 @@
+import { qhComposerEnter, shiftEnterMode } from "../../custom/qhComposerKeys";
 import type { ChatComposerProps } from "./ChatComposer";
 import { type ComposerCommandItem } from "./ComposerCommandMenu";
 import {
@@ -238,6 +239,18 @@ export function composerCommandKeyHandler(input: {
   };
 
   const onComposerCommandKey = (key: string, event: KeyboardEvent, isTaskItem = false) => {
+    const chatEnter = qhComposerEnter(event);
+    if (chatEnter) {
+      if (event.isComposing || event.keyCode === 229 || event.repeat) return true;
+      // Let the editor insert the break, including inside lists and an open slash menu.
+      if (chatEnter === "newline") return false;
+      submitComposer(
+        undefined,
+        shiftEnterMode(phase === "running" || phase === "connecting"),
+        "foreground",
+      );
+      return true;
+    }
     const submissionIntent = composerSubmissionIntentForKey({
       event,
       keybindings,

@@ -1,3 +1,4 @@
+import { qhComposerEnter } from "../custom/qhComposerKeys";
 import "../composer-markdown-math";
 import { useNativeFileDrag } from "../useNativeFileDrag";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
@@ -1961,11 +1962,23 @@ function ComposerPromptEditorTiptapInner(
               view.dispatch(tr),
             );
           }
+          const chatEnter =
+            event.key === "Enter" && view.dom.closest("[data-chat-composer-main-surface]")
+              ? qhComposerEnter(event)
+              : null;
+          if (chatEnter) {
+            event.stopPropagation();
+            if (event.repeat) {
+              event.preventDefault();
+              return true;
+            }
+          }
           if (
             event.key === "Enter" &&
             richText &&
             !event.metaKey &&
-            !event.ctrlKey &&
+            (!event.ctrlKey || chatEnter === "newline") &&
+            chatEnter !== "send" &&
             !event.isComposing
           ) {
             if (selectionInOneCodeBlock(view.state)) {

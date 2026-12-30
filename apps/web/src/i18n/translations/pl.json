@@ -13983,7 +13983,6 @@
   "8411300c8b7d4c5f": "Skopiuj tekst szkicu do odpowiedzi. Szkic i załączniki pozostaną bez zmian.",
   "cc6e3450ffea3123": "Wstaw szkic",
   "a879b501398ec896": ["Nowe modele (", ["count"], ")"],
-  "857f65a48fc03518": "Delegowano z użyciem",
   "629d2712977ce8f8": ["Modele i wysiłek rozumowania dla zadań (", ["count"], ")"],
   "09bd77fe55fb2a4d": ["Zadanie ", ["number"]],
   "5d16b83a3c5d85be": "Sugestia dla tej rozmowy",
@@ -14465,5 +14464,13 @@
   "2c2dff80f91e72c9": "Użyj ustawień laptopa",
   "e46402acbc8d1de2": "Sugestie automatyczne",
   "45efa5e8a15ce860": "Brak ulubionych",
-  "6f71b5032db7cc22": "Przejrzyj zmiany"
+  "6f71b5032db7cc22": "Przejrzyj zmiany",
+  "f2450030f46fe2fc": "Czat: Nowy wiersz",
+  "ccf2378dc883874e": "Czat: Kolejkuj lub wyślij",
+  "45ca544a5d7053a7": "Czat: Nowy czat tymczasowy",
+  "d68ceaf43c69e3a9": "Ctrl+Enter wstawia nowy wiersz. Shift+Enter kolejkuje wiadomość podczas zadania, a poza nim ją wysyła. Ctrl+N poza terminalem tworzy czat tymczasowy.",
+  "aaee97b5cc9343c2": "Shift+Enter dodaje wiadomość do kolejki niezależnie od tego ustawienia.",
+  "c80907d29a0c3906": "Poza danym czatem otrzymasz ciche powiadomienia o wynikach, błędach, pytaniach i prośbach o zgodę. Pełny ekran je opóźnia. Zadania automatyczne nie wysyłają osobnych powiadomień.",
+  "7f2c3d6eda6c8c5e": ["Wybór dla tury nadrzędnej: ", ["level"]],
+  "2f2632790a3fb8f4": ["Wybór w panelu: ", ["level"]]
 }

@@ -13228,7 +13228,6 @@
   "8411300c8b7d4c5f": "Copier le texte du brouillon dans cette réponse en conservant le brouillon et ses pièces jointes.",
   "cc6e3450ffea3123": "Insérer le brouillon",
   "a879b501398ec896": ["Nouveaux modèles (", ["count"], ")"],
-  "857f65a48fc03518": "Délégué avec",
   "629d2712977ce8f8": ["Modèles et effort de raisonnement pour ", ["count"], " tâches"],
   "09bd77fe55fb2a4d": ["Tâche ", ["number"]],
   "5d16b83a3c5d85be": "Suggestion pour cette discussion",
@@ -13710,5 +13709,13 @@
   "2c2dff80f91e72c9": "Utiliser les réglages du portable",
   "e46402acbc8d1de2": "Suggestions automatiques",
   "45efa5e8a15ce860": "Aucun favori",
-  "6f71b5032db7cc22": "Comparer les réglages"
+  "6f71b5032db7cc22": "Comparer les réglages",
+  "f2450030f46fe2fc": "Discussion : Retour à la ligne",
+  "ccf2378dc883874e": "Discussion : Mettre en attente ou envoyer",
+  "45ca544a5d7053a7": "Discussion : Nouvelle discussion temporaire",
+  "d68ceaf43c69e3a9": "Ctrl+Entrée insère une nouvelle ligne. Maj+Entrée met en attente pendant une tâche, sinon envoie. Hors du terminal, Ctrl+N ouvre une discussion temporaire.",
+  "aaee97b5cc9343c2": "Maj+Entrée met la suite en attente quel que soit ce réglage.",
+  "c80907d29a0c3906": "Hors de cette discussion, les résultats, échecs, questions et approbations déclenchent des alertes silencieuses, différées en plein écran. Aucune alerte séparée pour les tâches automatiques.",
+  "7f2c3d6eda6c8c5e": ["Choix du tour principal : ", ["level"]],
+  "2f2632790a3fb8f4": ["Choix du panneau : ", ["level"]]
 }

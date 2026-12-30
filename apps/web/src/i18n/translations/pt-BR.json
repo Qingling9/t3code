@@ -13129,7 +13129,6 @@
   "8411300c8b7d4c5f": "Copia o texto para esta resposta e mantém o rascunho original e os anexos.",
   "cc6e3450ffea3123": "Inserir rascunho",
   "a879b501398ec896": ["Novos modelos (", ["count"], ")"],
-  "857f65a48fc03518": "Delegado com",
   "629d2712977ce8f8": ["Modelos e esforço de raciocínio de ", ["count"], " tarefas"],
   "09bd77fe55fb2a4d": ["Tarefa ", ["number"]],
   "5d16b83a3c5d85be": "Sugestão para esta conversa",
@@ -13611,5 +13610,13 @@
   "2c2dff80f91e72c9": "Usar configurações do notebook",
   "e46402acbc8d1de2": "Sugestões automáticas",
   "45efa5e8a15ce860": "Nenhum favorito",
-  "6f71b5032db7cc22": "Revisar alterações"
+  "6f71b5032db7cc22": "Revisar alterações",
+  "f2450030f46fe2fc": "Chat: Quebra de linha",
+  "ccf2378dc883874e": "Chat: Enfileirar ou enviar",
+  "45ca544a5d7053a7": "Chat: Novo chat temporário",
+  "d68ceaf43c69e3a9": "Ctrl+Enter insere uma linha. Shift+Enter enfileira se houver uma tarefa ativa ou envia se não houver. Fora do terminal, Ctrl+N inicia um chat temporário.",
+  "aaee97b5cc9343c2": "Shift+Enter coloca a mensagem na fila independentemente desta configuração.",
+  "c80907d29a0c3906": "Fora do chat, receba alertas silenciosos de resultados, falhas, perguntas e aprovações. Em tela cheia, os alertas são adiados. Tarefas automáticas não geram alertas separados.",
+  "7f2c3d6eda6c8c5e": ["Escolha do turno principal: ", ["level"]],
+  "2f2632790a3fb8f4": ["Seleção do painel: ", ["level"]]
 }

@@ -17,9 +17,11 @@ export function NotificationSettings() {
       {...searchableSetting("thread-notifications")}
       description={
         permissionMessage ??
-        (mode === "pending"
-          ? gt`Silent alerts when a thread needs you. Full screen hides banners. The taskbar count stays until you respond.`
-          : gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`)
+        (supportsPending && mode === "notifications"
+          ? gt`When you are away from a chat, get silent alerts for its results, failures, questions and approvals. Full screen delays banners. Automatic tasks do not alert separately.`
+          : mode === "pending"
+            ? gt`Silent alerts when a thread needs you. Full screen hides banners. The taskbar count stays until you respond.`
+            : gt`System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while T3 Code is open.`)
       }
       control={
         <Select

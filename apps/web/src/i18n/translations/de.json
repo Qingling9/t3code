@@ -13423,7 +13423,6 @@
   "8411300c8b7d4c5f": "Entwurfstext in diese Antwort kopieren. Der Entwurf und seine Anhänge bleiben erhalten.",
   "cc6e3450ffea3123": "Entwurf einfügen",
   "a879b501398ec896": ["Neue Modelle (", ["count"], ")"],
-  "857f65a48fc03518": "Delegiert mit",
   "629d2712977ce8f8": ["Modelle und Denkaufwand für ", ["count"], " Aufgaben"],
   "09bd77fe55fb2a4d": ["Aufgabe ", ["number"]],
   "5d16b83a3c5d85be": "Vorschlag für diesen Chat",
@@ -13905,5 +13904,13 @@
   "2c2dff80f91e72c9": "Laptop-Einstellungen übernehmen",
   "e46402acbc8d1de2": "Automatische Vorschläge",
   "45efa5e8a15ce860": "Keine Favoriten",
-  "6f71b5032db7cc22": "Änderungen prüfen"
+  "6f71b5032db7cc22": "Änderungen prüfen",
+  "f2450030f46fe2fc": "Chat: Zeilenumbruch",
+  "ccf2378dc883874e": "Chat: Einreihen oder senden",
+  "45ca544a5d7053a7": "Chat: Neuer temporärer Chat",
+  "d68ceaf43c69e3a9": "Strg+Enter fügt eine neue Zeile ein. Umschalt+Enter reiht bei laufender Aufgabe ein, sonst wird gesendet. Strg+N startet außerhalb des Terminals einen temporären Chat.",
+  "aaee97b5cc9343c2": "Umschalt+Enter reiht eine Folgenachricht unabhängig von dieser Einstellung ein.",
+  "c80907d29a0c3906": "Außerhalb des Chats erscheinen lautlose Hinweise zu Ergebnissen, Fehlern, Fragen und Freigaben. Im Vollbild werden sie zurückgestellt. Automatische Aufgaben melden sich nicht separat.",
+  "7f2c3d6eda6c8c5e": ["Auswahl der Hauptrunde: ", ["level"]],
+  "2f2632790a3fb8f4": ["Auswahl im Panel: ", ["level"]]
 }

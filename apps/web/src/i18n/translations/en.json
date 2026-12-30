@@ -12635,7 +12635,6 @@
   "8411300c8b7d4c5f": "Copy draft text into this answer. Keep the original draft and attachments.",
   "cc6e3450ffea3123": "Include draft",
   "a879b501398ec896": ["New models (", ["count"], ")"],
-  "857f65a48fc03518": "Dispatched with",
   "629d2712977ce8f8": ["Models and effort for ", ["count"], " tasks"],
   "09bd77fe55fb2a4d": ["Task ", ["number"]],
   "5d16b83a3c5d85be": "Suggested for this chat",
@@ -13117,5 +13116,13 @@
   "2c2dff80f91e72c9": "Use laptop settings",
   "e46402acbc8d1de2": "Automatic suggestions",
   "45efa5e8a15ce860": "No favorites",
-  "6f71b5032db7cc22": "Review changes"
+  "6f71b5032db7cc22": "Review changes",
+  "f2450030f46fe2fc": "Chat: Insert line break",
+  "ccf2378dc883874e": "Chat: Queue or send",
+  "45ca544a5d7053a7": "Chat: New temporary chat",
+  "d68ceaf43c69e3a9": "Ctrl+Enter adds a new line. Shift+Enter queues while busy and sends when idle. Ctrl+N starts a temporary chat outside the terminal.",
+  "aaee97b5cc9343c2": "Use Shift+Enter to queue a follow-up regardless of this setting.",
+  "c80907d29a0c3906": "When you are away from a chat, get silent alerts for its results, failures, questions and approvals. Full screen delays banners. Automatic tasks do not alert separately.",
+  "7f2c3d6eda6c8c5e": ["Parent turn selected ", ["level"]],
+  "2f2632790a3fb8f4": ["Panel selection: ", ["level"]]
 }
