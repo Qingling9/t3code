@@ -40,7 +40,6 @@ interface Props {
   readonly active: readonly EnvironmentThreadShell[];
   readonly automatic: readonly EnvironmentThreadShell[];
   readonly environmentIds: readonly EnvironmentId[];
-  readonly environmentLabels: ReadonlyMap<EnvironmentId, string>;
   readonly projectNames: ReadonlyMap<string, string>;
   readonly projectScope: ReadonlySet<string> | null;
   readonly routeKey: string | null;
@@ -217,12 +216,8 @@ function ThreadShelf({
             const canRestore = operable.has(thread.environmentId);
             const request = resolveThreadRequest(thread);
             const project = props.projectNames.get(`${thread.environmentId}:${thread.projectId}`);
-            const device =
-              props.environmentLabels.get(thread.environmentId) ?? thread.environmentId;
-            const from = thread.delegatedFrom?.environmentId;
-            const origin =
-              from && from !== thread.environmentId ? props.environmentLabels.get(from) : null;
             const label = archived ? gt`Restore and open` : thread.title;
+            const title = project ? `${thread.title} · ${project}` : thread.title;
             return (
               <li
                 key={key}
@@ -233,12 +228,12 @@ function ThreadShelf({
               >
                 {!archived && <QhReadToggle thread={thread} />}
                 <SharedTooltipTrigger
-                  label={archived && canRestore ? `${label} · ${thread.title}` : thread.title}
+                  label={archived && canRestore ? `${label} · ${title}` : title}
                   render={
                     <button
                       type="button"
                       aria-current={props.routeKey === key ? "page" : undefined}
-                      className="min-w-0 flex-1 cursor-pointer py-1 ps-6 text-start disabled:cursor-default"
+                      className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-1.5 ps-6 text-start disabled:cursor-default"
                       disabled={archived && (!canRestore || restoring !== null)}
                       onClick={() => (archived ? void restore(target) : props.onOpen(target))}
                       onContextMenu={
@@ -259,24 +254,20 @@ function ThreadShelf({
                 >
                   <span
                     dir="auto"
-                    className="block truncate text-sm leading-5 text-sidebar-foreground"
+                    className="min-w-0 truncate text-sm leading-5 text-sidebar-foreground"
                   >
                     {thread.title}
                   </span>
-                  <span className="flex min-w-0 items-center gap-1 text-2xs leading-4 text-sidebar-muted-foreground">
-                    {archived && (
-                      <span className="shrink-0 text-warning-foreground">{gt`Archived`} ·</span>
-                    )}
-                    <span className="truncate">
-                      {origin ? `${origin} → ${device}` : device}
-                      {project ? ` · ${project}` : null}
-                    </span>
-                  </span>
+                  {archived && (
+                    <span className="ms-auto shrink-0 text-2xs text-warning-foreground">{gt`Archived`}</span>
+                  )}
                 </SharedTooltipTrigger>
                 {request ? (
                   <ThreadRequestBadge request={request} label={threadRequestLabel(gt, request)} />
                 ) : isThreadWorking(thread) ? (
-                  <span className="pe-1 text-2xs text-info-foreground">{workingLabel}</span>
+                  <span className="shrink-0 pe-1 text-2xs text-info-foreground">
+                    {workingLabel}
+                  </span>
                 ) : !archived ? (
                   <span
                     data-qh-activity-time=""

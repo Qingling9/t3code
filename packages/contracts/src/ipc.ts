@@ -1219,6 +1219,11 @@ export interface DesktopBridge {
   canShowNotificationBanner?: () => Promise<boolean>;
   /** Wait in the desktop process so minimized renderer timers cannot delay delivery. */
   recheckNotificationBanner?: () => Promise<boolean>;
+  /** Windows only. The returned disposer withdraws this one banner, even after timeout. */
+  showThreadBanner?: (
+    banner: { id: string; title: string; body: string },
+    onEvent: (action: "click" | "close" | "error") => void,
+  ) => () => void;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
   onSystemResume: (listener: () => void) => () => void;

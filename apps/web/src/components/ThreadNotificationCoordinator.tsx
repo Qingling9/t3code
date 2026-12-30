@@ -73,6 +73,68 @@ interface NotificationState extends ThreadNotificationObservation {
 }
 
 type ToastId = ReturnType<typeof toastManager.add>;
+type ThreadBanner = EventTarget & { close: () => void };
+
+// The Web Notification object can be closed by Windows on timeout. Keep a handle in
+// Electron until the host confirms a visit/answer, or the user dismisses this item.
+function showBanner(
+  title: string,
+  body: string,
+  tag: string,
+  completion: boolean,
+  taskbar: boolean,
+): ThreadBanner {
+  const show = taskbar && window.desktopBridge?.showThreadBanner;
+  if (!show)
+    return new Notification(title, {
+      body,
+      tag,
+      silent: true,
+      requireInteraction: completion && isWindowsPlatform(navigator.platform),
+    });
+  const events = new EventTarget();
+  const close = show(
+    { id: tag, title: title.slice(0, 256), body: body.slice(0, 1024) },
+    (action) => {
+      events.dispatchEvent(new Event(action));
+    },
+  );
+  return Object.assign(events, { close });
+}
+
+// Visits are watermarks on the thread's host, shared by all its connected clients.
+// A late read of a previous result must not acknowledge a more recent one. A visit
+// alone never answers a question or accepts an approval request.
+function resultWasAcknowledged(state: NotificationState) {
+  if (needsResponse(state.status)) return false;
+  const { lastVisitedAt, settledAt, settledOverride } = state.thread;
+  const at =
+    state.completedAt ??
+    (state.status === "failed" || state.status === "limited"
+      ? Date.parse(state.thread.latestRun?.completedAt ?? state.thread.updatedAt)
+      : null);
+  if (at === null) return false;
+  // Settling a result in the sidebar does not necessarily open the conversation.
+  return (
+    (lastVisitedAt != null && Date.parse(lastVisitedAt) >= at) ||
+    (settledOverride === "settled" && settledAt != null && Date.parse(settledAt) >= at)
+  );
+}
+
+function wasHandled(
+  previous: NotificationState | undefined,
+  current: NotificationState | undefined,
+) {
+  if (!previous || !current || current.thread.archivedAt !== null || current.raw.deletedAt)
+    return true;
+  if (current.attention !== previous.attention) return true;
+  if (needsResponse(current.status)) return false;
+  return (
+    current.raw.latestRunId !== previous.raw.latestRunId ||
+    current.completedAt !== previous.completedAt ||
+    resultWasAcknowledged(current)
+  );
+}
 
 const RESTING_STATUSES: ReadonlySet<OrchestrationV2ThreadShell["status"]> = new Set([
   "idle",
@@ -116,7 +178,7 @@ export function startThreadNotifications(
     {
       environmentId: EnvironmentId;
       threadId: ThreadId;
-      notification: Notification;
+      notification: ThreadBanner;
       visitedAtMs: number;
       request: string | null;
     }
@@ -166,7 +228,7 @@ export function startThreadNotifications(
   };
   const visitedAtMs = (thread: EnvironmentThreadShell) =>
     thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : Number.NEGATIVE_INFINITY;
-  const forgetNotification = (tag: string, notification: Notification) => {
+  const forgetNotification = (tag: string, notification: ThreadBanner) => {
     if (pending.get(tag)?.notification !== notification) return;
     pending.delete(tag);
     if (badged.delete(tag)) setNotificationBadge(badged.size);
@@ -174,7 +236,7 @@ export function startThreadNotifications(
   const trackNotification = (
     environmentId: EnvironmentId,
     thread: EnvironmentThreadShell,
-    notification: Notification,
+    notification: ThreadBanner,
     request: string | null,
   ) => {
     const tag = threadNotificationTag(environmentId, thread.id);
@@ -198,9 +260,8 @@ export function startThreadNotifications(
     const tag = threadNotificationTag(environmentId, thread.id);
     const entry = pending.get(tag);
     if (entry === undefined || !(visitedAtMs(thread) > entry.visitedAtMs)) return;
-    // Refocusing or receiving an update in the already-open thread also marks it visited.
-    if (taskbar && entry.request) return;
-    if (macDesktop || taskbar) {
+    // Windows reconciles all surfaces against the exact event below.
+    if (macDesktop) {
       if (
         (document.hasFocus() && isOnScreen(environmentId, thread)) ||
         isThreadPopoutFocused(entry)
@@ -345,7 +406,8 @@ export function startThreadNotifications(
       return;
     const { inAppNotificationsEnabled, notificationsOnlyWhenNeeded } = getClientSettings();
     // Check again after the asynchronous Windows/fullscreen probe, before any sound.
-    if (taskbar && isForegroundThread(environmentId, thread)) return;
+    if (taskbar && (isForegroundThread(environmentId, thread) || resultWasAcknowledged(state)))
+      return;
     // Windows "Notifications only" includes direct results. Pending mode stays requests-only.
     const mode =
       kind === "completion" &&
@@ -430,18 +492,18 @@ export function startThreadNotifications(
     const windows = isWindowsPlatform(navigator.platform);
     const tag = threadNotificationTag(environmentId, thread.id);
     try {
-      const notification = new Notification(title, {
-        body: thread.title,
-        // Closing the previous banner must not withdraw its replacement with the same native ID.
-        tag: taskbar
+      // Closing a previous banner must not withdraw its replacement with the same native ID.
+      const notification = showBanner(
+        title,
+        thread.title,
+        taskbar
           ? threadNotificationTag(environmentId, thread.id, ++notificationSequence)
           : windows || macDesktop
             ? `${tag}-${++notificationSequence}`
             : tag,
-        silent: true,
-        // Windows drops clicks after a toast moves into Notification Center.
-        requireInteraction: kind === "completion" && windows,
-      });
+        kind === "completion",
+        taskbar,
+      );
       trackNotification(
         environmentId,
         thread,
@@ -460,6 +522,7 @@ export function startThreadNotifications(
         );
       }
       notification.addEventListener("click", () => {
+        if (taskbar && pending.get(tag)?.notification !== notification) return;
         notification.close();
         forgetNotification(tag, notification);
         if (revealThreadPopout(threadRef)) return;
@@ -610,20 +673,20 @@ export function startThreadNotifications(
         requests.set(thread.id, state);
       }
       changed.push([prior, state]);
-      closeVisitedPending(environmentId, thread);
+      if (!taskbar) closeVisitedPending(environmentId, thread);
     }
     const resumed = entry.reconnecting;
     entry.reconnecting = false;
     entry.previous = next;
     if (taskbar) {
-      closeToasts((key) => {
+      // Only compare the few outstanding alerts. This also drops a deferred fullscreen
+      // banner, an in-app fallback or a notification waiting in Action Center.
+      closeMatchingNotifications((key) => {
         const ref = parseThreadKey(key);
-        const request = entry.requests.get(ref.threadId);
-        return (
-          ref.environmentId === environmentId &&
-          !!request &&
-          request.attention !== requests.get(ref.threadId)?.attention
-        );
+        if (ref.environmentId !== environmentId) return false;
+        const before = previous.get(ref.threadId);
+        const after = next.get(ref.threadId);
+        return before !== after && wasHandled(before, after);
       });
       entry.requests = requests;
       syncRequests();
@@ -663,7 +726,11 @@ export function startThreadNotifications(
         const mode = appliedMode;
         // Pending mode should not queue completion banners or duplicate them as in-app toasts.
         if (mode === "pending" && !needsResponse(state.status)) return;
-        if (taskbar && isForegroundThread(environmentId, state.thread)) return;
+        if (
+          taskbar &&
+          (isForegroundThread(environmentId, state.thread) || resultWasAcknowledged(state))
+        )
+          return;
         if (taskbar && mode !== "off") {
           const key = threadKey({ environmentId, threadId });
           if (

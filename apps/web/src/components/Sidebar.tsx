@@ -1114,6 +1114,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     (settings) => settings.sidebarProjectSortOrder === "manual",
   );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
+  const singleLineRows = boringSidebarEnabled && !folderRowsMultiline;
   const groupTintEnabled = useClientSettings((settings) => settings.sidebarThreadGroupTint);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -3797,6 +3798,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     <SidebarDraftBlock
       key={temporary ? "temporary-drafts" : "draft-sessions"}
       draftIds={temporary ? temporaryDraftIds : draftIds}
+      singleLine={singleLineRows}
       routeDraftComposer={routeDraftComposer}
       terminalLabels={draftTerminalLabels}
       jumpLabelByDraftId={temporary ? null : draftJumpLabelById}
@@ -3822,7 +3824,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           : null
       }
       environmentIds={connectedEnvironmentIds}
-      environmentLabels={environmentLabelById}
       projectNames={projectDisplayNameByKey}
       projectScope={scopedProjectKeys}
       routeKey={routeThreadRef ? scopedThreadKey(routeThreadRef) : null}
@@ -4127,7 +4128,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             ? folderRowsMultiline
                               ? "folder-multiline"
                               : "folder"
-                            : isCard
+                            : isCard && !singleLineRows
                               ? "card"
                               : "slim";
                         return (
@@ -4142,6 +4143,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             thread={thread}
                             variant={rowVariant}
+                            singleLine={singleLineRows}
                             lastInGroup={
                               outline?.collapsed === true || outline?.members.at(-1) === thread
                             }

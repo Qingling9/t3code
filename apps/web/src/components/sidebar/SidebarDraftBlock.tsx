@@ -133,7 +133,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   projectDisplayName: string | null;
   isActive: boolean;
   jumpLabel: string | null;
-  cardHeight: string;
+  cardHeight: string | null;
   onNavigate: (draftId: DraftId) => void;
   onDiscard: (draftId: DraftId) => void;
   onContextMenu: (
@@ -182,6 +182,18 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               other: part`${{ count: attachmentCount }} attachments`,
             },
           )}`;
+  const singleLine = props.cardHeight === null;
+  const previewLabel = (
+    <div
+      className={cn(
+        "truncate text-start text-sm font-medium text-foreground/90",
+        singleLine ? "min-w-0 flex-1" : "mt-0.5",
+      )}
+      dir={markdownProseDirection(preview)}
+    >
+      {preview}
+    </div>
+  );
   const accessibility = resolveSidebarRowAccessibility({
     title: preview,
     statusLabel: gt`Unsent draft`,
@@ -240,8 +252,17 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         onKeyDown={handleKeyDown}
       >
         <div
-          className="relative z-10 h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)"
-          style={{ "--sidebar-card-height": props.cardHeight } as CSSProperties}
+          className={cn(
+            "relative z-10",
+            singleLine
+              ? "grid h-9 items-center px-2.5"
+              : "h-(--sidebar-card-height) px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+          )}
+          style={
+            singleLine
+              ? undefined
+              : ({ "--sidebar-card-height": props.cardHeight } as CSSProperties)
+          }
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
@@ -252,12 +273,16 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
                 className="size-[1.125rem] shrink-0"
               />
             ) : null}
-            <span
-              className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
-              dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
-            >
-              {props.projectDisplayName}
-            </span>
+            {singleLine ? (
+              previewLabel
+            ) : (
+              <span
+                className="min-w-0 flex-1 truncate text-xs font-medium text-secondary-label"
+                dir={props.projectDisplayName ? textDirection(props.projectDisplayName) : undefined}
+              >
+                {props.projectDisplayName}
+              </span>
+            )}
             <span
               className={cn(
                 "ml-auto flex h-5 min-w-5 shrink-0 items-center justify-end",
@@ -284,12 +309,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
               {props.jumpLabel ? <JumpHintBadge label={props.jumpLabel} /> : null}
             </span>
           </div>
-          <div
-            className="mt-0.5 truncate text-start text-sm font-medium text-foreground/90"
-            dir={markdownProseDirection(preview)}
-          >
-            {preview}
-          </div>
+          {singleLine ? null : previewLabel}
         </div>
       </div>
     </li>
@@ -379,6 +399,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   projectDisplayNameByKey: ReadonlyMap<string, string>;
   routeDraftId: string | null;
   layout: SidebarRowLayout;
+  singleLine?: boolean | undefined;
   onNavigateToDraft: (draftId: DraftId) => void;
   onDraftContextMenu: (
     draftId: DraftId,
@@ -413,7 +434,7 @@ export const SidebarDraftBlock = memo(function SidebarDraftBlock(props: {
   if (drafts.length === 0) {
     return null;
   }
-  const cardHeight = `${draftCardHeightRem(props.layout)}rem`;
+  const cardHeight = props.singleLine ? null : `${draftCardHeightRem(props.layout)}rem`;
   return (
     <>
       {drafts.map(({ composer, draftId, session }) => {

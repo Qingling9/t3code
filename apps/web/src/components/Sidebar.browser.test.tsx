@@ -176,7 +176,18 @@ describe("sidebar header new thread", () => {
   );
 });
 
-it("keeps large project icons, an activity age and the actual machine in a compact row", async () => {
+function expectOneSidebarLine(row: Element, title: string) {
+  const bounds = row.getBoundingClientRect();
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  expect(bounds.height).toBeGreaterThanOrEqual(rem * 1.75);
+  expect(bounds.height).toBeLessThanOrEqual(rem * 2.25 + 1);
+  expect(row.textContent).toContain(title);
+  expect(row.textContent).not.toMatch(/Desk QH|Laptop QH|→|GPT-6|Codex/);
+  expect(row.querySelector("[data-qh-row-machine], [data-qh-compact-host]")).toBeNull();
+  expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+}
+
+it("keeps project, pinned and settled conversations on one line with time or a request", async () => {
   using stack = new DisposableStack();
   const style = document.createElement("style");
   style.textContent = appCss;
@@ -186,6 +197,9 @@ it("keeps large project icons, an activity age and the actual machine in a compa
   stack.defer(() => __setClientSettingsForTests(previousSettings));
   __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
   const local = project("web");
+  const longTitle = "A long title that should truncate without displacing the reply button".repeat(
+    3,
+  );
   vi.mocked(useEnvironmentIdentities).mockReturnValue([
     { environmentId: local.environmentId, label: "Desk QH" },
   ]);
@@ -193,6 +207,8 @@ it("keeps large project icons, an activity age and the actual machine in a compa
   vi.mocked(useProjects).mockReturnValue([local]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
     { ...threadShell(local.id, 0), settledOverride: "active" },
+    { ...threadShell(local.id, 2), pinnedAt: "2026-01-03T00:00:00.000Z" },
+    { ...threadShell(local.id, 3), title: longTitle, hasPendingUserInput: true },
     makeThreadFixture({
       environmentId: local.environmentId,
       projectId: local.id,
@@ -212,19 +228,23 @@ it("keeps large project icons, an activity age and the actual machine in a compa
   const folder = screen.getByTestId("sidebar-project-folder").first().element();
   const icon = folder.querySelector(".size-5");
   expect(icon?.getBoundingClientRect().width).toBeGreaterThanOrEqual(19);
-  const check = (title: string) => {
-    const row = screen
-      .getByText(title, { exact: true })
-      .first()
-      .element()
-      .closest('[role="button"]');
-    expect(row?.querySelector("[data-qh-activity-time]")?.textContent?.trim()).toBeTruthy();
-    expect(row?.querySelector("[data-qh-row-machine]")?.textContent).toContain("Desk QH");
-    expect(row?.getBoundingClientRect().height).toBeLessThanOrEqual(
-      2.625 * parseFloat(getComputedStyle(document.documentElement).fontSize) + 1,
-    );
+  const check = (title: string, request = false) => {
+    const label = screen.getByText(title, { exact: true }).first().element();
+    const row = label.closest<HTMLElement>('[role="button"]')!;
+    // Exercise a narrow sidebar even when the isolated fixture has the full viewport.
+    row.style.maxWidth = "240px";
+    expectOneSidebarLine(row, title);
+    if (request) {
+      expect(row.textContent).toContain("Input");
+      expect(row.querySelector("[data-qh-activity-time]")).toBeNull();
+      expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
+    } else {
+      expect(row.querySelector("[data-qh-activity-time]")?.textContent?.trim()).toBeTruthy();
+    }
   };
   check("Thread 0");
+  check("Thread 2");
+  check(longTitle, true);
   const shelf = screen.getByTestId("sidebar-settled-shelf-toggle");
   const collapsed = shelf.element().getAttribute("aria-expanded") !== "true";
   if (collapsed) await userEvent.click(shelf);
@@ -282,12 +302,21 @@ it("keeps No project available when all of its threads live on other shelves", a
   await expect.element(screen.getByText("Thread 0", { exact: true })).not.toBeInTheDocument();
   await userEvent.click(shelf);
   await expect.element(screen.getByText("Thread 0", { exact: true })).toBeInTheDocument();
-  expect(screen.getByText("Thread 0", { exact: true }).all()).toHaveLength(1);
+  const temporary = screen.getByText("Thread 0", { exact: true });
+  expect(temporary.all()).toHaveLength(1);
+  expectOneSidebarLine(temporary.element().closest("li")!, "Thread 0");
   await userEvent.click(shelf);
 });
 
 it("moves temporary threads out of ordinary rows and starts the group collapsed", async () => {
   using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
   const local = project("web");
   const drafts = useComposerDraftStore.getState();
   stack.defer(() => useComposerDraftStore.setState(drafts, true));
@@ -318,16 +347,23 @@ it("moves temporary threads out of ordinary rows and starts the group collapsed"
   await group.click();
   await expect.element(screen.getByText("Thread 0")).toBeInTheDocument();
   await expect.element(screen.getByText("Unsent temporary")).toBeInTheDocument();
+  expectOneSidebarLine(screen.getByTestId("sidebar-draft-row").element(), "Unsent temporary");
+  await expect.element(screen.getByRole("button", { name: "Discard draft" })).toBeInTheDocument();
   await group.click();
   await expect.element(screen.getByText("Thread 0")).not.toBeInTheDocument();
   await expect.element(screen.getByText("Unsent temporary")).not.toBeInTheDocument();
   drafts.setDraftThreadContext(draftId, { qhTemporary: false });
   await expect.element(screen.getByText("Unsent temporary")).toBeInTheDocument();
+  expectOneSidebarLine(screen.getByTestId("sidebar-draft-row").element(), "Unsent temporary");
   await expect.element(group).toHaveTextContent("Temporary threads1");
 });
 
 it("keeps agent-created conversations in a collapsed shelf beside the temporary shelf", async () => {
   using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
   const local = project("web");
   const auto = threadShell(local.id, 2);
   const remote = {
@@ -367,6 +403,11 @@ it("keeps agent-created conversations in a collapsed shelf beside the temporary 
   await group.click();
   await expect.element(screen.getByText("Thread 2")).toBeVisible();
   await expect.element(screen.getByText("Thread 3")).toBeVisible();
+  for (const title of ["Thread 2", "Thread 3"]) {
+    const row = screen.getByText(title).element().closest("li")!;
+    expectOneSidebarLine(row, title);
+    expect(row.querySelector("[data-qh-activity-time]")?.textContent?.trim()).toBeTruthy();
+  }
   await expect.element(screen.getByText("Thread 0")).not.toBeInTheDocument();
   await group.click();
   await expect.element(screen.getByText("Thread 2")).not.toBeInTheDocument();

@@ -108,6 +108,19 @@ function unwrapEnsureSshEnvironmentResult(result: unknown) {
 // Toggling this setting relaunches the app; cache per window to avoid repeated sync IPC.
 let cachedLocalEnvironmentEnabled: boolean | undefined;
 
+// One subscription per renderer. A native timeout is not an acknowledgement.
+type BannerListener = Parameters<NonNullable<DesktopBridge["showThreadBanner"]>>[1];
+const bannerListeners = new Map<string, BannerListener>();
+if (clientPlatform === "win32") {
+  ipcRenderer.on(IpcChannels.THREAD_BANNER_CHANNEL, (_event, id: unknown, action: unknown) => {
+    if (typeof id !== "string" || (action !== "click" && action !== "close" && action !== "error"))
+      return;
+    const listener = bannerListeners.get(id);
+    bannerListeners.delete(id);
+    listener?.(action);
+  });
+}
+
 contextBridge.exposeInMainWorld("desktopBridge", {
   connectConfig: __T3CODE_BUILD_CONNECT_CONFIG__,
   isCustomFrontend: () => ipcRenderer.sendSync(IpcChannels.IS_CUSTOM_FRONTEND_CHANNEL) === true,
@@ -133,6 +146,30 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     ipcRenderer.invoke(IpcChannels.CAN_SHOW_NOTIFICATION_BANNER_CHANNEL),
   recheckNotificationBanner: () =>
     ipcRenderer.invoke(IpcChannels.CAN_SHOW_NOTIFICATION_BANNER_CHANNEL, true),
+  showThreadBanner: (banner, onEvent) => {
+    const { id } = banner;
+    const fail = () => {
+      if (bannerListeners.get(id) !== onEvent) return;
+      bannerListeners.delete(id);
+      onEvent("error");
+    };
+    bannerListeners.set(id, onEvent);
+    void ipcRenderer
+      .invoke(IpcChannels.THREAD_BANNER_CHANNEL, {
+        id,
+        content: { title: banner.title, body: banner.body },
+      })
+      .then((ok) => {
+        if (ok !== true) fail();
+      }, fail);
+    return () => {
+      if (bannerListeners.get(id) !== onEvent) return;
+      bannerListeners.delete(id);
+      void ipcRenderer
+        .invoke(IpcChannels.THREAD_BANNER_CHANNEL, { id, content: null })
+        .catch(() => undefined);
+    };
+  },
   setNotificationBadge: (badge) =>
     ipcRenderer.invoke(IpcChannels.SET_NOTIFICATION_BADGE_CHANNEL, badge),
   onNotificationBadgeClear: (listener) => {

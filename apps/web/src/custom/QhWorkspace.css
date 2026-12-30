@@ -666,13 +666,6 @@ body:has([data-qh-chat-stage] > [data-qh-panel-host]:not(:empty)) [data-qh-versi
 [data-qh-chat-stage]:has(> [data-qh-panel-host]:empty) > [data-qh-stage-version] {
   display: none;
 }
-[data-qh-row-machine] {
-  color: var(--muted-foreground);
-  font-size: 0.71875rem;
-}
-[data-qh-row-machine] svg {
-  max-height: 0.875rem;
-}
 [data-qh-shelves] {
   border-top: 1px solid var(--qh-nav-hair);
   padding-top: 0.18rem;

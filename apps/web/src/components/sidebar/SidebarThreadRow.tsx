@@ -855,6 +855,8 @@ type SidebarThreadRowProps = {
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
   variant: "card" | "slim" | "folder" | "folder-multiline" | "outline";
+  /** Keep pinned and grouped rows as compact as the project rows around them. */
+  singleLine?: boolean | undefined;
   /** Outline rows: the last row ends the group's connector line. */
   lastInGroup?: boolean | undefined;
   /** The heading of this row's group is being dragged, and the row moves with it. */
@@ -1854,11 +1856,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
 
   if (variant !== "card") {
     const outline = variant === "outline";
-    const multiline = variant === "folder-multiline" || outline;
-    const inFolder = variant === "folder" || multiline;
-    // Keep the native title/status line intact. Reserve only six extra pixels
-    // for the machine on compact rows, and respect the user's hidden fields.
-    const machineLine = !multiline && shows("environment") && !!props.environmentLabel;
+    const multiline = variant === "folder-multiline" || (outline && !props.singleLine);
+    const inFolder = variant === "folder" || multiline || outline;
     // content-visibility clips a box's contents to that box, and an outline row's connector crosses
     // the 1px gap above the row. So an outline row skips its surface, not the whole item. The hint
     // sizes the content box, so the surface's hint leaves out its own block padding.
@@ -1868,15 +1867,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         ? outline
           ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
           : "[contain-intrinsic-size:auto_--spacing(13.5)]"
-        : outline
+        : outline && multiline
           ? "[contain-intrinsic-size:auto_--spacing(6)]"
-          : machineLine
-            ? "[contain-intrinsic-size:auto_--spacing(10.5)]"
-            : "[contain-intrinsic-size:auto_--spacing(9)]",
+          : "[contain-intrinsic-size:auto_--spacing(9)]",
     );
-    // Outline rows show no time, so the hover controls take their own room instead of covering
-    // the traits at the end of the line.
-    const controlsTakeRoom = outline && "group-any-hover/sidebar-row:static";
+    // Only full outlines lack a time slot for hover actions.
+    const controlsTakeRoom = outline && multiline && "group-any-hover/sidebar-row:static";
     // The label only steps aside for a control that takes its place.
     const hoverControlRenders =
       variantAction === "unsnooze"
@@ -1932,7 +1928,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
-              data-qh-compact-host={machineLine ? "" : undefined}
               data-sidebar-parent={props.navigationParent}
               aria-label={accessibility.label}
               aria-current={accessibility.current}
@@ -1949,9 +1944,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 outline && skipOffscreenClassName,
                 multiline
                   ? "flex flex-col justify-center px-2.5 py-1.5"
-                  : machineLine
-                    ? "flex h-[2.625rem] flex-col justify-center px-2.5"
-                    : "flex h-9 items-center gap-2.5 px-2.5",
+                  : "flex h-9 items-center gap-2.5",
                 // Lines titles up with the folder name, past its chevron and icon.
                 outline ? "ps-3" : inFolder && "ps-9",
               )}
@@ -1966,15 +1959,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           }
         >
           {/* `contents` keeps one-line rows a single flex row. */}
-          <div
-            className={
-              multiline
-                ? "flex h-6 min-w-0 items-center gap-2.5"
-                : machineLine
-                  ? "flex h-[1.375rem] min-w-0 items-center gap-2"
-                  : "contents"
-            }
-          >
+          <div className={multiline ? "flex h-6 min-w-0 items-center gap-2.5" : "contents"}>
             {inFolder || !shows("projectIcon") ? null : (
               <span
                 className={cn(
@@ -1995,7 +1980,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
-            {outline ? (
+            {outline && multiline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
                 {titleLineItems}
@@ -2030,7 +2015,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     // Snooze and Settle are wider than the time, so they take its place instead of
                     // covering the title. Hidden, it must not take their clicks.
                     hoverControlRenders &&
-                      ((variantAction === "settle" && showSnoozeButton) || outline) &&
+                      ((variantAction === "settle" && showSnoozeButton) ||
+                        (outline && multiline)) &&
                       "group-any-hover/sidebar-row:pointer-events-none group-any-hover/sidebar-row:absolute group-any-hover/sidebar-row:right-0",
                     // The open menu takes the row's hover, so it holds the label where hover put it.
                     snoozeMenuOpen && "pointer-events-none absolute right-0 opacity-0",
@@ -2052,7 +2038,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       label={topStatus.label}
                       compact={outline}
                     />
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder || props.singleLine || isWokeStatus) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span
@@ -2064,7 +2050,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <TopStatusIcon icon={topStatus.icon} />
                       {outline ? null : topStatus.label}
                     </span>
-                  ) : outline ? null : (
+                  ) : outline && multiline ? null : (
                     <span data-qh-activity-time="" className="text-xs">
                       <RelativeTimeLabel
                         timestamp={
@@ -2160,27 +2146,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {props.sweepAction !== null ? dragDestination : null}
           </div>
-          {multiline ? (
-            metaLine
-          ) : machineLine && props.environmentLabel ? (
-            <div
-              data-qh-row-machine=""
-              className={cn(
-                "flex h-4 min-w-0 items-center gap-1.5 text-2xs leading-4 text-secondary-label",
-                !inFolder && shows("projectIcon") && "ps-6.5",
-              )}
-            >
-              {environmentIcon}
-              <span className="min-w-0 truncate" dir={textDirection(props.environmentLabel)}>
-                {props.environmentLabel}
-              </span>
-              {shows("agents") ? (
-                <span aria-hidden className="ms-auto inline-flex shrink-0 items-center opacity-70">
-                  {providerIcon}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
       </li>
     );

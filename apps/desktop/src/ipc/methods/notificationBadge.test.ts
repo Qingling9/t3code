@@ -12,25 +12,47 @@ const native = vi.hoisted(() => ({
   getFocusedWindow: vi.fn(() => null as object | null),
   image: { isEmpty: vi.fn(() => false) },
   createFromDataURL: vi.fn(),
-  webContents: { send: vi.fn() },
+  webContents: {
+    id: 1,
+    isDestroyed: vi.fn(() => false),
+    send: vi.fn(),
+    once: vi.fn(),
+    removeListener: vi.fn(),
+  },
+  banner: vi.fn(),
   listeners: new Map<string, () => void>(),
 }));
 vi.mock("../../electron/WindowsNotificationState.ts", () => ({
   canShowWindowsNotification: native.probe,
 }));
-vi.mock("electron", () => ({
-  app: {
-    setBadgeCount: native.setBadgeCount,
-    getLocale: () => "zh-CN",
-    on: (event: string, listener: () => void) => native.listeners.set(event, listener),
-    removeListener: (event: string) => native.listeners.delete(event),
-  },
-  BrowserWindow: {
-    getFocusedWindow: native.getFocusedWindow,
-    getAllWindows: () => [native],
-  },
-  nativeImage: { createFromDataURL: native.createFromDataURL },
-}));
+vi.mock("electron", async () => {
+  const { EventEmitter } = await import("node:events");
+  return {
+    webContents: { fromId: (id: number) => (id === 1 ? native.webContents : undefined) },
+    Notification: class extends EventEmitter {
+      static isSupported() {
+        return true;
+      }
+      show = vi.fn();
+      close = vi.fn();
+      constructor(options: unknown) {
+        super();
+        native.banner(this, options);
+      }
+    },
+    app: {
+      setBadgeCount: native.setBadgeCount,
+      getLocale: () => "zh-CN",
+      on: (event: string, listener: () => void) => native.listeners.set(event, listener),
+      removeListener: (event: string) => native.listeners.delete(event),
+    },
+    BrowserWindow: {
+      getFocusedWindow: native.getFocusedWindow,
+      getAllWindows: () => [native],
+    },
+    nativeImage: { createFromDataURL: native.createFromDataURL },
+  };
+});
 
 import * as ElectronApp from "../../electron/ElectronApp.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -78,6 +100,77 @@ it.effect("keeps the Windows pending count on focus and clears on resolution or 
         native.listeners.get("before-quit")!();
         expect(native.setOverlayIcon).toHaveBeenLastCalledWith(null, "");
         expect(native.setBadgeCount).not.toHaveBeenCalled();
+      }),
+    ).pipe(
+      Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide([
+        ElectronApp.layer,
+        DesktopIpc.layerTest({
+          handle: (channel, handler) => {
+            handlers.set(channel, handler);
+          },
+          removeHandler: (channel) => {
+            handlers.delete(channel);
+          },
+          on: vi.fn(),
+          removeAllListeners: vi.fn(),
+        }),
+      ]),
+    );
+    expect(handlers.size).toBe(0);
+    expect(native.listeners.size).toBe(0);
+  }),
+);
+
+it.effect("keeps timed-out Windows banners addressable and withdraws only the handled item", () =>
+  Effect.gen(function* () {
+    const handlers = new Map<string, DesktopIpc.DesktopIpcHandleListener>();
+    yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* installNotificationBadge();
+        const channel = "desktop:thread-banner";
+        const handler = handlers.get(channel)!;
+        const content = { title: "Input needed", body: "Example" };
+        const change = (id: string, text: typeof content | null, owner = 1) =>
+          Effect.promise(() =>
+            Promise.resolve(handler({ sender: { id: owner } }, { id, content: text })),
+          );
+        const a = "aaaaaaaaaaaaaaaa";
+        const b = "bbbbbbbbbbbbbbbb";
+        const c = "cccccccccccccccc";
+        expect(yield* change(a, content)).toBe(true);
+        expect(yield* change(a, content)).toBe(false);
+        expect(yield* change(b, content)).toBe(true);
+        const [first, options] = native.banner.mock.calls[0]!;
+        const [second] = native.banner.mock.calls[1]!;
+        expect(options).toEqual({ id: a, ...content, silent: true });
+        expect(first.show).toHaveBeenCalledOnce();
+        first.emit("close", { reason: "timedOut" });
+        expect(native.webContents.send).not.toHaveBeenCalled();
+        expect(yield* change(a, null, 2)).toBe(false);
+        expect(first.close).not.toHaveBeenCalled();
+        expect(yield* change(a, null)).toBe(true);
+        expect(yield* change(a, null)).toBe(true);
+        expect(first.close).toHaveBeenCalledOnce();
+        first.emit("click");
+        expect(native.webContents.send).not.toHaveBeenCalled();
+        expect(second.close).not.toHaveBeenCalled();
+        second.emit("click");
+        expect(native.webContents.send).toHaveBeenCalledWith(channel, b, "click");
+        expect(yield* change(c, content)).toBe(true);
+        const [third] = native.banner.mock.calls[2]!;
+        third.emit("close", { reason: "userCanceled" });
+        expect(native.webContents.send).toHaveBeenCalledWith(channel, c, "close");
+        expect(yield* change(a, content)).toBe(true);
+        const [fourth] = native.banner.mock.calls[3]!;
+        fourth.emit("failed", {}, "test");
+        expect(native.webContents.send).toHaveBeenCalledWith(channel, a, "error");
+        expect(yield* change(b, content)).toBe(true);
+        const [last] = native.banner.mock.calls[4]!;
+        native.listeners.get("before-quit")!();
+        expect(last.close).toHaveBeenCalledOnce();
+        expect(third.close).not.toHaveBeenCalled();
+        expect(fourth.close).not.toHaveBeenCalled();
       }),
     ).pipe(
       Effect.provideService(HostProcess.Platform, "win32"),

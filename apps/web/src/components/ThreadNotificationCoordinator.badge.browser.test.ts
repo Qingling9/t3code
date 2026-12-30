@@ -1,3 +1,4 @@
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
@@ -282,15 +283,183 @@ async function setup(locale = "en") {
 
 function qhWindows(
   canShowNotificationBanner: (retry?: boolean) => Promise<boolean> = async () => true,
+  showThreadBanner?: DesktopBridge["showThreadBanner"],
 ) {
   return stubGlobal("desktopBridge", {
     getClientPlatform: () => "win32",
     canShowNotificationBanner,
     recheckNotificationBanner: () => canShowNotificationBanner(true),
+    ...(showThreadBanner ? { showThreadBanner } : {}),
     revealWindow: vi.fn(async () => undefined),
     onNotificationBadgeClear: () => () => {},
   });
 }
+
+function receivedSnapshot(visit: string | null, changes: Partial<typeof thread> = {}) {
+  return {
+    status: "live",
+    snapshot: Option.some({
+      threads: [
+        {
+          ...toV2ThreadShell({ ...thread, ...changes }),
+          lastVisitedAt: visit === null ? null : DateTime.makeUnsafe(visit),
+        },
+      ],
+    }),
+  };
+}
+
+const result = {
+  turnId: "turn",
+  state: "completed",
+  completedAt: "2026-09-13T07:05:00.000Z",
+};
+
+function recordingBanners() {
+  const close = vi.fn();
+  const show = vi.fn<NonNullable<DesktopBridge["showThreadBanner"]>>(
+    ({ id }) =>
+      () =>
+        close(id),
+  );
+  return { show, close };
+}
+
+it("withdraws only the result read on another client, even with identical thread ids", async () => {
+  const { show, close } = recordingBanners();
+  using _desktop = qhWindows(undefined, show);
+  await using app = await setup();
+  app.start();
+  for (const env of ["one", "two"])
+    state.shells.set(env, receivedSnapshot(null, { latestTurn: result }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  const [first, onFirst] = show.mock.calls[0]!;
+  const [second, onSecond] = show.mock.calls[1]!;
+  expect(first.id).toMatch(/^[a-f0-9]{16}$/);
+  expect(first.id).not.toBe(second.id);
+  expect(TestNotification.sent).toHaveLength(0);
+  state.shells.set("one", receivedSnapshot("2026-09-13T07:04:59.999Z", { latestTurn: result }));
+  expect(close).not.toHaveBeenCalled();
+  state.shells.set("one", receivedSnapshot(result.completedAt, { latestTurn: result }));
+  expect(close.mock.calls).toEqual([[first.id]]);
+  onFirst("click");
+  expect(state.navigate).not.toHaveBeenCalled();
+  onSecond("click");
+  expect(state.navigate).toHaveBeenCalledWith(
+    expect.objectContaining({
+      params: expect.objectContaining({ environmentId: "two", threadId: "thread" }),
+    }),
+  );
+  expect(close.mock.calls).toEqual([[first.id], [second.id]]);
+});
+
+it("withdraws a result marked done in the other sidebar and a failure read on the other device", async () => {
+  const { show, close } = recordingBanners();
+  using _desktop = qhWindows(undefined, show);
+  await using app = await setup();
+  app.start();
+  const error = { ...result, state: "error" };
+  state.shells.set("one", receivedSnapshot(null, { latestTurn: result }));
+  state.shells.set("two", receivedSnapshot(null, { latestTurn: error }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  const markDone = (when: string) =>
+    state.shells.set("one", {
+      status: "live",
+      snapshot: Option.some({
+        threads: [
+          {
+            ...toV2ThreadShell({ ...thread, latestTurn: result }),
+            settledOverride: "settled",
+            settledAt: DateTime.makeUnsafe(when),
+          },
+        ],
+      }),
+    });
+  markDone("2026-09-13T07:00:00.000Z");
+  expect(close).not.toHaveBeenCalled();
+  markDone("2026-09-13T07:06:00.000Z");
+  expect(close.mock.calls).toEqual([[show.mock.calls[0]![0].id]]);
+  state.shells.set("two", receivedSnapshot(result.completedAt, { latestTurn: error }));
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(show).toHaveBeenCalledTimes(2);
+});
+
+it("keeps an unanswered request on a remote visit but withdraws it when answered or replaced", async () => {
+  const { show, close } = recordingBanners();
+  using _desktop = qhWindows(undefined, show);
+  await using app = await setup();
+  app.start();
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  state.shells.set("two", shell({ hasPendingApprovals: true }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  const later = "2026-09-13T07:08:00.000Z";
+  state.shells.set("one", receivedSnapshot(later, { hasPendingUserInput: true }));
+  state.shells.set("two", receivedSnapshot(later, { hasPendingApprovals: true }));
+  expect(close).not.toHaveBeenCalled();
+  expect(state.badge).toHaveBeenLastCalledWith(2);
+  state.shells.set("one", receivedSnapshot(later));
+  expect(close.mock.calls).toEqual([[show.mock.calls[0]![0].id]]);
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  state.shells.set(
+    "two",
+    receivedSnapshot(later, { hasPendingApprovals: true, pendingRequestId: "replacement" }),
+  );
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(3));
+  expect(close).toHaveBeenLastCalledWith(show.mock.calls[1]![0].id);
+  expect(state.badge).toHaveBeenLastCalledWith(1);
+  state.shells.set("two", receivedSnapshot(later));
+  expect(close).toHaveBeenLastCalledWith(show.mock.calls[2]![0].id);
+  expect(state.badge).toHaveBeenLastCalledWith(0);
+});
+
+it("drops a result read elsewhere while fullscreen or disconnected, without touching a newer result", async () => {
+  const exit = Promise.withResolvers<boolean>();
+  const probe = vi
+    .fn(async () => true)
+    .mockResolvedValueOnce(false)
+    .mockReturnValueOnce(exit.promise);
+  const { show, close } = recordingBanners();
+  using _desktop = qhWindows(probe, show);
+  await using app = await setup();
+  app.start();
+  state.shells.set("one", receivedSnapshot(null, { latestTurn: result }));
+  await vi.waitFor(() => expect(probe).toHaveBeenLastCalledWith(true));
+  state.shells.set("one", receivedSnapshot(result.completedAt, { latestTurn: result }));
+  exit.resolve(true);
+  state.shells.set("two", receivedSnapshot(null, { latestTurn: result }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+  state.shells.set("two", { status: "offline", snapshot: Option.none() });
+  state.shells.set("two", receivedSnapshot(result.completedAt, { latestTurn: result }));
+  expect(close.mock.calls).toEqual([[show.mock.calls[0]![0].id]]);
+  state.shells.set("two", shell({ latestTurn: { ...thread.latestTurn, turnId: "new" } }));
+  const newer = { ...result, turnId: "new", completedAt: "2026-09-13T07:10:00.000Z" };
+  state.shells.set("two", receivedSnapshot(result.completedAt, { latestTurn: newer }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  state.shells.set("two", receivedSnapshot("2026-09-13T07:06:00.000Z", { latestTurn: newer }));
+  expect(close).toHaveBeenCalledTimes(1);
+  state.shells.set("two", receivedSnapshot(newer.completedAt, { latestTurn: newer }));
+  expect(close).toHaveBeenCalledTimes(2);
+});
+
+it("withdraws a fallback toast after a remote read and suppresses an already-seen result", async () => {
+  const { show } = recordingBanners();
+  using _desktop = qhWindows(undefined, show);
+  await using app = await setup();
+  state.inApp = true;
+  state.toast.mockReturnValueOnce("fallback");
+  focused = true;
+  app.start();
+  state.shells.set("one", receivedSnapshot(null, { latestTurn: result }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(1));
+  show.mock.calls[0]![1]("error");
+  expect(state.toast).toHaveBeenCalledTimes(1);
+  state.shells.set("one", receivedSnapshot(result.completedAt, { latestTurn: result }));
+  expect(state.closeToast).toHaveBeenCalledWith("fallback");
+  state.shells.set("two", receivedSnapshot(result.completedAt, { latestTurn: result }));
+  state.shells.set("one", shell({ hasPendingUserInput: true }));
+  await vi.waitFor(() => expect(show).toHaveBeenCalledTimes(2));
+  expect(show.mock.calls[1]?.[0].title).toBe("Input needed");
+});
 
 it("honors an explicit opt-out on Windows instead of silently re-enabling prompts", async () => {
   using _desktop = qhWindows();
