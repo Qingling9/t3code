@@ -31,6 +31,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { isSpeechPlatformSupported } from "../speech/platform.ts";
 import { opensWindowsDrivePaths } from "../workspace/hostDrivePath.ts";
+import { loadFavoriteMailbox, type FavoriteMailbox } from "./QhFavoriteMailbox.ts";
 import { resolveServerEnvironmentLabel } from "./ServerEnvironmentLabel.ts";
 import { detectServerEnvironmentMachineKind } from "./ServerEnvironmentMachine.ts";
 
@@ -55,6 +56,7 @@ export class ServerEnvironment extends Context.Service<
   {
     readonly getEnvironmentId: Effect.Effect<EnvironmentId>;
     readonly getDescriptor: Effect.Effect<ExecutionEnvironmentDescriptor>;
+    readonly favorites?: FavoriteMailbox;
   }
 >()("t3/environment/ServerEnvironment") {}
 
@@ -395,7 +397,15 @@ export const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => lastEnvironmentName),
   );
 
+  const favorites =
+    serverConfig.mode === "desktop"
+      ? yield* loadFavoriteMailbox(
+          environmentId,
+          path.join(serverConfig.stateDir, "qh-favorite-pair.json"),
+        )
+      : undefined;
   return ServerEnvironment.of({
+    ...(favorites ? { favorites } : {}),
     getEnvironmentId: Effect.succeed(environmentId),
     getDescriptor: Effect.gen(function* () {
       const [{ label: machineLabel, machine }, { agentActivityPublishing, alwaysOn }, name] =

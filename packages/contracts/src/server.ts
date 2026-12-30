@@ -1,3 +1,4 @@
+import { FavoritePair } from "./qhFavorites.ts";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AcpRegistryUrlAuthAction } from "./acpRegistry.ts";
@@ -1233,6 +1234,8 @@ export const ServerConfig = Schema.Struct({
   shellThreadFamilies: Schema.optionalKey(Schema.Boolean),
   threadLinkMetadata: Schema.optionalKey(Schema.Boolean),
   /** Only advertise when this environment supports server-managed temporary threads. */
+  qhFavoritePair: Schema.optionalKey(FavoritePair),
+  qhFavoriteExchange: Schema.optionalKey(Schema.Boolean),
   qhSourceUsage: Schema.optionalKey(Schema.Boolean),
   qhModeControl: Schema.optionalKey(Schema.Boolean),
   qhTemporaryThreads: Schema.optionalKey(Schema.Boolean),

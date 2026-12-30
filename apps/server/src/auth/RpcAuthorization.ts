@@ -111,6 +111,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverRemoveKeybinding]: AuthSettingsWriteScope,
   [WS_METHODS.serverGetStorageCleanupReport]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetDatabaseStorage]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverQhFavoriteExchange]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverGetSettings]: AuthOrchestrationReadScope,
   [WS_METHODS.toolsList]: AuthOrchestrationReadScope,
   // Other agents' configs can name private URLs and commands; only someone who manages agents sees them.
@@ -368,6 +369,9 @@ const requiredScopesForRpcCall = (
     method === ORCHESTRATION_V2_WS_METHODS.getQhContext
   ) {
     return [AuthEnvironmentMaintainScope, AuthFilesystemReadScope, AuthOrchestrationReadScope];
+  }
+  if (method === WS_METHODS.serverQhFavoriteExchange) {
+    return [AuthEnvironmentMaintainScope, AuthSettingsWriteScope];
   }
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];

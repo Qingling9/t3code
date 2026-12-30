@@ -41,30 +41,15 @@ import {
   SelectPopup,
   SelectItem,
 } from "../components/ui/select";
-import {
-  favoriteList,
-  resolveFavorite,
-  useFavoritePresets,
-  type FavoritePick,
-} from "./qhFavoritePresets";
+import { resolveFavorite, useFavoritePresets, type FavoritePick } from "./qhFavoritePresets";
 
 import "./QuickModelEffortBar.css";
 import "./QhWorkspace.css";
 
-const FAVORITES_STORAGE_KEY = "ql.favoriteModels.v1";
+import { favoriteList, listKey } from "./qhFavoriteKeys";
+import { FavoriteSyncControl, FavoriteSyncMark } from "./QhFavoriteStatus";
 
-interface FavoriteModelRef {
-  readonly instanceId: string;
-  readonly model: string;
-}
-
-const PREFERRED_DEFAULT_MODELS = [
-  "gpt-6.3-astra",
-  "gpt-6.2-sol",
-  "gemini-4-neon",
-  "claude-opus-5-5",
-  "claude-sonnet-5-5",
-];
+import { buildDefaultFavorites } from "./qhFavoriteDefaults";
 
 interface PanelControls {
   readonly controls: React.ReactNode;
@@ -214,46 +199,6 @@ function FavoriteControls({
         })}
     </div>
   );
-}
-
-function buildDefaultFavorites(
-  entries: ReadonlyArray<ProviderInstanceEntry>,
-  modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>,
-): readonly FavoriteModelRef[] {
-  const availableEntries = entries.filter((entry) => entry.enabled && entry.isAvailable);
-  const picked: FavoriteModelRef[] = [];
-  const seen = new Set<string>();
-
-  for (const slug of PREFERRED_DEFAULT_MODELS) {
-    if (picked.length >= 4) break;
-    for (const entry of availableEntries) {
-      const models = modelOptionsByInstance.get(entry.instanceId) ?? [];
-      if (models.some((m) => m.slug === slug && !m.isUnavailable)) {
-        const key = `${entry.instanceId}:${slug}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          picked.push({ instanceId: entry.instanceId, model: slug });
-          break;
-        }
-      }
-    }
-  }
-
-  if (picked.length < 4) {
-    for (const entry of availableEntries) {
-      if (picked.length >= 4) break;
-      const models = modelOptionsByInstance.get(entry.instanceId) ?? [];
-      const first = models.find((m) => !m.isUnavailable);
-      if (first) {
-        const key = `${entry.instanceId}:${first.slug}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          picked.push({ instanceId: entry.instanceId, model: first.slug });
-        }
-      }
-    }
-  }
-  return picked;
 }
 
 function effortBand(value: string | undefined) {
@@ -546,11 +491,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
   readonly onOpenAllModels: () => void;
 }) {
   const gt = useGT();
-  const [storedFavorites, setStoredFavorites] = useLocalStorage(
-    FAVORITES_STORAGE_KEY,
-    null,
-    favoriteList,
-  );
+  const [storedFavorites, setStoredFavorites] = useLocalStorage(listKey, null, favoriteList);
   const presets = useFavoritePresets();
   const [configOpen, setConfigOpen] = useState(false);
   const favoritesId = useId();
@@ -783,11 +724,12 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                 <button
                   type="button"
                   aria-label={gt`自定义常用模型列表`}
-                  className="inline-flex size-8 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="relative inline-flex size-8 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                 />
               }
             >
               <SlidersHorizontalIcon className="size-3.5" />
+              <FavoriteSyncMark />
             </PopoverTrigger>
           </SharedTooltipTrigger>
           <PopoverPopup
@@ -808,6 +750,7 @@ export const QuickModelEffortBar = memo(function QuickModelEffortBar(props: {
                   {gt`恢复默认`}
                 </button>
               </div>
+              <FavoriteSyncControl />
               <div
                 data-qh-preset-list=""
                 className="flex max-h-[min(26rem,56dvh)] flex-col gap-2 overflow-y-auto pr-0.5"

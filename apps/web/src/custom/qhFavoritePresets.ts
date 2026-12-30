@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { ProviderOptionSelection, REASONING_EFFORT_OPTION_IDS } from "@t3tools/contracts/model";
 import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
-import * as Schema from "effect/Schema";
+import { presetKey, presets } from "./qhFavoriteKeys";
 import { useEffect, useState } from "react";
 
 import { getTraitsSectionVisibility } from "../components/chat/TraitsPicker";
@@ -18,12 +18,6 @@ import {
 } from "../hooks/useLocalStorage";
 import type { ProviderInstanceEntry } from "../providerInstances";
 
-const presetKey = "qh.favoritePresets.v1";
-const identity = { instanceId: Schema.String, model: Schema.String };
-export const favoriteList = Schema.NullOr(Schema.Array(Schema.Struct(identity)));
-const presets = Schema.Array(
-  Schema.Struct({ ...identity, options: Schema.Array(ProviderOptionSelection) }),
-);
 type Presets = typeof presets.Type;
 export type FavoritePick = {
   readonly managedIds: readonly string[];

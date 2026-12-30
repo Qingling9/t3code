@@ -1280,6 +1280,7 @@ const pickServerWsRpcGroup = <const Tags extends ReadonlyArray<ServerWsRpc["_tag
 const SERVER_CONFIG_WS_RPC_TAGS = [
   WS_METHODS.serverGetConfig,
   WS_METHODS.subscribeServerConfig,
+  WS_METHODS.serverQhFavoriteExchange,
   WS_METHODS.serverGetSettings,
   WS_METHODS.serverUpdateSettings,
   WS_METHODS.serverSetTelemetryTier,
@@ -2470,6 +2471,7 @@ export const layerServerConfigWsRpc = (options: {
           shellResumeCompletionMarker: true,
           shellThreadFamilies: true,
           threadLinkMetadata: true,
+          ...serverEnvironment.favorites?.capabilities(currentSession),
           qhSourceUsage: true,
           qhModeControl: true,
           qhTemporaryThreads: true,
@@ -2508,6 +2510,9 @@ export const layerServerConfigWsRpc = (options: {
             workspaceSnapshotsOnDemand: false,
             deferOpenDiscovery: false,
           }),
+        [WS_METHODS.serverQhFavoriteExchange]: (input) =>
+          serverEnvironment.favorites?.exchange(currentSession, input) ??
+          Effect.succeed({ state: "denied" } as const),
         [WS_METHODS.serverGetSettings]: (_input) =>
           Effect.map(serverSettings.getSettings, (settings) =>
             ServerSettings.redactServerSettingsForClient(settings, settingsClient),

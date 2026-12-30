@@ -1,3 +1,5 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   EnvironmentTheme,
@@ -39,6 +41,11 @@ export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",
   serverEnvironment.updateStateAtom,
 );
+export const favoriteExchange = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:server:favorite-exchange",
+  tag: WS_METHODS.serverQhFavoriteExchange,
+});
+
 export const updateOutdatedServer = createOutdatedServerUpdateCommand(connectionAtomRuntime);
 export const environmentServerConfigsAtom = createEnvironmentServerConfigsAtom({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
