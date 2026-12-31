@@ -122,6 +122,8 @@ export interface ThreadLaunchInput {
   readonly threadId?: ThreadId;
   readonly reuseExistingThread?: boolean;
   readonly qhMode?: boolean;
+  readonly qhLargeTask?: boolean;
+  readonly qhMultiReview?: boolean;
   readonly qhTemporary?: boolean;
   readonly projectCheckStartedAt?: string;
   readonly projectId: ProjectId;
@@ -1745,6 +1747,8 @@ const make = Effect.gen(function* () {
               title: input.title,
               ...(input.titleRenamed === true ? { titleRenamed: true } : {}),
               ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
+              ...(input.qhLargeTask === undefined ? {} : { qhLargeTask: input.qhLargeTask }),
+              ...(input.qhMultiReview === undefined ? {} : { qhMultiReview: input.qhMultiReview }),
               ...(input.qhTemporary === true ? { qhTemporary: true } : {}),
               modelSelection: input.modelSelection,
               runtimeMode: input.runtimeMode,

@@ -634,6 +634,9 @@ export function useComposerSend(input: ComposerSendInput) {
       return;
     }
     const qhMode = isLocalDraftThread && draftThread?.qhMode === false ? false : undefined;
+    const qhLargeTask = isLocalDraftThread && draftThread?.qhLargeTask === true ? true : undefined;
+    const qhMultiReview =
+      isLocalDraftThread && draftThread?.qhMultiReview === true ? true : undefined;
     const qhTemporary = isLocalDraftThread && draftThread?.qhTemporary === true;
     const qhDraftTitle =
       isLocalDraftThread && draftId
@@ -644,6 +647,8 @@ export function useComposerSend(input: ComposerSendInput) {
       const liveDraft = useComposerDraftStore.getState().getDraftSession(draftId);
       if (
         (liveDraft?.qhMode === false) !== (qhMode === false) ||
+        (liveDraft?.qhLargeTask === true) !== (qhLargeTask === true) ||
+        (liveDraft?.qhMultiReview === true) !== (qhMultiReview === true) ||
         (liveDraft?.qhTemporary === true) !== qhTemporary ||
         liveDraft?.qhDraftTitle !== qhDraftTitle
       ) {
@@ -656,6 +661,17 @@ export function useComposerSend(input: ComposerSendInput) {
         return m(
           msg(
             "This environment cannot preserve the Qingling mode setting. Choose an updated QH environment or turn the mode back on.",
+          ),
+        );
+      }
+      if (
+        (qhLargeTask || qhMultiReview) &&
+        appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.qhTaskControls !==
+          true
+      ) {
+        return m(
+          msg(
+            "This environment does not support task switches. Switch to an updated QH environment or turn off both options before sending.",
           ),
         );
       }
@@ -1590,6 +1606,8 @@ export function useComposerSend(input: ComposerSendInput) {
         attachmentsPromise: turnAttachmentsPromise,
         usesAttachmentUploads: turnUsesAttachmentUploads,
         qhMode,
+        qhLargeTask,
+        qhMultiReview,
         qhTemporary,
         qhDraftTitle,
         readBlockReason: () =>
@@ -1737,6 +1755,8 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     createThread: {
                       ...(qhMode === false ? { qhMode: false } : {}),
+                      ...(qhLargeTask === true ? { qhLargeTask: true } : {}),
+                      ...(qhMultiReview === true ? { qhMultiReview: true } : {}),
                       ...(qhTemporary ? { qhTemporary: true } : {}),
                       projectId: activeProject.id,
                       title,

@@ -483,12 +483,17 @@
 }
 [data-qh-mode-group] [data-qh-mode-switch] {
   position: relative;
-  min-height: 2.22rem;
+  min-height: 1.96rem;
   padding-inline: 0.64rem;
-  border-radius: 0 0 0.9rem 0.9rem;
+  border-radius: 0.35rem;
+}
+[data-qh-mode-group] [data-qh-mode-switch]:last-child {
+  border-end-start-radius: 0.9rem;
+  border-end-end-radius: 0.9rem;
 }
 [data-qh-mode-group] [data-qh-panel-toggles]:empty + [data-qh-mode-switch] {
-  border-radius: 0.9rem;
+  border-start-start-radius: 0.9rem;
+  border-start-end-radius: 0.9rem;
 }
 [data-qh-panel-toggles] button > span {
   display: inline-flex;

@@ -1,4 +1,6 @@
 import { qhModeNote } from "./QhMode.ts";
+import { needsQhTaskContext, qhTaskContext } from "./QhTaskContext.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { Quiescence } from "@t3tools/shared/Quiescence";
 import {
@@ -109,6 +111,7 @@ export const layer: Layer.Layer<
   ProviderTurnControlServiceV2,
   never,
   | EventSink.EventSinkV2
+  | ServerSettings.ServerSettingsService
   | McpAppModelContext.McpAppModelContext
   | ProjectionStore.ProjectionStoreV2
   | ProviderSessionManager.ProviderSessionManagerV2
@@ -117,6 +120,7 @@ export const layer: Layer.Layer<
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
     const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const serverSettings = yield* ServerSettings.ServerSettingsService;
     const sessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
     const mcpAppModelContext = yield* McpAppModelContext.McpAppModelContext;
 
@@ -433,10 +437,22 @@ export const layer: Layer.Layer<
             });
           }
           const message = withMessageReferences(storedMessage, loaded.session.value, false);
-          const modeNote =
-            message.createdBy === "user" && !message.text.trimStart().startsWith("/")
-              ? qhModeNote(loaded.context.qhMode)
+          const userPrompt =
+            message.createdBy === "user" && !message.text.trimStart().startsWith("/");
+          const taskContext =
+            userPrompt && needsQhTaskContext(storedMessage)
+              ? yield* qhTaskContext(
+                  storedMessage,
+                  (yield* projections
+                    .getThreadRecords(input.threadId, [])
+                    .pipe(Effect.orElseSucceed(() => undefined)))?.thread,
+                  yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
+                  input.modelSelection?.model ?? run.modelSelection.model,
+                )
               : "";
+          const modeNote = [userPrompt ? qhModeNote(loaded.context.qhMode) : "", taskContext]
+            .filter(Boolean)
+            .join("\n\n");
           const appContext = yield* McpAppModelContext.forProvider(
             mcpAppModelContext,
             input.threadId,

@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -15,6 +16,7 @@ import {
   availableModels,
   nextCheckDelay,
   observeModels,
+  reconcileDiscoveries,
   type DiscoveryState,
 } from "./modelDiscovery";
 
@@ -23,6 +25,7 @@ const decode = Schema.decodeUnknownOption(
     Schema.Struct({
       known: Schema.Array(Schema.String),
       pending: Schema.Array(Schema.String),
+      largePending: Schema.optionalKey(Schema.Array(Schema.String)),
       accounts: Schema.Array(Schema.String),
       checkedAt: Schema.Number,
     }),
@@ -75,17 +78,32 @@ export function useModelDiscoveries(environmentId: EnvironmentId, settings: Serv
   );
   const state = read(raw);
   const models = availableModels(providers ?? [], settings);
+  const taskControls = useAtomValue(
+    serverEnvironment.configValueAtom(environmentId),
+    (config) => config?.qhTaskControls === true,
+  );
   const pending = new Set(state.pending);
-  const unread = models.filter((model) => pending.has(model.key));
+  const largePending = new Set(taskControls ? (state.largePending ?? state.pending) : []);
+  const unread = models.filter((model) => pending.has(model.key) || largePending.has(model.key));
   return {
     key,
     models,
     unread,
     checkedAt: state.checkedAt,
-    ignore: (id: string) =>
+    taskControls,
+    pending,
+    largePending,
+    ignore: (id: string, large: boolean) =>
       update(key, (current) => ({
         ...current,
-        pending: current.pending.filter((item) => item !== id),
+        pending: large ? current.pending : current.pending.filter((item) => item !== id),
+        ...(taskControls
+          ? {
+              largePending: (current.largePending ?? current.pending).filter(
+                (item) => !large || item !== id,
+              ),
+            }
+          : {}),
       })),
   };
 }
@@ -104,21 +122,24 @@ function EnvironmentNotice({
   const gt = useGT();
   const navigate = useNavigate();
   const refresh = useAtomCommand(serverEnvironment.refreshProviders, { reportFailure: false });
-  const { key, models, unread, checkedAt } = useModelDiscoveries(environmentId, settings);
+  const { key, models, unread, checkedAt, taskControls } = useModelDiscoveries(
+    environmentId,
+    settings,
+  );
   const hours = settings.modelRouting?.checkHours ?? 10;
-  const general = settings.modelRouting?.general;
+  const routing = settings.modelRouting;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record successful catalogs locally, never in agent settings or on the wire.
   useEffect(() => {
     if (!models.length) return;
     update(key, (current) => {
-      const next = observeModels(current, models);
-      const pending = next.pending.filter(
-        (id) => !general?.some((c) => JSON.stringify([c.providerInstanceId, c.model]) === id),
+      const next = reconcileDiscoveries(
+        observeModels(current, models, taskControls),
+        routing,
+        taskControls,
       );
-      if (pending.length === next.pending.length && next.checkedAt) return next;
-      return { ...next, pending, checkedAt: next.checkedAt || Date.now() };
+      return next.checkedAt ? next : { ...next, checkedAt: Date.now() };
     });
-  }, [key, models, general]);
+  }, [key, models, routing, taskControls]);
   const check = useEffectEvent(() => {
     if (!canRefresh || !hours) return;
     const now = Date.now();
@@ -143,7 +164,8 @@ function EnvironmentNotice({
   return (
     <Button
       variant="outline"
-      size="sm"
+      size={taskControls ? "multiline" : "sm"}
+      className={taskControls ? "min-w-0 justify-start" : undefined}
       title={[label, ...unread.map((m) => m.name)].join(" · ")}
       onClick={() =>
         void navigate({
@@ -154,9 +176,18 @@ function EnvironmentNotice({
       }
     >
       <BellDotIcon className="size-3.5 text-primary" />
-      <span className="truncate">
-        {gt`New models (${{ count: unread.length }})`} · {unread[0]?.name}
-      </span>
+      {taskControls ? (
+        <span className="min-w-0 py-1 text-left text-xs leading-snug whitespace-normal">
+          {gt`New models · Review general and large-task preferences`}
+          <span className="block truncate text-xs font-normal text-muted-foreground">
+            {label} · {unread[0]?.name}
+          </span>
+        </span>
+      ) : (
+        <span className="truncate">
+          {gt`New models (${{ count: unread.length }})`} · {unread[0]?.name}
+        </span>
+      )}
     </Button>
   );
 }

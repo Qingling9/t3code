@@ -100,6 +100,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     attachmentsPromise,
     usesAttachmentUploads,
     qhMode,
+    qhLargeTask,
+    qhMultiReview,
     qhTemporary,
     qhDraftTitle,
     readBlockReason,
@@ -117,6 +119,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     readonly attachmentsPromise: ReturnType<typeof prepareTurnAttachments>;
     readonly usesAttachmentUploads: boolean;
     readonly qhMode: boolean | undefined;
+    readonly qhLargeTask: boolean | undefined;
+    readonly qhMultiReview: boolean | undefined;
     readonly qhTemporary: boolean;
     readonly qhDraftTitle: string | undefined;
     readonly readBlockReason: () => string | null;
@@ -205,6 +209,8 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                   bootstrap: {
                     createThread: {
                       ...(qhMode === false ? { qhMode: false } : {}),
+                      ...(qhLargeTask === true ? { qhLargeTask: true } : {}),
+                      ...(qhMultiReview === true ? { qhMultiReview: true } : {}),
                       ...(qhTemporary ? { qhTemporary: true } : {}),
                       projectId: project.id,
                       title,

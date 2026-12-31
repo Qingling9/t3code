@@ -1,4 +1,8 @@
 import { requestedQhMode } from "./QhMode.ts";
+import { qhTaskIntent, requestedTaskSwitch } from "./QhTaskIntent.ts";
+import { qhTaskContext } from "./QhTaskContext.ts";
+import { readLargeTaskSkill } from "./QhInstructions.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import { assert, it } from "@effect/vitest";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -29,7 +33,6 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
-import type * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -400,6 +403,134 @@ const finishArchiveEffects = Effect.gen(function* () {
   }
 });
 
+it("requires direct, positive user instructions and never saves one-shot requests as switches", () => {
+  const manual = (text: string) => ({ text, createdBy: "user", creationSource: "mobile" });
+  const active = { qhLargeTask: true, qhMultiReview: true };
+  for (const text of [
+    "请用大型任务完成这个改动",
+    "把这版做完【大型任务】",
+    "帮我写代码【大型任务】",
+    "我想启动一个【大型任务】，做一个示例项目",
+    "$large-task 检查代码",
+    "【大型任务】做个表格",
+  ])
+    assert.deepEqual(qhTaskIntent(manual(text), {}), { qhLargeTask: true }, text);
+  for (const text of [
+    "多模型参考",
+    "多模型核验一下",
+    "请让 Neon 检查这份计划",
+    "再请 Neon 复核一遍",
+    "这次用多模型核验，给我意见",
+  ]) {
+    assert.deepEqual(qhTaskIntent(manual(text), {}), { qhMultiReview: true }, text);
+    assert.isUndefined(requestedTaskSwitch(manual(text)));
+  }
+  for (const text of [
+    "多模型核验是什么？",
+    "多模型核验，是什么意思？",
+    "Neon检查，这个名称放在按钮里",
+    "帮我写上【大型任务】",
+    "讨论多模型核验，不调用 Neon",
+    "要不要开启大型任务？",
+    "示例，Neon检查",
+    "示例：\n多模型核验\nNeon 检查",
+    "例如：\n【大型任务】",
+    "讨论：NEON 检查",
+    "不要用多模型核验",
+    "“请使用大型任务”",
+    "比如我说【大型任务】",
+    "`多模型参考`",
+    "不要让 Neon 检查",
+    "请解释：多模型核验",
+    "关闭多模型核验",
+    "大型任务的开关怎么用",
+    "多人讨论，例如，Neon检查",
+    "```\n多模型核验\n```",
+    "> 多模型核验",
+  ]) {
+    assert.deepEqual(qhTaskIntent(manual(text), {}), {}, text);
+  }
+  for (const creationSource of ["mcp", "provider", "server"])
+    assert.deepEqual(qhTaskIntent({ ...manual("多模型参考"), creationSource }, active), {});
+  assert.deepEqual(qhTaskIntent({ ...manual("大型任务"), createdBy: "agent" }, active), {});
+  assert.deepEqual(qhTaskIntent(manual("不要调用 Neon"), active), { qhLargeTask: true });
+  assert.deepEqual(qhTaskIntent(manual("本次不要启用大型任务和多模型核验"), active), {});
+  assert.deepEqual(qhTaskIntent(manual("不做多模型参考，也请别用大型任务"), active), {});
+  assert.deepEqual(qhTaskIntent(manual("请开启大型任务，另外请 Neon 检查"), {}), active);
+  assert.deepEqual(qhTaskIntent(manual("大型任务+多模型核验，帮我处理"), {}), active);
+  assert.deepEqual(qhTaskIntent(manual("大型任务和多模型核验是什么？"), active), {});
+  assert.deepEqual(qhTaskIntent(manual("本轮都不要开大型任务和多模型核验"), active), {});
+  assert.deepEqual(qhTaskIntent(manual("不用大型任务。请让 Neon 检查一下。"), active), {
+    qhMultiReview: true,
+  });
+  assert.deepEqual(requestedTaskSwitch(manual("请在本对话开启大型任务")), { qhLargeTask: true });
+  assert.deepEqual(requestedTaskSwitch(manual("关闭多模型核验开关")), { qhMultiReview: false });
+  assert.isUndefined(requestedTaskSwitch(manual("打开多模型核验开关会怎样？")));
+});
+
+it.effect(
+  "loads only a permitted host skill and separates independent advice from decisions",
+  () => {
+    const { layer, clock } = expiryFixture();
+    return Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const dir = path.join(home, ".agents", "skills", "large-task");
+      yield* fs.makeDirectory(dir, { recursive: true });
+      const file = path.join(dir, "SKILL.md");
+      yield* fs.writeFileString(file, "---\nname: large-task\n---\nLOCAL-SAMPLE");
+      const settings = yield* Effect.flatMap(
+        ServerSettings.ServerSettingsService,
+        (service) => service.getSettings,
+      ).pipe(Effect.provide(ServerSettings.layerTest({})));
+      let reads = 0;
+      const read = Effect.promise(() => {
+        reads++;
+        return readLargeTaskSkill(home);
+      });
+      const msg = {
+        id: MessageId.make("m"),
+        threadId: ThreadId.make("t"),
+        createdBy: "user",
+        creationSource: "web",
+      } as const;
+      const render = (
+        fields: { qhLargeTask?: boolean; qhMultiReview?: boolean },
+        disabled = false,
+        model = "gpt-test",
+      ) =>
+        qhTaskContext(
+          { ...msg, ...fields },
+          { projectId },
+          disabled ? { ...settings, disabledSkills: ["large-task"] } : settings,
+          model,
+          read,
+        );
+      assert.equal(yield* render({}), "");
+      const review = yield* render({ qhMultiReview: true });
+      assert.include(review, "delegate_task");
+      assert.include(review, "实质分歧");
+      assert.include(review, "先询问用户");
+      assert.notInclude(review, "LOCAL-SAMPLE");
+      assert.notInclude(
+        yield* render({ qhMultiReview: true }, false, "gemini-4-neon"),
+        "delegate_task",
+      );
+      assert.include(yield* render({ qhLargeTask: true }, true), "禁用");
+      assert.equal(reads, 0);
+      const large = yield* render({ qhLargeTask: true });
+      assert.include(large, "LOCAL-SAMPLE");
+      assert.notInclude(large, "<qh_review>");
+      assert.equal(reads, 1);
+      yield* fs.writeFileString(file, "---\nname: other\n---\nNOT-ALLOWED");
+      const unavailable = yield* render({ qhLargeTask: true });
+      assert.notInclude(unavailable, "NOT-ALLOWED");
+      assert.include(unavailable, "未找到");
+    }).pipe(Effect.scoped, Effect.provide(layer), Effect.provideService(Clock.Clock, clock));
+  },
+);
+
 it.effect(
   "preserves the per-thread switch across the first message, wire shell and later metadata without touching policy",
   () => {
@@ -410,11 +541,24 @@ it.effect(
       const session = yield* launches.launch({
         ...launchInput({ command: "mode:new", thread: "mode:a", message: "first message" }),
         qhMode: false,
+        qhLargeTask: true,
+        qhMultiReview: true,
       });
       const { threadId, projection } = session;
       const shell = threads.getThreadShell(threadId);
       assert.isFalse(threadShellFromProjection(projection).qhMode);
       assert.isFalse((yield* shell)?.qhMode);
+      assert.isTrue((yield* shell)?.qhLargeTask);
+      assert.isTrue((yield* shell)?.qhMultiReview);
+      const initial = yield* threads.getThreadRecords(threadId, ["messages", "runs"]);
+      assert.isTrue(initial.messages[0]?.qhMultiReview);
+      assert.isTrue(initial.runs[0]?.qhLargeTask);
+      yield* threads.dispatch({
+        type: "thread.metadata.update",
+        threadId,
+        commandId: CommandId.make("mode:review-off"),
+        qhMultiReview: false,
+      });
       yield* threads.dispatch({
         type: "thread.metadata.update",
         threadId,
@@ -429,11 +573,16 @@ it.effect(
       });
       const changed = yield* threads.getThreadRecords(threadId, []);
       assert.isTrue(changed.thread?.qhMode);
+      assert.isTrue(changed.thread?.qhLargeTask);
+      assert.isFalse(changed.thread?.qhMultiReview);
       assert.equal(changed.thread?.runtimeMode, projection.thread.runtimeMode);
       const next = yield* launches.launch(
         launchInput({ command: "mode:other", thread: "mode:b", message: "关闭青凌模式" }),
       );
-      assert.isFalse((yield* threads.getThreadShell(next.threadId))?.qhMode);
+      const other = yield* threads.getThreadShell(next.threadId);
+      assert.isFalse(other?.qhMode);
+      assert.isUndefined(other?.qhLargeTask);
+      assert.isUndefined(other?.qhMultiReview);
       assert.isTrue((yield* shell)?.qhMode);
       const command = (text: string) =>
         requestedQhMode({ text, creationSource: "mobile", createdBy: "user" });

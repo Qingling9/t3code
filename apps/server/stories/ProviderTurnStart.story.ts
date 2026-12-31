@@ -14,6 +14,37 @@ describe("Spec: Provider turn startup", () => {
     providers: { codex: { supportsResumeTurn: true } },
   });
 
+  it.effect(
+    "requests one independent reviewer for direct and steered inputs without leaking into the next turn",
+    () => {
+      const id = Thread.ref("qh-review");
+      return story(
+        Story.when(Thread.create(id)),
+        Story.when(Thread.send(id, "请让 Neon 检查这个方案")),
+        Story.turnStarts(
+          id,
+          /<qh_review>[\s\S]*qh-neon-[a-f\d]{32}[\s\S]*User message:\n请让 Neon 检查这个方案$/,
+        ),
+        Story.emit(Provider.turnCompleted(id)),
+        Story.when(Thread.send(id, "local question")),
+        Story.turnStarts(id, "local question"),
+        Story.when(Thread.updateMetadata(id, { qhMultiReview: true })),
+        Story.when(Thread.steer(id, "check this change")),
+        Story.call(Provider.steerTurn, {
+          threadId: id,
+          text: /<qh_review>[\s\S]*check this change$/,
+        }),
+        Story.succeed(Provider.steerTurn),
+        Story.emit(Provider.steerUpdated(id, { status: "completed" })),
+        Story.emit(Provider.turnCompleted(id)),
+        Story.when(Thread.updateMetadata(id, { qhMultiReview: false })),
+        Story.when(Thread.send(id, "continue")),
+        Story.turnStarts(id, "continue"),
+        Story.emit(Provider.turnCompleted(id)),
+      );
+    },
+  );
+
   it.effect("sends the per-thread mode on plain turns, steering and later turns", () => {
     const id = Thread.ref("mode-control");
     const second = Thread.ref("mode-other");

@@ -87,6 +87,8 @@ export interface PendingThreadCreationInput {
   readonly createdAt: string;
   /** Draft display only. The environment assigns the actual opt-in time at creation. */
   readonly qhMode?: boolean;
+  readonly qhLargeTask?: boolean;
+  readonly qhMultiReview?: boolean;
   readonly qhTemporarySince?: string | null;
   readonly modelSelection: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
@@ -137,6 +139,8 @@ export function pendingThreadCreationShell(
     updatedAt: timestamp,
     archivedAt: null,
     ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
+    ...(input.qhLargeTask === undefined ? {} : { qhLargeTask: input.qhLargeTask }),
+    ...(input.qhMultiReview === undefined ? {} : { qhMultiReview: input.qhMultiReview }),
     ...(input.qhTemporarySince == null
       ? {}
       : { qhTemporarySince: DateTime.makeUnsafe(input.qhTemporarySince) }),

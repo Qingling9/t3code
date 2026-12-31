@@ -399,6 +399,15 @@ export class QhRollout {
       if (!replacement) {
         const source = suppliedSource(str(data.role), text);
         if (source) this.observe({ ...source, evidence: "included" });
+        if (
+          str(data.role) === "user" &&
+          text.includes("<qh_large_task>\n") &&
+          text.includes("\n</qh_large_task>\n以上为本次在运行端加载的 large-task 技能") &&
+          (text.startsWith("<qh_large_task>") ||
+            text.includes("\n\n<qh_large_task>") ||
+            text.includes("</qh_mode>\n\n<qh_large_task>"))
+        )
+          this.tag("large-task", "load");
         if (part === "skills") {
           const name = skillId(/<name>\s*([^<]{1,128})<\/name>/.exec(text)?.[1] ?? "");
           if (name) this.tag(name, "load");

@@ -59,6 +59,20 @@ const parsed = (...lines: string[]) => {
   return log;
 };
 
+it("records the loaded large-task skill in provider context, not a quote in an answer", () => {
+  const header =
+    "<qh_large_task>\nLOCAL-SAMPLE\n</qh_large_task>\n以上为本次在运行端加载的 large-task 技能，只用于本次请求。";
+  const ledger = parsed(
+    item(msg("example\n\n<qh_large_task>\nsample\n</qh_large_task>\nuser text")),
+    item(msg(header, "assistant")),
+    point(40),
+    item(msg(header + "\n\nUser message:\nhello")),
+    point(80),
+  );
+  expect(ledger.tags.map((t) => t.name)).toEqual(["large-task"]);
+  expect(ledger.points[0]?.data.skills).toEqual([]);
+});
+
 it("requires verifiable evidence for skill marks and records repeated reads on separate steps", () => {
   const ledger = parsed(
     item(msg("mention example/SKILL.md")),

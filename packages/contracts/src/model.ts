@@ -39,6 +39,7 @@ export const ModelRouting = Schema.Struct({
   flexible: Schema.optionalKey(Schema.Boolean),
   checkHours: Schema.optionalKey(Schema.Literals([0, 6, 10, 24])),
   general: Schema.optionalKey(ModelRoutingPreferences),
+  largeTask: Schema.optionalKey(ModelRoutingPreferences),
   rules: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(MODEL_ROUTING_RULES_LIMIT))),
   light: Schema.optionalKey(ModelRoutingPreferences),
   standard: Schema.optionalKey(ModelRoutingPreferences),

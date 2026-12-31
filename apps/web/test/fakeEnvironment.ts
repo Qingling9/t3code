@@ -121,7 +121,11 @@ const makeServerConfig = (
   ...decodeServerConfig({
     environment: {
       ...descriptor,
-      capabilities: { ...descriptor.capabilities, issues: supportsIssues },
+      capabilities: {
+        ...descriptor.capabilities,
+        issues: supportsIssues,
+        ...(settings.modelRouting ? { modelRouting: true } : {}),
+      },
     },
     auth,
     cwd: "/workspace/render",
@@ -629,6 +633,7 @@ export function installFakeEnvironment(
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly qhModeControl?: boolean;
+    readonly qhTaskControls?: boolean;
     readonly qhSourceUsage?: boolean;
     readonly qhTemporaryThreads?: boolean;
     readonly qhContext?: boolean;
@@ -647,6 +652,7 @@ export function installFakeEnvironment(
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.qhModeControl ? { qhModeControl: true } : {}),
+    ...(options?.qhTaskControls ? { qhTaskControls: true } : {}),
     ...(options?.qhSourceUsage ? { qhSourceUsage: true } : {}),
     ...(options?.qhTemporaryThreads ? { qhTemporaryThreads: true } : {}),
     ...(options?.qhContext ? { qhContext: true } : {}),

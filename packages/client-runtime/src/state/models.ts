@@ -252,6 +252,8 @@ export interface EnvironmentThreadShell {
   readonly updatedAt: string;
   readonly archivedAt: string | null;
   readonly qhMode?: boolean;
+  readonly qhLargeTask?: boolean;
+  readonly qhMultiReview?: boolean;
   readonly qhTemporarySince?: string | null;
   readonly settledOverride: "settled" | "active" | null;
   readonly settledAt: string | null;
@@ -446,6 +448,8 @@ export function presentThreadShell(
     updatedAt,
     archivedAt: nullableIso(thread.archivedAt),
     ...(thread.qhMode === undefined ? {} : { qhMode: thread.qhMode }),
+    ...(thread.qhLargeTask === undefined ? {} : { qhLargeTask: thread.qhLargeTask }),
+    ...(thread.qhMultiReview === undefined ? {} : { qhMultiReview: thread.qhMultiReview }),
     ...(thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: nullableIso(thread.qhTemporarySince) }),

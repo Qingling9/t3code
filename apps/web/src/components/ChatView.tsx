@@ -419,7 +419,6 @@ import { ChatHeader } from "./chat/ChatHeader";
 import { QhContextToggle, QhContextAside, QhContextMeter, QhMonitor } from "../custom/QhMonitor";
 import { TitleHistoryToggle } from "../custom/QhTitleHistory";
 import { QhSourcesToggle } from "../custom/QhSourceActivity";
-import { QhModeControl } from "../custom/QhModeControl";
 import { QhTemporaryThreadControl } from "../custom/QhTemporaryThreadControl";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
@@ -4990,19 +4989,27 @@ export default function ChatView(props: ChatViewProps) {
                                 qhShowInlineNote={showInlineNote}
                                 qhContextMeter={qhMeter}
                                 qhModeControl={
-                                  temporaryControl && !serverThread?.archivedAt ? (
-                                    <QhModeControl
-                                      key={`mode:${routeThreadKey}`}
-                                      threadRef={routeThreadRef}
-                                      draftId={temporaryControl.draftId}
-                                      disabled={temporaryControl.disabled}
-                                      enabled={
-                                        (isServerThread
-                                          ? serverThread?.qhMode
-                                          : draftThread?.qhMode) !== false
+                                  temporaryControl && !serverThread?.archivedAt
+                                    ? {
+                                        threadRef: routeThreadRef,
+                                        draftId: temporaryControl.draftId,
+                                        disabled: temporaryControl.disabled,
+                                        modes: {
+                                          qhMode:
+                                            (isServerThread
+                                              ? serverThread?.qhMode
+                                              : draftThread?.qhMode) !== false,
+                                          qhLargeTask:
+                                            (isServerThread
+                                              ? serverThread?.qhLargeTask
+                                              : draftThread?.qhLargeTask) === true,
+                                          qhMultiReview:
+                                            (isServerThread
+                                              ? serverThread?.qhMultiReview
+                                              : draftThread?.qhMultiReview) === true,
+                                        },
                                       }
-                                    />
-                                  ) : null
+                                    : null
                                 }
                                 qhTemporaryControl={
                                   temporaryControl && (

@@ -653,6 +653,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Server time of the latest explicit opt-in. Missing or null is an ordinary thread. */
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -974,6 +976,9 @@ export const OrchestrationV2RunOutput = Schema.Struct({
 export type OrchestrationV2RunOutput = typeof OrchestrationV2RunOutput.Type;
 
 export const OrchestrationV2Run = Schema.Struct({
+  /** Delegation defaults only. A child does not inherit switches or a request to review. */
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhReviewChild: Schema.optionalKey(Schema.Boolean),
   id: RunId,
   threadId: ThreadId,
   ordinal: PositiveInt,
@@ -1794,6 +1799,9 @@ export const OrchestrationV2MessageMediaSizes = Schema.Record(Schema.String, Ass
 export type OrchestrationV2MessageMediaSizes = typeof OrchestrationV2MessageMediaSizes.Type;
 
 export const OrchestrationV2ConversationMessage = Schema.Struct({
+  /** Snapshot when the original user submitted this message, before queuing. */
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
   scheduledTaskId: Schema.optional(ScheduledTaskId),
@@ -2883,6 +2891,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   archivedAt: Schema.NullOr(Schema.DateTimeUtc),
   /** Server time of the latest explicit opt-in. Missing or null is an ordinary thread. */
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtc)),
   settledOverride: Schema.NullOr(Schema.Literals(["settled", "active"])),
   settledAt: Schema.NullOr(Schema.DateTimeUtc),
@@ -2977,6 +2987,8 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   updatedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.updatedAt),
   archivedAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.archivedAt),
   qhMode: OrchestrationV2ThreadShell.fields.qhMode,
+  qhLargeTask: OrchestrationV2ThreadShell.fields.qhLargeTask,
+  qhMultiReview: OrchestrationV2ThreadShell.fields.qhMultiReview,
   qhTemporarySince: OrchestrationV2ThreadShell.fields.qhTemporarySince,
   settledOverride: Schema.optionalKey(OrchestrationV2ThreadShell.fields.settledOverride),
   settledAt: Schema.optionalKey(OrchestrationV2ThreadShell.fields.settledAt),
@@ -3216,6 +3228,8 @@ export const OrchestrationV2AppThreadJson = OrchestrationV2AppThread.mapFields((
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
   settledAt: Schema.NullOr(Schema.DateTimeUtcFromString).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
@@ -3451,6 +3465,8 @@ export const OrchestrationV2ThreadShellJson = OrchestrationV2ThreadShell.mapFiel
   updatedAt: Schema.DateTimeUtcFromString,
   archivedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporarySince: Schema.optionalKey(Schema.NullOr(Schema.DateTimeUtcFromString)),
   settledAt: Schema.NullOr(Schema.DateTimeUtcFromString),
   unsettledAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtcFromString)),
@@ -3675,6 +3691,8 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.create"),
     qhMode: Schema.optionalKey(Schema.Boolean),
+    qhLargeTask: Schema.optionalKey(Schema.Boolean),
+    qhMultiReview: Schema.optionalKey(Schema.Boolean),
     qhTemporary: Schema.optionalKey(Schema.Boolean),
     ...OrchestrationV2CreationFields,
     commandId: CommandId,
@@ -3867,6 +3885,8 @@ export const OrchestrationV2Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.metadata.update"),
     qhMode: Schema.optionalKey(Schema.Boolean),
+    qhLargeTask: Schema.optionalKey(Schema.Boolean),
+    qhMultiReview: Schema.optionalKey(Schema.Boolean),
     qhTemporary: Schema.optionalKey(Schema.Boolean),
     commandId: CommandId,
     threadId: ThreadId,
@@ -4669,6 +4689,8 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
   reuseExistingThread: Schema.optional(Schema.Boolean),
   /** Applies only to a new thread, atomically with its initial message. */
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporary: Schema.optionalKey(Schema.Boolean),
   projectId: ProjectId,
   title: TrimmedNonEmptyString,

@@ -152,6 +152,8 @@ export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly qhMode?: boolean;
+  readonly qhLargeTask?: boolean;
+  readonly qhMultiReview?: boolean;
   readonly qhTemporary?: boolean;
   readonly limitRecovery?:
     | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate
@@ -187,6 +189,8 @@ export interface SetThreadGroupInput extends ThreadCommandInput {
 interface StartThreadBootstrap {
   readonly createThread?: {
     readonly qhMode?: boolean;
+    readonly qhLargeTask?: boolean;
+    readonly qhMultiReview?: boolean;
     readonly qhTemporary?: boolean;
     readonly projectId: ProjectId;
     readonly title: string;
@@ -812,6 +816,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
     let result = null;
     if (
       input.qhMode !== undefined ||
+      input.qhLargeTask !== undefined ||
+      input.qhMultiReview !== undefined ||
       input.qhTemporary !== undefined ||
       input.title !== undefined ||
       input.branch !== undefined ||
@@ -823,6 +829,8 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       result = yield* dispatch({
         type: "thread.metadata.update",
         ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
+        ...(input.qhLargeTask === undefined ? {} : { qhLargeTask: input.qhLargeTask }),
+        ...(input.qhMultiReview === undefined ? {} : { qhMultiReview: input.qhMultiReview }),
         ...(input.qhTemporary === undefined ? {} : { qhTemporary: input.qhTemporary }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
@@ -969,6 +977,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       workspaceStrategy,
       ...(bootstrap?.group === undefined ? {} : { group: bootstrap.group }),
       ...(bootstrap?.qhMode === undefined ? {} : { qhMode: bootstrap.qhMode }),
+      ...(bootstrap?.qhLargeTask === undefined ? {} : { qhLargeTask: bootstrap.qhLargeTask }),
+      ...(bootstrap?.qhMultiReview === undefined ? {} : { qhMultiReview: bootstrap.qhMultiReview }),
       ...(bootstrap?.qhTemporary === true ? { qhTemporary: true } : {}),
       initialMessage: {
         messageId: input.message.messageId,

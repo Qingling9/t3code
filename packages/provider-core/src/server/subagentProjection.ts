@@ -69,6 +69,8 @@ export function makeSubagentChildThread(input: {
     handoff: _handoff,
     group: _group,
     qhMode: _qhMode,
+    qhLargeTask: _qhLargeTask,
+    qhMultiReview: _qhMultiReview,
     qhTemporarySince: _qhTemporarySince,
     ...inherited
   } = input.parentThread;

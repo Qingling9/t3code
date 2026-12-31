@@ -853,6 +853,8 @@ export interface ActiveShellIndexEntry extends Pick<
   | "settledOverride"
   | "settledAt"
   | "qhMode"
+  | "qhLargeTask"
+  | "qhMultiReview"
   | "qhTemporarySince"
   | "pinnedAt"
   | "pinOrderKey"
@@ -2786,6 +2788,12 @@ export function threadShellFromProjection(
     updatedAt: projection.thread.updatedAt,
     archivedAt: projection.thread.archivedAt,
     ...(projection.thread.qhMode === undefined ? {} : { qhMode: projection.thread.qhMode }),
+    ...(projection.thread.qhLargeTask === undefined
+      ? {}
+      : { qhLargeTask: projection.thread.qhLargeTask }),
+    ...(projection.thread.qhMultiReview === undefined
+      ? {}
+      : { qhMultiReview: projection.thread.qhMultiReview }),
     ...(projection.thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: projection.thread.qhTemporarySince }),
@@ -3073,6 +3081,12 @@ function shellFromState(input: {
     updatedAt: input.state.updatedAt,
     archivedAt: input.state.thread.archivedAt,
     ...(input.state.thread.qhMode === undefined ? {} : { qhMode: input.state.thread.qhMode }),
+    ...(input.state.thread.qhLargeTask === undefined
+      ? {}
+      : { qhLargeTask: input.state.thread.qhLargeTask }),
+    ...(input.state.thread.qhMultiReview === undefined
+      ? {}
+      : { qhMultiReview: input.state.thread.qhMultiReview }),
     ...(input.state.thread.qhTemporarySince === undefined
       ? {}
       : { qhTemporarySince: input.state.thread.qhTemporarySince }),

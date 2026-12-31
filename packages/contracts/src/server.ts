@@ -1238,6 +1238,7 @@ export const ServerConfig = Schema.Struct({
   qhFavoriteExchange: Schema.optionalKey(Schema.Boolean),
   qhSourceUsage: Schema.optionalKey(Schema.Boolean),
   qhModeControl: Schema.optionalKey(Schema.Boolean),
+  qhTaskControls: Schema.optionalKey(Schema.Boolean),
   qhTemporaryThreads: Schema.optionalKey(Schema.Boolean),
   qhTitleHistory: Schema.optionalKey(Schema.Boolean),
   qhContext: Schema.optionalKey(Schema.Boolean),

@@ -494,6 +494,8 @@ const PersistedDraftThreadState = Schema.Struct({
   projectId: ProjectId,
   logicalProjectKey: Schema.optionalKey(Schema.String),
   qhMode: Schema.optionalKey(Schema.Boolean),
+  qhLargeTask: Schema.optionalKey(Schema.Boolean),
+  qhMultiReview: Schema.optionalKey(Schema.Boolean),
   qhTemporary: Schema.optionalKey(Schema.Boolean),
   qhDraftTitle: Schema.optionalKey(Schema.String),
   environmentSelection: Schema.optionalKey(Schema.Literals(["auto", "manual"])),
@@ -600,6 +602,8 @@ export function composerDraftHasUserContent(
 export interface DraftSessionState {
   qhDraftTitle?: string;
   qhMode?: boolean;
+  qhLargeTask?: boolean;
+  qhMultiReview?: boolean;
   qhTemporary?: boolean;
   threadId: ThreadId;
   environmentId: EnvironmentId;
@@ -733,6 +737,8 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     options: {
       qhMode?: boolean;
+      qhLargeTask?: boolean;
+      qhMultiReview?: boolean;
       qhTemporary?: boolean;
       qhDraftTitle?: string;
       branch?: string | null;
@@ -1920,6 +1926,8 @@ function createDraftThreadState(
         : {}),
     createdAt: options?.createdAt ?? existingThread?.createdAt ?? new Date().toISOString(),
     ...(existingThread?.qhMode === false ? { qhMode: false } : {}),
+    ...(existingThread?.qhLargeTask === true ? { qhLargeTask: true } : {}),
+    ...(existingThread?.qhMultiReview === true ? { qhMultiReview: true } : {}),
     ...(existingThread?.qhTemporary ? { qhTemporary: true } : {}),
     ...(existingThread?.qhDraftTitle ? { qhDraftTitle: existingThread.qhDraftTitle } : {}),
     runtimeMode: options?.runtimeMode ?? existingThread?.runtimeMode ?? DEFAULT_RUNTIME_MODE,
@@ -1990,6 +1998,8 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.projectId === right.projectId &&
     left.logicalProjectKey === right.logicalProjectKey &&
     left.qhMode === right.qhMode &&
+    left.qhLargeTask === right.qhLargeTask &&
+    left.qhMultiReview === right.qhMultiReview &&
     left.qhTemporary === right.qhTemporary &&
     left.qhDraftTitle === right.qhDraftTitle &&
     left.environmentSelection === right.environmentSelection &&
@@ -2169,6 +2179,8 @@ function normalizePersistedDraftThreads(
             ? createdAt
             : new Date().toISOString(),
         ...(candidateDraftThread?.qhMode === false ? { qhMode: false } : {}),
+        ...(candidateDraftThread?.qhLargeTask === true ? { qhLargeTask: true } : {}),
+        ...(candidateDraftThread?.qhMultiReview === true ? { qhMultiReview: true } : {}),
         ...(candidateDraftThread.qhTemporary === true ? { qhTemporary: true } : {}),
         ...(typeof candidateDraftThread.qhDraftTitle === "string" &&
         candidateDraftThread.qhDraftTitle.trim()
@@ -3036,6 +3048,8 @@ function toHydratedDraftThreadState(
       ),
     createdAt: persistedDraftThread.createdAt,
     ...(persistedDraftThread?.qhMode === false ? { qhMode: false } : {}),
+    ...(persistedDraftThread?.qhLargeTask === true ? { qhLargeTask: true } : {}),
+    ...(persistedDraftThread?.qhMultiReview === true ? { qhMultiReview: true } : {}),
     ...(persistedDraftThread.qhTemporary ? { qhTemporary: true } : {}),
     ...(persistedDraftThread.qhDraftTitle
       ? { qhDraftTitle: persistedDraftThread.qhDraftTitle }
@@ -3354,6 +3368,12 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                   ? existing.createdAt
                   : options.createdAt || existing.createdAt,
               ...((options.qhMode ?? existing.qhMode) === false ? { qhMode: false } : {}),
+              ...((options.qhLargeTask ?? existing.qhLargeTask) === true
+                ? { qhLargeTask: true }
+                : {}),
+              ...((options.qhMultiReview ?? existing.qhMultiReview) === true
+                ? { qhMultiReview: true }
+                : {}),
               ...((options.qhTemporary ?? existing.qhTemporary) ? { qhTemporary: true } : {}),
               ...((options.qhDraftTitle ?? existing.qhDraftTitle)?.trim()
                 ? { qhDraftTitle: (options.qhDraftTitle ?? existing.qhDraftTitle ?? "").trim() }
@@ -3381,6 +3401,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.loadBalancedEnvironmentId === existing.loadBalancedEnvironmentId &&
               nextDraftThread.createdAt === existing.createdAt &&
               nextDraftThread.qhMode === existing.qhMode &&
+              nextDraftThread.qhLargeTask === existing.qhLargeTask &&
+              nextDraftThread.qhMultiReview === existing.qhMultiReview &&
               nextDraftThread.qhTemporary === existing.qhTemporary &&
               nextDraftThread.qhDraftTitle === existing.qhDraftTitle &&
               nextDraftThread.runtimeMode === existing.runtimeMode &&

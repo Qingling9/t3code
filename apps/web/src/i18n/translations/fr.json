@@ -13646,7 +13646,6 @@
   "2a8a775041a05483": "Mark read",
   "1bf32244434308d3": "Model in use",
   "4b06085e58bfb1cb": "This environment cannot preserve the Qingling mode setting. Choose an updated QH environment or turn the mode back on.",
-  "4d0d36d07f957634": "Could not change Qingling mode in this conversation.",
   "330e47d85b5dd09a": "Applies to the next message in this conversation only. Permissions stay the same.",
   "a0b7b57b4ece9aed": "Local rule changes kept",
   "9f73e1a137ef8c91": "Qingling rules need attention",
@@ -13717,5 +13716,17 @@
   "aaee97b5cc9343c2": "Maj+Entrée met la suite en attente quel que soit ce réglage.",
   "c80907d29a0c3906": "Hors de cette discussion, les résultats, échecs, questions et approbations déclenchent des alertes silencieuses, différées en plein écran. Aucune alerte séparée pour les tâches automatiques.",
   "7f2c3d6eda6c8c5e": ["Choix du tour principal : ", ["level"]],
-  "2f2632790a3fb8f4": ["Choix du panneau : ", ["level"]]
+  "2f2632790a3fb8f4": ["Choix du panneau : ", ["level"]],
+  "4085801696dfa70e": "Could not change the switches for this conversation.",
+  "e7dbc3ce1484bf22": "New models · Review general and large-task preferences",
+  "5cbde3687d07227c": "Large-task preference",
+  "f50f1ea67655cca6": "General preference",
+  "5139869ad2024495": "Keep current preference",
+  "b977a325f14ca5c0": "Default · GPT-6.3 Astra",
+  "87e214a2da821266": "This environment does not support task switches. Switch to an updated QH environment or turn off both options before sending.",
+  "8279bf04c783fcb0": "Large task",
+  "ec1bd9ebc471254b": "Use the large-task skill on the computer running this conversation. This does not start a Neon review.",
+  "2ed90b8289c8a4e7": "Multi-model review",
+  "5bd373983b0614ee": "Ask Neon for one independent opinion per request. The main model weighs it and asks you about material disagreements. This uses Neon quota.",
+  "1841fc71809f75d3": "Conversation switches"
 }

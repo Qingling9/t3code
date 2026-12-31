@@ -125,6 +125,7 @@ import {
   turnItemsSinceContextBoundary,
 } from "./contextBoundary.ts";
 import { requestedQhMode } from "./QhMode.ts";
+import { qhTaskIntent, requestedTaskSwitch } from "./QhTaskIntent.ts";
 import { qhTitleFromEditor } from "./QhTemporaryTitle.ts";
 import { isPlaceholderThreadTitle } from "./placeholderThreadTitle.ts";
 import {
@@ -5120,6 +5121,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.qhMode !== undefined && command.createdBy === "user"
         ? { qhMode: command.qhMode }
         : {}),
+      ...(command.createdBy === "user" && command.qhLargeTask ? { qhLargeTask: true } : {}),
+      ...(command.createdBy === "user" && command.qhMultiReview ? { qhMultiReview: true } : {}),
       ...(command.qhTemporary === true &&
       command.createdBy === "user" &&
       command.delegatedFrom === undefined &&
@@ -6467,6 +6470,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ? {}
               : { title: qhTitleFromEditor(thread, command.title), titleRenamed: true }),
             ...(command.qhMode === undefined ? {} : { qhMode: command.qhMode }),
+            ...(command.qhLargeTask === undefined ? {} : { qhLargeTask: command.qhLargeTask }),
+            ...(command.qhMultiReview === undefined
+              ? {}
+              : { qhMultiReview: command.qhMultiReview }),
             ...(command.qhTemporary === undefined
               ? {}
               : {
@@ -7931,6 +7938,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     >;
     readonly modelSelection: ModelSelection;
     readonly targetRunId: OrchestrationV2Run["id"];
+    readonly qhLargeTask?: boolean;
+    readonly qhMultiReview?: boolean;
     readonly messageId: OrchestrationV2ConversationMessage["id"];
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment>;
@@ -8089,6 +8098,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const message: OrchestrationV2ConversationMessage = {
           createdBy: input.createdBy,
           creationSource: input.creationSource,
+          ...(input.qhLargeTask ? { qhLargeTask: true } : {}),
+          ...(input.qhMultiReview ? { qhMultiReview: true } : {}),
           ...(input.delegatedCompletion === undefined
             ? {}
             : { delegatedCompletion: input.delegatedCompletion }),
@@ -8252,6 +8263,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           events: input.events,
           run: targetRun,
           now,
+        });
+      }
+      if (input.qhLargeTask && !targetRun.qhLargeTask) {
+        yield* emitEvent({
+          type: "run.updated",
+          threadId: input.command.threadId,
+          runId: targetRun.id,
+          nodeId: rootNodeId,
+          providerInstanceId: targetRun.providerInstanceId,
+          occurredAt: now,
+          payload: { ...targetRun, qhLargeTask: true },
         });
       }
       yield* appendSteeringMessage({
@@ -8514,6 +8536,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     const restartedRun: OrchestrationV2Run = {
       ...targetRun,
+      ...(input.qhLargeTask ? { qhLargeTask: true } : {}),
       providerInstanceId: input.modelSelection.instanceId,
       modelSelection: input.modelSelection,
       providerThreadId: restartProviderThread.id,
@@ -8811,6 +8834,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
     options?: {
       readonly preserveQueueHold: boolean;
+      readonly inheritedLargeTask?: boolean;
+      readonly reviewChild?: boolean;
       readonly askingProviderThreadId?: ProviderThreadId | undefined;
     },
   ) {
@@ -9085,17 +9110,33 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
     // One transaction for the genuine user command and the preference. Do
     // not replay a historical switch on retry, scheduled delivery or handoff.
-    const requested =
+    const directMessage =
       command.steerFollowUpOfRunId === undefined &&
+      command.senderThreadId === undefined &&
+      command.linkedSender === undefined &&
+      command.idleCompaction === undefined &&
+      options?.askingProviderThreadId === undefined &&
       command.notification === undefined &&
       command.scheduledTaskId === undefined &&
       command.manualContinuationOfRunId === undefined &&
       command.restartContinuationOfRunId === undefined &&
       command.usageLimitContinuationOfRunId === undefined &&
-      command.delegatedCompletion === undefined
-        ? requestedQhMode(command)
-        : undefined;
-    if (requested !== undefined && requested !== projection.thread.qhMode) {
+      command.delegatedCompletion === undefined;
+    const qhMode = directMessage ? requestedQhMode(command) : undefined;
+    const taskSwitch = directMessage ? requestedTaskSwitch(command) : undefined;
+    const taskIntent =
+      directMessage && qhMode === undefined ? qhTaskIntent(command, projection.thread) : {};
+    const runModes = {
+      ...(taskIntent.qhLargeTask || options?.inheritedLargeTask ? { qhLargeTask: true } : {}),
+      ...(options?.reviewChild ? { qhReviewChild: true } : {}),
+    };
+    if (
+      (qhMode !== undefined && qhMode !== projection.thread.qhMode) ||
+      (taskSwitch?.qhLargeTask !== undefined &&
+        taskSwitch.qhLargeTask !== !!projection.thread.qhLargeTask) ||
+      (taskSwitch?.qhMultiReview !== undefined &&
+        taskSwitch.qhMultiReview !== !!projection.thread.qhMultiReview)
+    ) {
       const now = yield* DateTime.now;
       const event = yield* emit(
         events,
@@ -9105,7 +9146,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: command.threadId,
         providerInstanceId: projection.thread.providerInstanceId,
         occurredAt: now,
-        payload: { ...projection.thread, qhMode: requested, updatedAt: now },
+        payload: {
+          ...projection.thread,
+          ...(qhMode === undefined ? {} : { qhMode }),
+          ...taskSwitch,
+          updatedAt: now,
+        },
       });
       projection = applyToProjection(projection, event);
     }
@@ -9739,6 +9785,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         askingProviderThreadId,
         ...(notification === undefined ? {} : { notification }),
         targetRunId: dispatchMode.targetRunId,
+        ...taskIntent,
         messageId: command.messageId,
         text: dispatchText,
         ...(command.context ? { context: command.context } : {}),
@@ -10045,6 +10092,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: modelSelection.instanceId,
         modelSelection,
         providerThreadId: queuedProviderThread.id,
+        ...runModes,
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
@@ -10121,6 +10169,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
       };
       const message: OrchestrationV2ConversationMessage = {
+        ...taskIntent,
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         ...(command.scheduledTaskId === undefined
@@ -10531,6 +10580,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         providerInstanceId: modelSelection.instanceId,
         modelSelection,
         providerThreadId,
+        ...runModes,
         userMessageId: command.messageId,
         rootNodeId,
         activeAttemptId: attemptId,
@@ -10590,6 +10640,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         completedAt: null,
       };
       const message: OrchestrationV2ConversationMessage = {
+        ...taskIntent,
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         ...(command.scheduledTaskId === undefined
@@ -12164,7 +12215,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ? { type: "start_immediately" }
             : { type: "defer_start", workspaceStrategy: command.workspaceStrategy },
       } satisfies Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>;
-      yield* dispatchMessage(childMessageCommand, events, effects);
+      const reviewChild = command.commandId.startsWith("command:qh-neon-");
+      yield* dispatchMessage(childMessageCommand, events, effects, {
+        preserveQueueHold: false,
+        inheritedLargeTask: !reviewChild && parentRun.qhLargeTask === true,
+        reviewChild,
+      });
 
       const childProjection = yield* getProjectionWithPendingEvents(childThreadId, events);
       const childRun = childProjection.runs[0];
@@ -14803,6 +14859,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       modelSelection,
       targetRunId: command.targetRunId,
       messageId: queuedMessage.id,
+      ...(queuedMessage.qhLargeTask ? { qhLargeTask: true } : {}),
+      ...(queuedMessage.qhMultiReview ? { qhMultiReview: true } : {}),
       text: queuedMessage.text,
       attachments: queuedMessage.attachments,
       ...(queuedMessage.context ? { context: queuedMessage.context } : {}),

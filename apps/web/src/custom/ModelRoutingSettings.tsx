@@ -54,6 +54,7 @@ export function ModelRoutingSettings(props: PickerProps) {
     settingKeys: ["modelRouting"],
   });
   const single = connectedEnvironments.length === 1;
+  const taskControls = connectedEnvironments[0]?.serverConfig?.qhTaskControls === true;
   const save = (patch: ModelRouting) => update({ modelRouting: patch });
   const labels = { light: gt`Light tasks`, standard: gt`Standard tasks`, heavy: gt`Complex tasks` };
   return (
@@ -76,19 +77,39 @@ export function ModelRoutingSettings(props: PickerProps) {
         ) : null
       }
     >
+      {single && !routing?.enabled && taskControls ? (
+        <div className="mt-3 rounded-lg border border-border/70 px-3 text-xs" inert={!writable}>
+          <PriorityList
+            {...props}
+            label={gt`Large-task preference`}
+            largeTask
+            items={routing?.largeTask ?? []}
+            onChange={(largeTask) => save({ largeTask })}
+          />
+        </div>
+      ) : null}
       {single && routing?.enabled ? (
         <div className="mt-3 space-y-4 text-xs" inert={!writable}>
           <p className="text-muted-foreground">{gt`Leave the list empty to keep the current model. The agent chooses reasoning effort for each task unless you set it here.`}</p>
           {props.environmentId && routing.checkHours !== 0 ? (
             <Discoveries environmentId={props.environmentId} save={save} />
           ) : null}
-          <div className="rounded-lg border border-border/70 px-3">
+          <div className="divide-y divide-border/60 rounded-lg border border-border/70 px-3">
             <PriorityList
               {...props}
               label={gt`Preferred models`}
               items={routing.general ?? []}
               onChange={(general) => save({ general })}
             />
+            {taskControls ? (
+              <PriorityList
+                {...props}
+                label={gt`Large-task preference`}
+                largeTask
+                items={routing.largeTask ?? []}
+                onChange={(largeTask) => save({ largeTask })}
+              />
+            ) : null}
           </div>
           <label className="flex items-center justify-between gap-4">
             {gt`Let the agent choose a better fit from my list`}
@@ -183,60 +204,79 @@ function Discoveries({
 }) {
   const gt = useGT();
   const settings = useScopedSettings();
-  const { unread, ignore } = useModelDiscoveries(environmentId, settings);
-  const general = settings.modelRouting?.general ?? [];
-  const full = general.length >= MODEL_ROUTING_LIMIT;
+  const { unread, ignore, pending, largePending, taskControls } = useModelDiscoveries(
+    environmentId,
+    settings,
+  );
   if (!unread.length) return null;
   return (
     <div className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
       <h4 className="font-medium">{gt`New models (${{ count: unread.length }})`}</h4>
       {unread.map(({ key, name, account, providerInstanceId, model }) => {
-        const candidate = { providerInstanceId, model };
         return (
-          <div className="flex flex-wrap items-center gap-1" key={key}>
-            <span className="min-w-36 flex-1 wrap-anywhere">
+          <div key={key} className="space-y-1.5 border-t border-border/60 pt-2">
+            <p className="font-medium wrap-anywhere">
               {name} · {account}
-            </span>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={full}
-              onClick={() => save({ general: [candidate, ...general] })}
-            >{gt`Make first choice`}</Button>
-            <Button
-              size="xs"
-              variant="outline"
-              disabled={full}
-              onClick={() => save({ general: [...general, candidate] })}
-            >{gt`Add as backup`}</Button>
-            {general.length ? (
-              <div className="w-fit max-w-full">
-                <Select
-                  value={null}
-                  onValueChange={(index) => {
-                    if (index !== null)
-                      save({
-                        general: general.map((item, i) => (i === Number(index) ? candidate : item)),
-                      });
-                  }}
-                >
-                  <SelectTrigger size="sm" aria-label={gt`Replace model`}>
-                    <SelectValue>{gt`Replace model`}</SelectValue>
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {general.map((item, i) => (
-                      <SelectItem
-                        key={JSON.stringify([item.providerInstanceId, item.model])}
-                        value={String(i)}
+            </p>
+            {(["general", "largeTask"] as const).map((scope) => {
+              const large = scope === "largeTask";
+              if (!(large ? largePending : pending).has(key)) return null;
+              const items = settings.modelRouting?.[scope] ?? [];
+              const full = items.length >= MODEL_ROUTING_LIMIT;
+              const candidate = { providerInstanceId, model };
+              const choose = (next: readonly ModelRoutingCandidate[]) => save({ [scope]: next });
+              return (
+                <div className="flex flex-wrap items-center gap-1" key={scope}>
+                  {taskControls ? (
+                    <span className="min-w-32 flex-1 text-muted-foreground">
+                      {large ? gt`Large-task preference` : gt`General preference`}
+                    </span>
+                  ) : null}
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={full}
+                    onClick={() => choose([candidate, ...items])}
+                  >{gt`Make first choice`}</Button>
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    disabled={full}
+                    onClick={() => choose([...items, candidate])}
+                  >{gt`Add as backup`}</Button>
+                  {items.length ? (
+                    <div className="w-fit max-w-full">
+                      <Select
+                        value={null}
+                        onValueChange={(index) => {
+                          if (index !== null)
+                            choose(
+                              items.map((item, i) => (i === Number(index) ? candidate : item)),
+                            );
+                        }}
                       >
-                        {item.model} · {item.providerInstanceId}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              </div>
-            ) : null}
-            <Button size="xs" variant="ghost" onClick={() => ignore(key)}>{gt`Ignore`}</Button>
+                        <SelectTrigger size="sm" aria-label={gt`Replace model`}>
+                          <SelectValue>{gt`Replace model`}</SelectValue>
+                        </SelectTrigger>
+                        <SelectPopup>
+                          {items.map((item, i) => (
+                            <SelectItem
+                              key={JSON.stringify([item.providerInstanceId, item.model])}
+                              value={String(i)}
+                            >
+                              {item.model} · {item.providerInstanceId}
+                            </SelectItem>
+                          ))}
+                        </SelectPopup>
+                      </Select>
+                    </div>
+                  ) : null}
+                  <Button size="xs" variant="ghost" onClick={() => ignore(key, large)}>
+                    {taskControls ? gt`Keep current preference` : gt`Ignore`}
+                  </Button>
+                </div>
+              );
+            })}
           </div>
         );
       })}
@@ -250,10 +290,12 @@ function PriorityList({
   onChange,
   selection,
   advanced,
+  largeTask,
   ...picker
 }: PickerProps & {
   label: string;
   advanced?: boolean;
+  largeTask?: boolean;
   items: readonly ModelRoutingCandidate[];
   onChange: (next: readonly ModelRoutingCandidate[]) => void;
 }) {
@@ -275,7 +317,11 @@ function PriorityList({
           <h4 className="font-medium">{label}</h4>
           {!items.length ? (
             <span className="text-muted-foreground">
-              {advanced ? gt`Use preferred models` : gt`Current model`}
+              {largeTask
+                ? gt`Default · GPT-6.3 Astra`
+                : advanced
+                  ? gt`Use preferred models`
+                  : gt`Current model`}
             </span>
           ) : null}
         </div>

@@ -1,4 +1,5 @@
 import { assert, it } from "@effect/vitest";
+import * as ServerSettings from "../serverSettings.ts";
 import {
   EventId,
   MessageId,
@@ -486,6 +487,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
               Layer.succeed(ProjectionStore.ProjectionStoreV2, store),
               layerSessions,
               layerEvents,
+              ServerSettings.layerTest({}),
               McpAppModelContext.layerEmpty,
             ),
           ),

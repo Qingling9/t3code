@@ -43,6 +43,25 @@ async function readKnown(root: string, name: string, limit: number) {
   }
 }
 
+// Only the registered skill directory may be a junction. Never follow a redirected file
+// or search the project. Reject truncated, malformed or oversized instructions.
+export async function readLargeTaskSkill(home: string) {
+  for (const root of [".agents", ".codex"]) {
+    const dir = NodePath.join(home, root, "skills", "large-task");
+    const record = await readKnown(dir, "SKILL.md", 48 * 1024);
+    if (!record) continue;
+    if (record.clipped) return undefined;
+    const source = record.text.replaceAll("\r\n", "\n");
+    const metadata = /^---\n([\s\S]+?)\n---\n/u.exec(source);
+    if (!metadata || !/^name:\s*["']?large-task["']?\s*$/mu.test(metadata[1] ?? ""))
+      return undefined;
+    const body = source.slice(metadata[0].length).trim();
+    if (!body || body.includes("</qh_large_task>")) return undefined;
+    return body;
+  }
+  return undefined;
+}
+
 export function qhPreview(text: string) {
   return text
     .slice(0, 24_000)

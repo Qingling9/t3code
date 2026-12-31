@@ -1,3 +1,4 @@
+import { QhModeControl } from "../../custom/QhModeControl";
 import { qhComposerEnter, shiftEnterMode, windowsQhKeys } from "../../custom/qhComposerKeys";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
@@ -525,7 +526,7 @@ export interface ChatComposerHandle {
 
 export interface ChatComposerProps {
   qhPanelHost?: HTMLDivElement | null;
-  qhModeControl?: React.ReactNode;
+  qhModeControl?: Omit<React.ComponentProps<typeof QhModeControl>, "compact"> | null;
   qhTemporaryControl?: React.ReactNode;
   qhProjectControl?: React.ReactNode;
   qhThreadNote?: React.ReactNode;
@@ -5119,7 +5120,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               note: props.qhThreadNote,
               inlineNote: props.qhShowInlineNote === true,
               contextMeter: props.qhContextMeter,
-              mode: props.qhModeControl,
+              mode: props.qhModeControl ? (
+                <QhModeControl
+                  key={props.qhModeControl.threadRef.threadId}
+                  {...props.qhModeControl}
+                  compact={false}
+                />
+              ) : null,
               temporary: props.qhTemporaryControl,
               attachment: composerAttachButton,
             }
@@ -5562,7 +5569,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                 <div className="me-2">{composerAttachButton}</div>
               ) : null}
               {!panelHost && props.qhTemporaryControl}
-              {!panelHost && props.qhModeControl}
+              {!panelHost && props.qhModeControl && (
+                <QhModeControl
+                  key={props.qhModeControl.threadRef.threadId}
+                  {...props.qhModeControl}
+                  compact
+                />
+              )}
               {!props.qhPanelHost && props.qhThreadNote}
               {keys.length > 0 ? (
                 <Button

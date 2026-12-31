@@ -2474,6 +2474,7 @@ export const layerServerConfigWsRpc = (options: {
           ...serverEnvironment.favorites?.capabilities(currentSession),
           qhSourceUsage: true,
           qhModeControl: true,
+          qhTaskControls: true,
           qhTemporaryThreads: true,
           qhTitleHistory: true,
           qhContext: true,
@@ -4112,6 +4113,12 @@ const layerWsRpc = (
                         projectId: input.projectId,
                         title: input.title,
                         ...(input.qhMode === undefined ? {} : { qhMode: input.qhMode }),
+                        ...(input.qhLargeTask === undefined
+                          ? {}
+                          : { qhLargeTask: input.qhLargeTask }),
+                        ...(input.qhMultiReview === undefined
+                          ? {}
+                          : { qhMultiReview: input.qhMultiReview }),
                         ...(input.qhTemporary === true ? { qhTemporary: true } : {}),
                         ...(input.generateTitle === undefined
                           ? {}

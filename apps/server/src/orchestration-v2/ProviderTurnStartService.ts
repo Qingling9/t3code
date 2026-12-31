@@ -105,6 +105,7 @@ import { canSuggestPrompt } from "@t3tools/provider-core/server/promptSuggestion
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { qhModeNote } from "./QhMode.ts";
+import { needsQhTaskContext, qhTaskContext } from "./QhTaskContext.ts";
 import { restartSteerPrompt } from "./restartSteerPrompt.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
@@ -2124,15 +2125,25 @@ export const layer: Layer.Layer<
       // Include this in the existing turn context before the plain-turn fast path is
       // selected. It counts toward the input budget and never rewrites saved user text
       // or turns a native resume / provider command into a new prompt.
-      const modeNote =
+      const skipModeContext =
         slashCommand ||
         goalCommand ||
         isCompactionCommandMessage(providerMessage) ||
         isProviderCommand(providerMessage) ||
         providerMessage.createdBy !== "user" ||
-        (manualResume && unsentResumeMessage === undefined)
-          ? ""
-          : qhModeNote(projection.thread.qhMode ?? (qhHost ? true : undefined));
+        (manualResume && unsentResumeMessage === undefined);
+      const modeNote = skipModeContext
+        ? ""
+        : qhModeNote(projection.thread.qhMode ?? (qhHost ? true : undefined));
+      const taskContext =
+        !skipModeContext && needsQhTaskContext(providerMessage)
+          ? yield* qhTaskContext(
+              providerMessage,
+              projection.thread,
+              yield* serverSettings.getSettings.pipe(Effect.orElseSucceed(() => undefined)),
+              run.modelSelection.model,
+            )
+          : "";
       const turnContext = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -2146,6 +2157,7 @@ export const layer: Layer.Layer<
           ? ""
           : stoppedPullRequestWatchesNote(stoppedPullRequestWatches),
         scheduledContext,
+        taskContext,
         modeNote,
       ]
         .filter((part) => part !== "")

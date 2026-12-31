@@ -1,3 +1,5 @@
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import { qhReviewKey } from "../orchestration-v2/QhTaskIntent.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
@@ -3066,6 +3068,225 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           );
         }),
       ),
+  );
+
+  it.effect.each(["default", "custom"] as const)(
+    "large tasks select the %s preference in capabilities and dispatch without changing explicit choices",
+    (choice) =>
+      Effect.gen(function* () {
+        const preferred = ProviderInstanceId.make("codex-preferred");
+        const commands: OrchestrationV2ServerCommand[] = [];
+        const task = makeSubagent({
+          id: taskId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          providerInstanceId: preferred,
+          childThreadId,
+          prompt: "Summarize.",
+          model: "sample-2",
+          status: "running",
+        });
+        const active = parentProjection([task]);
+        const requested = { providerInstanceId: preferred, model: "sample-2" };
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const cap = yield* service.capabilities(scope);
+          const selected =
+            choice === "custom"
+              ? requested
+              : { providerInstanceId: codexInstanceId, model: "gpt-6.3-astra" };
+          assert.deepEqual(cap.routingPolicy?.general[0]?.target, selected);
+          yield* service.delegateTask(scope, { task: "Summarize.", clientRequestId: "implicit" });
+          yield* service.delegateTask(scope, {
+            task: "Summarize.",
+            target: { model: "gpt-6.3-astra" },
+            clientRequestId: "explicit",
+          });
+          assert.deepEqual(
+            commands.map(
+              (c) =>
+                c.type === "delegated_task.request" && [
+                  c.modelSelection.instanceId,
+                  c.modelSelection.model,
+                ],
+            ),
+            [
+              [selected.providerInstanceId, selected.model],
+              [codexInstanceId, "gpt-6.3-astra"],
+            ],
+          );
+          assert.equal(active.thread.modelSelection.model, "gpt-5.4");
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              settings: {
+                providerInstances: {
+                  [preferred]: { driver: ProviderDriverKind.make("codex"), enabled: true },
+                },
+                modelRouting: {
+                  enabled: true,
+                  general: [{ providerInstanceId: codexInstanceId, model: "gpt-6.3-astra" }],
+                  ...(choice === "custom" ? { largeTask: [requested] } : {}),
+                },
+              },
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-6.3-astra",
+                }),
+                providerSnapshot({
+                  instanceId: preferred,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "sample-2",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId, preferred],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: () => Effect.succeed(false),
+                  getThreadRecords: (id) =>
+                    Effect.succeed(
+                      id === parentThreadId
+                        ? {
+                            ...active,
+                            runs: active.runs.map((run) => ({ ...run, qhLargeTask: true })),
+                          }
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+            }),
+          ),
+        );
+      }),
+  );
+
+  it.effect.each(["ready", "unavailable", "no opt-in"] as const)(
+    "dispatches one local Neon review per user message only if available and requested (%s)",
+    (availability) =>
+      Effect.gen(function* () {
+        const message = makeMessage({
+          id: MessageId.make("review-once"),
+          threadId: parentThreadId,
+          runId: parentRunId,
+          createdBy: "user",
+          creationSource: "web",
+          role: "user",
+          text: "check my example",
+          qhMultiReview: availability !== "no opt-in",
+        });
+        const key = qhReviewKey(parentThreadId, message.id);
+        const receipt = CommandId.make(`command:${key}`);
+        const reviewId = IdAllocator.derive.delegatedTaskNode({ commandId: receipt });
+        const commands: OrchestrationV2ServerCommand[] = [];
+        const task = makeSubagent({
+          id: reviewId,
+          threadId: parentThreadId,
+          runId: parentRunId,
+          parentNodeId,
+          providerInstanceId: antigravityInstanceId,
+          childThreadId,
+          prompt: "Example",
+          model: "gemini-4-neon",
+          status: "running",
+        });
+        let reviewing = false;
+        const mock = parentProjection([task]);
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          const request = { task: "Critique this synthetic example.", clientRequestId: key };
+          if (availability !== "ready") {
+            const error = yield* Effect.flip(service.delegateTask(scope, request));
+            assert.equal(
+              error.code,
+              availability === "unavailable" ? "model_unavailable" : "invalid_request",
+            );
+            assert.lengthOf(commands, 0);
+            return;
+          }
+          const one = yield* service.delegateTask(scope, request);
+          const two = yield* service.delegateTask(
+            { ...scope, requestNamespace: "reconnected" },
+            request,
+          );
+          assert.equal(one.taskId, reviewId);
+          assert.equal(two.taskId, reviewId);
+          const dispatch = commands[0];
+          if (dispatch?.type !== "delegated_task.request") return assert.fail("missing dispatch");
+          assert.equal(dispatch.modelSelection.model, "gemini-4-neon");
+          assert.equal(dispatch.modelSelection.instanceId, antigravityInstanceId);
+          assert.equal(dispatch.runtimeMode, "approval-required");
+          assert.include(dispatch.task, "Do not perform actions");
+          for (const rejected of [
+            { ...request, clientRequestId: key + "invalid" },
+            { ...request, task: "<qh_large_task>private" },
+            { ...request, target: { environmentId: EnvironmentId.make("sample-remote") } },
+            { ...request, task: "x".repeat(3601) },
+          ]) {
+            const result = yield* Effect.flip(service.delegateTask(scope, rejected));
+            assert.equal(result.code, "invalid_request");
+          }
+          reviewing = true;
+          assert.equal(
+            (yield* Effect.flip(service.delegateTask(scope, request))).code,
+            "invalid_request",
+          );
+          assert.lengthOf(commands, 1);
+        }).pipe(
+          Effect.provide(
+            layerOrchestratorMcp({
+              settings: {
+                providerInstances: {
+                  [antigravityInstanceId]: {
+                    driver: ProviderDriverKind.make("antigravity"),
+                    enabled: true,
+                  },
+                },
+              },
+              providers: [
+                providerSnapshot({
+                  instanceId: codexInstanceId,
+                  driver: ProviderDriverKind.make("codex"),
+                  model: "gpt-5.4",
+                }),
+                providerSnapshot({
+                  instanceId: antigravityInstanceId,
+                  driver: ProviderDriverKind.make("antigravity"),
+                  model: availability === "unavailable" ? "sample-not-neon" : "gemini-4-neon",
+                }),
+              ],
+              adapterInstanceIds: [codexInstanceId, antigravityInstanceId],
+              wrapThreads: (real) =>
+                ThreadManagementService.ThreadManagementService.of({
+                  ...real,
+                  hasReceipt: (id) => Effect.succeed(commands.some((c) => c.commandId === id)),
+                  getThreadRecords: (id) =>
+                    Effect.succeed(
+                      id === parentThreadId
+                        ? {
+                            ...mock,
+                            runs: mock.runs.map((run) => ({ ...run, qhReviewChild: reviewing })),
+                            messages: [message],
+                          }
+                        : childProjection,
+                    ),
+                  dispatch: (command) =>
+                    Effect.sync(() => {
+                      commands.push(command);
+                      return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                    }),
+                }),
+            }),
+          ),
+        );
+      }),
   );
 
   it.effect("driver-only delegation skips an instance the project turned off", () =>

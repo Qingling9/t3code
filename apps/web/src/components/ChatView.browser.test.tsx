@@ -153,6 +153,7 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   using _environment = installFakeEnvironment([existing], {
     qhTemporaryThreads: true,
     qhModeControl: true,
+    qhTaskControls: true,
     scratchWorkspaceRoot: "/workspace/scratch",
     extraProjects: [{ id: scratch, title: "scratch" }],
     providers: [
@@ -275,7 +276,15 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   expect(presetSpeed()).not.toBeNull();
   expect(controls.querySelectorAll("button[data-qh-temporary]")).toHaveLength(1);
   expect(document.querySelector("form button[data-qh-temporary]")).toBeNull();
-  expect(document.querySelectorAll("button[data-qh-mode-switch]")).toHaveLength(1);
+  const taskSwitch = (key: string) =>
+    document.querySelector<HTMLButtonElement>(`button[data-qh-mode-switch="${key}"]`)!;
+  expect(document.querySelectorAll("button[data-qh-mode-switch]")).toHaveLength(3);
+  expect(taskSwitch("qhMultiReview").getAttribute("aria-checked")).toBe("false");
+  expect(taskSwitch("qhLargeTask").getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(taskSwitch("qhLargeTask"));
+  await vi.waitFor(() => expect(session()?.qhLargeTask).toBe(true));
+  expect(taskSwitch("qhMultiReview").getAttribute("aria-checked")).toBe("false");
+  expect(mode().getAttribute("aria-checked")).toBe("true");
   expect(currentModel.closest("[data-qh-panel-models]")).toBeNull();
   const effort = (value: string) =>
     document.querySelector<HTMLInputElement>(
@@ -331,6 +340,12 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
   expect(drafts().getDraftSession(other)).toMatchObject({ projectId: scratch, qhTemporary: true });
   expect(drafts().getComposerDraft(id)?.prompt).toBe("Preserve this draft");
   await vi.waitFor(() => expect(mode()?.getAttribute("aria-checked")).toBe("true"));
+  expect(taskSwitch("qhLargeTask").getAttribute("aria-checked")).toBe("false");
+  expect(taskSwitch("qhMultiReview").getAttribute("aria-checked")).toBe("false");
+  await userEvent.click(taskSwitch("qhMultiReview"));
+  await vi.waitFor(() => expect(drafts().getDraftSession(other)?.qhMultiReview).toBe(true));
+  expect(drafts().getDraftSession(id)?.qhLargeTask).toBe(true);
+  expect(drafts().getDraftSession(id)?.qhMultiReview).not.toBe(true);
   await userEvent.click(mode());
   await vi.waitFor(() => expect(drafts().getDraftSession(other)?.qhMode).toBe(false));
   await expect.element(editor).not.toHaveTextContent("Preserve this draft");
@@ -357,6 +372,7 @@ it("quick-create opens a separate, reversible, temporary no-project draft with t
       projectId: scratch,
       title: "Chosen title",
       qhMode: false,
+      qhMultiReview: true,
       generateTitle: false,
       qhTemporary: true,
       modelSelection: {
@@ -2787,4 +2803,62 @@ it("opening the sidebar sheet with its shortcut closes the composer model picker
     expect(document.querySelector('[data-mobile="true"][data-open]')).not.toBeNull(),
   );
   await expect.element(search).not.toBeInTheDocument();
+});
+
+it("keeps new model decisions for general and large tasks independent from the sidebar", async () => {
+  const existing = threadWithHistory("routing-notice", 1);
+  using _environment = installFakeEnvironment([existing], {
+    qhTaskControls: true,
+    settings: { modelRouting: { enabled: true } },
+  });
+  const saved: unknown[] = [];
+  using _rpc = answerRpc(WS_METHODS.serverUpdateSettings, ({ patch }: { patch: unknown }) => {
+    saved.push(patch);
+    return Effect.succeed({
+      modelRouting: {
+        enabled: true,
+        largeTask: [{ providerInstanceId: CODEX_PROVIDER.instanceId, model: "gpt-5.5" }],
+      },
+    });
+  });
+  const key = `qh.model-discovery.v1.${ENVIRONMENT_ID}`;
+  const previous = window.localStorage.getItem(key);
+  window.localStorage.setItem(
+    key,
+    JSON.stringify({
+      accounts: [CODEX_PROVIDER.instanceId],
+      known: [JSON.stringify([CODEX_PROVIDER.instanceId, "gpt-5.4"])],
+      pending: [],
+      checkedAt: 0,
+    }),
+  );
+  try {
+    await page.viewport(1280, 720);
+    await using _app = await openApp(`/${ENVIRONMENT_ID}/${existing.id}`);
+    const alert = page.getByRole("button", {
+      name: /New models .*general and large-task preferences/,
+    });
+    await expect.element(alert).toBeVisible();
+    const notice = alert.element();
+    expect(notice.scrollHeight).toBeLessThanOrEqual(notice.clientHeight + 1);
+    await alert.click();
+    const keep = page.getByRole("button", { name: "Keep current preference" });
+    await expect.element(keep.nth(1)).toBeVisible();
+    await keep.first().click();
+    await vi.waitFor(() => expect(keep.elements()).toHaveLength(1));
+    expect(saved).toHaveLength(0);
+    await page.getByRole("button", { name: "Make first choice" }).click();
+    await vi.waitFor(() =>
+      expect(saved).toEqual([
+        {
+          modelRouting: {
+            largeTask: [{ providerInstanceId: CODEX_PROVIDER.instanceId, model: "gpt-5.5" }],
+          },
+        },
+      ]),
+    );
+  } finally {
+    if (previous === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, previous);
+  }
 });
